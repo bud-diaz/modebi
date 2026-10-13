@@ -20,11 +20,10 @@ This analysis compared upstream iFreeRDP at FreeRDP `d66f15c` with the current `
    - Modebi passed `perf_gfx=NO`. That makes `RDPSession initWithBookmark:` emit `/nsc` and no `/gfx`.
    - The server drops the connection during activation, which is still inside `freerdp_connect`, so iFreeRDP reports `MF_EXIT_CONN_FAILED=128`. RDM advertises GFX by default.
    - **Fixed in Modebi:** `ModebiFreeRDPLauncher.m` now sets `perf_gfx=YES`, which emits plain `/gfx`. `perf_h264` (`/gfx:AVC444`) stays off.
-2. **GRD is NLA-only, and NLA here means NTLM, which needs MD4 and RC4.**
-   - GRD sets `RdpSecurity=FALSE`, `TlsSecurity=FALSE` and `NlaSecurity=TRUE`. The `TLS` and `RDP` security modes therefore can never work against GRD; test `NLA` and `Automatic` only.
-   - iOS has no Kerberos, so NLA falls back to NTLM, which needs MD4 (and RC4).
-   - The device log already shows `OpenSSL LEGACY provider failed to load, no md4 support available!`. The external FreeRDP build uses OpenSSL with `WITH_INTERNAL_MD4`/`WITH_INTERNAL_RC4` defaulting to OFF; they only default ON for mbedTLS (see `winpr/CMakeLists.txt`).
-   - **Likely needs an engine rebuild on the t640:** reconfigure the external FreeRDP checkout with `-DWITH_INTERNAL_MD4=ON -DWITH_INTERNAL_RC4=ON`, then relink Modebi. This has not been done yet. Do it only after the GFX-only build has been tried, and preferably without a full OpenSSL rebuild.
+2. **GRD is NLA-only.**
+   - GRD sets `RdpSecurity=FALSE`, `TlsSecurity=FALSE` and `NlaSecurity=TRUE`. The `TLS` and `RDP` security modes can never work against GRD; test `NLA` and `Automatic` only.
+   - iOS has no Kerberos, so NLA falls back to NTLM, which needs MD4/RC4.
+   - *Correction:* `client/iOS/cmake/ExternalFreeRDP.cmake` already builds FreeRDP with `WITH_INTERNAL_MD4=ON` and `WITH_INTERNAL_RC4=ON`, so the `OpenSSL LEGACY provider failed to load` warning is probably harmless and a rebuild is unlikely to be needed. Verify this with step 2 of `docs/next-step-grd-connect.md`.
 3. **GRD credentials are separate from the Ubuntu login.** They are set with `grdctl rdp set-credentials` (or in GNOME Settings → Remote Desktop). Modebi must send the same username and password RDM uses.
 
 Diagnostics added to `ModebiFreeRDPDiagnosticSessionViewController.m`. These have not been compiled yet:
@@ -33,8 +32,7 @@ Diagnostics added to `ModebiFreeRDPDiagnosticSessionViewController.m`. These hav
 - The on-screen failure text now shows the real FreeRDP error instead of the Tailscale hint.
 
 **Next device test:** build and install, then connect to potna `:3390` with Security=`NLA`, then `Automatic`. Pull `Documents/ModebiRDPDebug.log`.
-- `lastError` names an auth or NTLM failure (for example `ERRCONNECT_AUTHENTICATION_FAILED`, `ERRCONNECT_LOGON_FAILURE`, or a CredSSP/NTLM error) with GFX on: do the `WITH_INTERNAL_MD4/RC4` rebuild.
-- It connects but renders black: move on to GFX codec and surface handling.
+- Full runbook and decision table: `docs/next-step-grd-connect.md`.
 
 ### Modebi launcher bridge — installed on iPhone; runtime reaches iFreeRDP session path
 
@@ -430,8 +428,8 @@ For future iOS build/signing, sync to the t640 Hackintosh and run build commands
 ## Next work
 
 1. ~~Build the smallest UIKit bridge/launcher.~~ Done (`ModebiFreeRDPLauncher`).
-2. Build and install the GFX + diagnostics change, then test potna with `NLA`/`Automatic` (see the 2026-10-13 negotiation analysis).
-3. If the log shows an NTLM/auth failure, rebuild the external FreeRDP with `-DWITH_INTERNAL_MD4=ON -DWITH_INTERNAL_RC4=ON`. Avoid a full OpenSSL rebuild loop if possible.
+2. Follow `docs/next-step-grd-connect.md`: build and install the GFX + diagnostics change, then test potna with `NLA`/`Automatic`.
+3. Act on the `lastError`/`negotiation` log lines according to that runbook's decision table. Avoid a full OpenSSL rebuild loop.
 4. Connect to one known Ubuntu RDP target and capture proof of:
    - successful connection lifecycle,
    - first rendered frame,

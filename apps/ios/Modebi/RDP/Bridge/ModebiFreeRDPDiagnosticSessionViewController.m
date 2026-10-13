@@ -4,6 +4,7 @@
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #import <freerdp/freerdp.h>
 #import <freerdp/settings.h>
 
@@ -65,7 +66,8 @@ static NSString *ModebiSessionGeometryLine(NSString *event, RDPSession *session)
 	                                  bitmapData ? @"yes" : @"no"];
 }
 
-// Category methods can read RDPSession's protected _freerdp ivar, which the public header hides.
+// RDPSession declares _freerdp as @private and exposes no accessor, so read it through the
+// Objective-C runtime instead of patching the upstream header.
 @interface RDPSession (ModebiDiagnostics)
 - (UINT32)modebiLastError;
 @end
@@ -74,7 +76,12 @@ static NSString *ModebiSessionGeometryLine(NSString *event, RDPSession *session)
 
 - (UINT32)modebiLastError
 {
-	return (_freerdp && _freerdp->context) ? freerdp_get_last_error(_freerdp->context) : 0;
+	Ivar ivar = class_getInstanceVariable([RDPSession class], "_freerdp");
+	if (!ivar)
+		return 0;
+
+	freerdp *instance = *(freerdp **)((uint8_t *)(__bridge void *)self + ivar_getOffset(ivar));
+	return (instance && instance->context) ? freerdp_get_last_error(instance->context) : 0;
 }
 
 @end
