@@ -65,6 +65,57 @@ static NSString *ModebiSessionGeometryLine(NSString *event, RDPSession *session)
 	                                  bitmapData ? @"yes" : @"no"];
 }
 
+// Category methods can read RDPSession's protected _freerdp ivar, which the public header hides.
+@interface RDPSession (ModebiDiagnostics)
+- (UINT32)modebiLastError;
+@end
+
+@implementation RDPSession (ModebiDiagnostics)
+
+- (UINT32)modebiLastError
+{
+	return (_freerdp && _freerdp->context) ? freerdp_get_last_error(_freerdp->context) : 0;
+}
+
+@end
+
+static NSString *ModebiLastErrorLine(RDPSession *session)
+{
+	UINT32 code = [session modebiLastError];
+	const char *name = freerdp_get_last_error_name(code);
+	const char *description = freerdp_get_last_error_string(code);
+	return [NSString stringWithFormat:@"[ModebiRDPDebug] lastError=0x%08X name=%s description=%s",
+	                                  code,
+	                                  name ? name : "?",
+	                                  description ? description : "?"];
+}
+
+static NSString *ModebiSettingPresence(rdpSettings *settings, FreeRDP_Settings_Keys_String key)
+{
+	const char *value = freerdp_settings_get_string(settings, key);
+	return (value && value[0]) ? @"set" : @"empty";
+}
+
+static NSString *ModebiNegotiationLine(RDPSession *session)
+{
+	rdpSettings *settings = [session getSessionParams];
+	if (!settings)
+		return @"[ModebiRDPDebug] negotiation settings=nil";
+
+	return [NSString stringWithFormat:@"[ModebiRDPDebug] negotiation port=%u sec(rdp=%d tls=%d nla=%d ext=%d) gfx=%d nsc=%d rfx=%d user=%@ domain=%@ password=%@",
+	                                  freerdp_settings_get_uint32(settings, FreeRDP_ServerPort),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_RdpSecurity),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_TlsSecurity),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_NlaSecurity),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_ExtSecurity),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_SupportGraphicsPipeline),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_NSCodec),
+	                                  freerdp_settings_get_bool(settings, FreeRDP_RemoteFxCodec),
+	                                  ModebiSettingPresence(settings, FreeRDP_Username),
+	                                  ModebiSettingPresence(settings, FreeRDP_Domain),
+	                                  ModebiSettingPresence(settings, FreeRDP_Password)];
+}
+
 @implementation ModebiFreeRDPDiagnosticSessionViewController
 
 - (void)viewDidLoad
@@ -109,6 +160,7 @@ static NSString *ModebiSessionGeometryLine(NSString *event, RDPSession *session)
 {
 	[self modebiRecord:@"[ModebiRDPDebug] sessionWillConnect"];
 	[self modebiRecord:ModebiSessionGeometryLine(@"willConnect", session)];
+	[self modebiRecord:ModebiNegotiationLine(session)];
 	[super sessionWillConnect:session];
 }
 
@@ -139,12 +191,16 @@ static NSString *ModebiSessionGeometryLine(NSString *event, RDPSession *session)
 	[super session:session needsRedrawInRect:rect];
 }
 
-- (NSString *)modebiConnectionFailureMessageForReason:(int)reason
+- (NSString *)modebiConnectionFailureMessageForReason:(int)reason session:(RDPSession *)session
 {
+	UINT32 code = [session modebiLastError];
+	const char *description = freerdp_get_last_error_string(code);
 	switch (reason)
 	{
 		case 128:
-			return @"RDP connection failed before login/render. If this is a 100.x.x.x Tailscale address, confirm Tailscale VPN is enabled on this iPhone and the target is reachable on the selected port.";
+			return [NSString stringWithFormat:@"RDP connection failed before login/render.\nFreeRDP: %s (0x%08X)\nGNOME Remote Desktop requires NLA and its own RDP credentials (grdctl rdp set-credentials).",
+			                                  (code && description) ? description : "no error recorded",
+			                                  code];
 		case 129:
 			return @"RDP connection was cancelled before the desktop rendered.";
 		case 130:
@@ -172,8 +228,10 @@ static NSString *ModebiSessionGeometryLine(NSString *event, RDPSession *session)
 
 - (void)session:(RDPSession *)session didFailToConnect:(int)reason
 {
-	NSString *message = [self modebiConnectionFailureMessageForReason:reason];
+	NSString *message = [self modebiConnectionFailureMessageForReason:reason session:session];
 	[self modebiRecord:[NSString stringWithFormat:@"[ModebiRDPDebug] didFailToConnect reason=%d message=%@", reason, message]];
+	[self modebiRecord:ModebiLastErrorLine(session)];
+	[self modebiRecord:ModebiNegotiationLine(session)];
 	[self modebiRecord:ModebiSessionGeometryLine(@"didFailToConnect", session)];
 	[self modebiShowConnectionFailureMessage:message];
 	[super session:session didFailToConnect:reason];

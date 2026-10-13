@@ -7,9 +7,34 @@ Modebi is in early MVP implementation. The product plan lives in:
 - `Modebi_Product_ Concept.md`
 - `.hermes/plans/2026-10-12_003519-modebi-mvp-implementation-plan.md`
 
-The repo is not a Git repository yet. Work so far is plain files under `/home/bud/modebi`.
+The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still `/home/bud/modebi`, and it gets rsynced to the t640 for builds.
 
 ## Completed
+
+### 2026-10-13 negotiation analysis vs GNOME Remote Desktop: two concrete causes for `reason=128`
+
+This analysis compared upstream iFreeRDP at FreeRDP `d66f15c` with the current `gnome-remote-desktop` source (`src/grd-session-rdp.c`). It is a source reading only; nothing has been tested on the device yet.
+
+1. **GRD requires the Graphics Pipeline, and Modebi did not advertise it.**
+   - GRD's post-connect check refuses clients without GFX: `"[RDP] Client did not advertise support for the Graphics Pipeline, closing connection"`.
+   - Modebi passed `perf_gfx=NO`. That makes `RDPSession initWithBookmark:` emit `/nsc` and no `/gfx`.
+   - The server drops the connection during activation, which is still inside `freerdp_connect`, so iFreeRDP reports `MF_EXIT_CONN_FAILED=128`. RDM advertises GFX by default.
+   - **Fixed in Modebi:** `ModebiFreeRDPLauncher.m` now sets `perf_gfx=YES`, which emits plain `/gfx`. `perf_h264` (`/gfx:AVC444`) stays off.
+2. **GRD is NLA-only, and NLA here means NTLM, which needs MD4 and RC4.**
+   - GRD sets `RdpSecurity=FALSE`, `TlsSecurity=FALSE` and `NlaSecurity=TRUE`. The `TLS` and `RDP` security modes therefore can never work against GRD; test `NLA` and `Automatic` only.
+   - iOS has no Kerberos, so NLA falls back to NTLM, which needs MD4 (and RC4).
+   - The device log already shows `OpenSSL LEGACY provider failed to load, no md4 support available!`. The external FreeRDP build uses OpenSSL with `WITH_INTERNAL_MD4`/`WITH_INTERNAL_RC4` defaulting to OFF; they only default ON for mbedTLS (see `winpr/CMakeLists.txt`).
+   - **Likely needs an engine rebuild on the t640:** reconfigure the external FreeRDP checkout with `-DWITH_INTERNAL_MD4=ON -DWITH_INTERNAL_RC4=ON`, then relink Modebi. This has not been done yet. Do it only after the GFX-only build has been tried, and preferably without a full OpenSSL rebuild.
+3. **GRD credentials are separate from the Ubuntu login.** They are set with `grdctl rdp set-credentials` (or in GNOME Settings → Remote Desktop). Modebi must send the same username and password RDM uses.
+
+Diagnostics added to `ModebiFreeRDPDiagnosticSessionViewController.m`. These have not been compiled yet:
+- On `sessionWillConnect` and `didFailToConnect` it logs the negotiation settings: port, the RDP/TLS/NLA/EXT security flags, gfx/nsc/rfx, and whether username, domain and password are set. Values are never logged.
+- On failure it logs `freerdp_get_last_error` (code, name and description). This uses an `RDPSession` category that reads the protected `_freerdp` ivar.
+- The on-screen failure text now shows the real FreeRDP error instead of the Tailscale hint.
+
+**Next device test:** build and install, then connect to potna `:3390` with Security=`NLA`, then `Automatic`. Pull `Documents/ModebiRDPDebug.log`.
+- `lastError` names an auth or NTLM failure (for example `ERRCONNECT_AUTHENTICATION_FAILED`, `ERRCONNECT_LOGON_FAILURE`, or a CredSSP/NTLM error) with GFX on: do the `WITH_INTERNAL_MD4/RC4` rebuild.
+- It connects but renders black: move on to GFX codec and surface handling.
 
 ### Modebi launcher bridge — installed on iPhone; runtime reaches iFreeRDP session path
 
@@ -167,7 +192,7 @@ END:Tue Oct 13 15:04:17 CDT 2026
 Unable to launch systems.paperweight.modebi because the device was not, or could not be, unlocked.
 ```
 
-- Next verification: unlock iPhone, open Modebi manually, connect to `[REDACTED]:3390`, and test Security modes in this order: `TLS`, `NLA`, `Automatic`, then `RDP`.
+- Next verification (superseded by the 2026-10-13 negotiation analysis above): unlock the iPhone, open Modebi manually, connect to `[REDACTED]:3390`, and test Security modes `NLA` then `Automatic`. GRD rejects `TLS` and `RDP` by design.
 
 ### Modebi-side FreeRDP adapter seam started — local structural gate PASS
 
@@ -404,14 +429,15 @@ For future iOS build/signing, sync to the t640 Hackintosh and run build commands
 
 ## Next work
 
-1. Build the smallest UIKit bridge/launcher that maps `FreeRDPBookmarkDraft` into the iFreeRDP session/bookmark path without vendoring blindly.
-2. Avoid another full OpenSSL/FreeRDP rebuild loop if possible; either build only the iFreeRDP app/changed wrapper target or create a lightweight wrapper target around the already-built engine artifacts.
-3. Connect to one known Ubuntu RDP target and capture proof of:
+1. ~~Build the smallest UIKit bridge/launcher.~~ Done (`ModebiFreeRDPLauncher`).
+2. Build and install the GFX + diagnostics change, then test potna with `NLA`/`Automatic` (see the 2026-10-13 negotiation analysis).
+3. If the log shows an NTLM/auth failure, rebuild the external FreeRDP with `-DWITH_INTERNAL_MD4=ON -DWITH_INTERNAL_RC4=ON`. Avoid a full OpenSSL rebuild loop if possible.
+4. Connect to one known Ubuntu RDP target and capture proof of:
    - successful connection lifecycle,
    - first rendered frame,
    - pointer/keyboard input round trip,
    - disconnect/cleanup.
-4. Only after real RDP rendering/input is proven should Rust companion work begin.
+5. Only after real RDP rendering/input is proven should Rust companion work begin.
 
 ## Open blockers
 
@@ -427,7 +453,7 @@ For future iOS build/signing, sync to the t640 Hackintosh and run build commands
   - result: `Launched application with com.freerdp.ifreerdp bundle identifier.`
   - process id: `30996`
   - log/json: `/Users/bud-diaz/freerdp-ios-spike/ifreerdp-launch-unlocked.log` and `/Users/bud-diaz/freerdp-ios-spike/ifreerdp-launch-unlocked.json`
-- Real RDP engine has not been linked into Modebi yet; only the Modebi-side `FreeRDPAdapter`/`FreeRDPBookmarkDraft` seam exists locally.
+- ~~Real RDP engine has not been linked into Modebi yet.~~ Superseded: iFreeRDP is linked through `ModebiFreeRDPLauncher`. The current blocker is `reason=128` against GRD; see the 2026-10-13 negotiation analysis.
 - iFreeRDP crashes when attempting to connect. After the phone was replugged, device crash logs were successfully pulled to the t640 at `/Users/bud-diaz/freerdp-ios-spike/device-crashlogs-20261012-125231/`; relevant files include `iFreeRDP-2026-10-12-120812.ips`, `iFreeRDP-2026-10-12-120852.ips`, and `iFreeRDP-2026-10-12-121001.ips`.
 - Crash root cause from all three reports: Objective-C exception `NSInvalidArgumentException`, reason `*** -[__NSArrayM insertObject:atIndex:]: object cannot be nil`. Backtrace points to `-[BookmarkListController tableView:didSelectRowAtIndexPath:]`, specifically the path that creates an `RDPSession` and then adds it to `_active_sessions`. `RDPSession initWithBookmark:` is returning `nil` before a session is pushed/connected, so this is not a FreeRDP protocol/render crash yet; it is an iFreeRDP wrapper crash from adding a nil session.
 - Local external-checkout patch applied on the t640 FreeRDP source: `client/iOS/Controllers/BookmarkListController.m` now checks `if (session == nil)`, logs `[ModebiRDPSpike] Failed to create RDP session...`, shows a toast, and returns before `_active_sessions addObject:session`. `client/iOS/Models/RDPSession.m` was also patched to log FreeRDP command-line parse failures. Rebuild/reinstall was attempted but the generated Xcode project again started rebuilding OpenSSL/FreeRDP and exceeded the SSH timeout; do not rerun blindly. Next step is to build only the iFreeRDP app target without re-triggering external OpenSSL, or create a lightweight Xcode wrapper target.

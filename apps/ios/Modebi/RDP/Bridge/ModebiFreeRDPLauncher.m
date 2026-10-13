@@ -52,7 +52,10 @@ static NSString *const ModebiFreeRDPLauncherErrorDomain = @"systems.paperweight.
 		@"perf_window_dragging" : @NO,
 		@"perf_windows_themes" : @NO,
 		@"perf_remotefx" : @NO,
-		@"perf_gfx" : @NO,
+		// GNOME Remote Desktop closes the connection during activation when the client does not
+		// advertise the Graphics Pipeline, which surfaces as MF_EXIT_CONN_FAILED (128).
+		// Plain /gfx only; /gfx:AVC444 (perf_h264) stays off because the embedded build rejects it.
+		@"perf_gfx" : @YES,
 		@"perf_h264" : @NO,
 		@"perf_desktop_composition" : @NO,
 		@"enable_3g_settings" : @NO,
