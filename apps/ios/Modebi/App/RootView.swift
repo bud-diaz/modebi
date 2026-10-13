@@ -1,0 +1,63 @@
+import Foundation
+import SwiftUI
+
+struct RootView: View {
+  @Environment(ModebiAppState.self) private var appState
+
+  var body: some View {
+    TabView(selection: selectedTabBinding) {
+      HomeView()
+        .tabItem { Label("Home", systemImage: "square.grid.2x2") }
+        .tag(ModebiTab.home)
+
+      DesktopView()
+        .tabItem { Label("Desktop", systemImage: "display") }
+        .tag(ModebiTab.desktop)
+
+      SettingsView()
+        .tabItem { Label("Settings", systemImage: "gearshape") }
+        .tag(ModebiTab.settings)
+    }
+    .task {
+      await runRDPAutolaunchSpikeIfRequested()
+    }
+  }
+
+  private func runRDPAutolaunchSpikeIfRequested() async {
+    let environment = ProcessInfo.processInfo.environment
+    guard let host = environment["MODEBI_RDP_AUTOLAUNCH_HOST"], !host.isEmpty else { return }
+
+    let port = Int(environment["MODEBI_RDP_AUTOLAUNCH_PORT"] ?? "3389") ?? 3389
+    let username = environment["MODEBI_RDP_AUTOLAUNCH_USERNAME"] ?? ""
+    let password = environment["MODEBI_RDP_AUTOLAUNCH_PASSWORD"] ?? ""
+    let securityRawValue = Int(environment["MODEBI_RDP_AUTOLAUNCH_SECURITY"] ?? "0") ?? 0
+    let security = RDPConnectionSecurity(rawValue: securityRawValue) ?? .automatic
+    let profile = RDPConnectionProfile(
+      host: host,
+      port: port,
+      username: username,
+      displayName: environment["MODEBI_RDP_AUTOLAUNCH_DISPLAY_NAME"] ?? "Modebi RDP Spike",
+      preferredWidth: Int(environment["MODEBI_RDP_AUTOLAUNCH_WIDTH"] ?? "1280") ?? 1280,
+      preferredHeight: Int(environment["MODEBI_RDP_AUTOLAUNCH_HEIGHT"] ?? "720") ?? 720,
+      security: security
+    )
+
+    NSLog("[ModebiRDPSpike] Autolaunch requested host=%@ port=%ld security=%ld", host, port, security.rawValue)
+    appState.selectedTab = .desktop
+    try? await Task.sleep(for: .milliseconds(750))
+    await appState.connectionCoordinator.connect(profile, password: password)
+  }
+
+  private var selectedTabBinding: Binding<ModebiTab> {
+    Binding(
+      get: { appState.selectedTab },
+      set: { appState.selectedTab = $0 }
+    )
+  }
+}
+
+enum ModebiTab: Hashable {
+  case home
+  case desktop
+  case settings
+}

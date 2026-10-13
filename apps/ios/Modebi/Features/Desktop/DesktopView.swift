@@ -1,0 +1,159 @@
+import SwiftUI
+
+struct DesktopView: View {
+  @Environment(ModebiAppState.self) private var appState
+  @State private var host = ""
+  @State private var port = "3389"
+  @State private var username = ""
+  @State private var password = ""
+  @State private var displayName = "Ubuntu RDP"
+  @State private var security: RDPConnectionSecurity = .automatic
+
+  var body: some View {
+    NavigationStack {
+      ZStack {
+        DesktopSurfacePlaceholder(
+          state: appState.connectionCoordinator.state,
+          inputMode: appState.inputMode
+        )
+
+        VStack {
+          connectionCard
+            .padding(.horizontal)
+            .padding(.top)
+
+          Spacer()
+          DesktopToolbar(
+            inputMode: inputModeBinding,
+            onKeyboard: showKeyboard,
+            onDisconnect: disconnect
+          )
+          .padding()
+        }
+      }
+      .navigationTitle("Desktop")
+      .navigationBarTitleDisplayMode(.inline)
+    }
+  }
+
+  private var connectionCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("RDP runtime spike")
+        .font(.headline)
+      Text("Enter a LAN/VPN Ubuntu RDP target. Modebi will hand this off to the embedded iFreeRDP session view.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+
+      TextField("Host or IP", text: $host)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .textFieldStyle(.roundedBorder)
+      HStack {
+        TextField("Port", text: $port)
+          .keyboardType(.numberPad)
+          .textFieldStyle(.roundedBorder)
+        TextField("Display name", text: $displayName)
+          .textFieldStyle(.roundedBorder)
+      }
+      TextField("Username", text: $username)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .textFieldStyle(.roundedBorder)
+      SecureField("Password", text: $password)
+        .textFieldStyle(.roundedBorder)
+
+      Picker("Security", selection: $security) {
+        ForEach(RDPConnectionSecurity.allCases) { option in
+          Text(option.title).tag(option)
+        }
+      }
+      .pickerStyle(.segmented)
+      Text("If RDM connects but Modebi fails, retry TLS or NLA — RDP servers differ on security negotiation.")
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+
+      Button {
+        connect()
+      } label: {
+        Label("Launch iFreeRDP session", systemImage: "display.and.arrow.down")
+          .frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.borderedProminent)
+      .disabled(host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+    .padding(14)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+  }
+
+  private var inputModeBinding: Binding<InputMode> {
+    Binding(
+      get: { appState.inputMode },
+      set: { appState.inputMode = $0 }
+    )
+  }
+
+  private func connect() {
+    let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parsedPort = Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 3389
+    let profile = RDPConnectionProfile(
+      host: cleanHost,
+      port: parsedPort,
+      username: cleanUsername,
+      displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleanHost : displayName,
+      preferredWidth: 1280,
+      preferredHeight: 720,
+      security: security
+    )
+
+    Task {
+      await appState.connectionCoordinator.connect(profile, password: password)
+    }
+  }
+
+  private func showKeyboard() {
+    // The embedded iFreeRDP view owns keyboard presentation while a real session is active.
+  }
+
+  private func disconnect() {
+    Task {
+      await appState.connectionCoordinator.forceDisconnect()
+    }
+  }
+}
+
+struct DesktopSurfacePlaceholder: View {
+  var state: RDPConnectionState
+  var inputMode: InputMode
+
+  var body: some View {
+    Rectangle()
+      .fill(.black.gradient)
+      .overlay {
+        VStack(spacing: 12) {
+          Image(systemName: "display")
+            .font(.system(size: 48))
+          Text(statusText)
+            .font(.headline)
+          Text("Input: \(inputMode.title)")
+            .font(.callout.weight(.medium))
+          Text("The next launch mounts iFreeRDP's session view over this screen.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .padding()
+      }
+  }
+
+  private var statusText: String {
+    switch state {
+    case .disconnected: "Disconnected"
+    case .connecting: "Connecting"
+    case .connected: "Connected"
+    case .reconnecting: "Reconnecting"
+    case .failed(let message): "Failed: \(message)"
+    }
+  }
+}

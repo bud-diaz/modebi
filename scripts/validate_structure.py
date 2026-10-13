@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import plistlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ERRORS: list[str] = []
+WARNINGS: list[str] = []
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        ERRORS.append(message)
+
+
+def warn(condition: bool, message: str) -> None:
+    if not condition:
+        WARNINGS.append(message)
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def parse_project_yml(path: Path) -> None:
+    text = read(path)
+    require("name: Modebi" in text, "project.yml must name the project Modebi")
+    require("type: application" in text, "project.yml must define an application target")
+    require("ModebiTests" in text, "project.yml must define ModebiTests")
+    require("GENERATE_INFOPLIST_FILE: NO" in text, "project.yml must preserve handcrafted Info.plist")
+    require("INFOPLIST_FILE: Modebi/Info.plist" in text, "project.yml must reference Modebi/Info.plist")
+    require("TARGETED_DEVICE_FAMILY: \"1\"" in text, "project.yml must target iPhone device family")
+    require("info:\n      path: Modebi/Info.plist" not in text, "project.yml must not use destructive target.info plist generation")
+    require("SWIFT_OBJC_BRIDGING_HEADER: Modebi/Modebi-Bridging-Header.h" in text, "project.yml must wire the FreeRDP Objective-C bridge header")
+    require("freerdp3.framework" in text and "winpr3.framework" in text, "project.yml must link staged FreeRDP/iFreeRDP frameworks for launcher spike")
+    try:
+        import yaml  # type: ignore
+    except Exception:
+        WARNINGS.append("PyYAML unavailable; project.yml checked textually only")
+    else:
+        data = yaml.safe_load(text)
+        require(data.get("targets", {}).get("Modebi", {}).get("type") == "application", "YAML parse: Modebi target must be application")
+        require(data.get("targets", {}).get("ModebiTests", {}).get("type") == "bundle.unit-test", "YAML parse: ModebiTests must be unit-test bundle")
+
+
+def parse_plist(path: Path, required_keys: list[str]) -> dict:
+    with path.open("rb") as fh:
+        value = plistlib.load(fh)
+    require(isinstance(value, dict), f"{path} must parse as plist dict")
+    for key in required_keys:
+        require(key in value, f"{path} missing {key}")
+    return value
+
+
+def parse_asset_jsons(asset_root: Path) -> None:
+    for path in asset_root.rglob("Contents.json"):
+        with path.open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        require(data.get("info", {}).get("version") == 1, f"{path} missing info.version=1")
+
+
+def check_swift_seams() -> None:
+    checks = {
+        "apps/ios/Modebi/App/ModebiApp.swift": ["@main", "@Observable", "ModebiAppState", "inputMode", "connectionCoordinator"],
+        "apps/ios/Modebi/App/RootView.swift": ["TabView", "ModebiTab", "DesktopView", "MODEBI_RDP_AUTOLAUNCH_HOST"],
+        "apps/ios/Modebi/RDP/RDPClient.swift": ["protocol RDPClient", "connect", "resize"],
+        "apps/ios/Modebi/RDP/RDPModels.swift": ["RDPConnectionProfile", "RDPConnectionState", "RDPKeyboardShortcut", "RDPConnectionSecurity", "nla"],
+        "apps/ios/Modebi/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedSize", "failNextConnect"],
+        "apps/ios/Modebi/RDP/FreeRDPBookmarkDraft.swift": ["struct FreeRDPBookmarkDraft", "CertificatePolicy", "isLocalNetworkOnly", "allowUnverifiedForLocalSpikeOnly", "security"],
+        "apps/ios/Modebi/RDP/FreeRDPAdapter.swift": ["final class FreeRDPAdapter", "SessionLauncher", "lastBookmarkDraft", "engineUnavailable", "nonLocalHostRequiresExplicitTrust"],
+        "apps/ios/Modebi/RDP/ModebiFreeRDPSessionLauncher.swift": ["ModebiFreeRDPSessionLauncher", "ModebiRDPSpike", "ModebiFreeRDPLauncher.present"],
+        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.h": ["@interface ModebiFreeRDPLauncher", "presentFromViewController", "displayName", "password", "security"],
+        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.m": ["ComputerBookmark", "RDPSession", "ModebiFreeRDPDiagnosticSessionViewController", "ModebiRDPSpike", "security"],
+        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.h": ["ModebiFreeRDPDiagnosticSessionViewController", "RDPSessionViewController"],
+        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.m": ["ModebiRDPDebug", "sessionBitmapContextDidChange", "needsRedrawInRect", "didFailToConnect"],
+        "apps/ios/Modebi/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode"],
+        "apps/ios/Modebi/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "InputMode", "onDisconnect"],
+        "apps/ios/Modebi/Features/Desktop/InputMode.swift": ["enum InputMode", "directTouch", "trackpad"],
+        "apps/ios/Modebi/Services/ConnectionCoordinator.swift": ["@MainActor", "final class ConnectionCoordinator", "connect", "handleScenePhase", "forceDisconnect"],
+        "apps/ios/ModebiTests/RDPClientContractTests.swift": ["@Test", "fakeClientConnectsAndDisconnects", "fakeClientRecordsKeyboardShortcutsAndResizeRequests", "freeRDPAdapterBuildsBookmarkDraftBeforeLaunch", "freeRDPAdapterFailsClosedWhenEngineIsNotLinked"],
+        "apps/ios/ModebiTests/ConnectionCoordinatorTests.swift": ["@Test", "connectMovesThroughConnectedState", "foregroundReconnectsAfterTransientFailure", "forceDisconnectClearsUserIntent"],
+    }
+    for rel, needles in checks.items():
+        path = ROOT / rel
+        require(path.exists(), f"missing {rel}")
+        if path.exists():
+            text = read(path)
+            for needle in needles:
+                require(needle in text, f"{rel} missing {needle}")
+            require("fatalError(" not in text, f"{rel} must not contain fatalError")
+            require("try!" not in text, f"{rel} must not contain try!")
+
+
+def check_docs() -> None:
+    for rel in [
+        "README.md",
+        "HANDOFF.md",
+        "docs/architecture.md",
+        "docs/security.md",
+        "docs/test-plan.md",
+        "docs/host-compatibility-matrix.md",
+        "docs/rdp-spike.md",
+        "docs/ios-device-build.md",
+        "scripts/validate_freerdp_spike.py",
+        "scripts/t640/stage-freerdp-ios-spike-runbook.py",
+    ]:
+        path = ROOT / rel
+        require(path.exists(), f"missing {rel}")
+        if path.exists():
+            require(path.stat().st_size > 100, f"{rel} looks too small")
+
+
+def check_no_generated_xcodeproj() -> None:
+    generated = list((ROOT / "apps/ios").glob("*.xcodeproj"))
+    require(not generated, "generated .xcodeproj should not be checked in yet")
+
+
+def main() -> int:
+    check_docs()
+    parse_project_yml(ROOT / "apps/ios/project.yml")
+    info = parse_plist(ROOT / "apps/ios/Modebi/Info.plist", ["CFBundleDisplayName", "CFBundleIdentifier", "UILaunchScreen"])
+    require(info.get("CFBundleDisplayName") == "Modebi", "Info.plist display name must be Modebi")
+    privacy = parse_plist(ROOT / "apps/ios/Modebi/PrivacyInfo.xcprivacy", ["NSPrivacyCollectedDataTypes", "NSPrivacyTracking", "NSPrivacyTrackingDomains", "NSPrivacyAccessedAPITypes"])
+    require(privacy.get("NSPrivacyTracking") is False, "PrivacyInfo must declare no tracking")
+    parse_asset_jsons(ROOT / "apps/ios/Modebi/Assets.xcassets")
+    check_swift_seams()
+    check_no_generated_xcodeproj()
+
+    for warning in WARNINGS:
+        print(f"WARNING: {warning}")
+    if ERRORS:
+        for error in ERRORS:
+            print(f"ERROR: {error}")
+        print(f"VALIDATION_FAILED errors={len(ERRORS)} warnings={len(WARNINGS)}")
+        return 1
+    print(f"VALIDATION_OK warnings={len(WARNINGS)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

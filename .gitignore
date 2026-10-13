@@ -1,0 +1,24 @@
+# macOS / Xcode
+.DS_Store
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+DerivedData/
+build/
+apps/ios/build/
+apps/ios/Modebi.xcodeproj/
+
+# SwiftPM / tooling
+.swiftpm/
+Package.resolved
+
+# Secrets / local env
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+
+# Logs
+*.log
