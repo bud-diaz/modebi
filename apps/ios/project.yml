@@ -15,6 +15,11 @@ settings:
 configs:
   Debug: debug
   Release: release
+packages:
+  ModebiCore:
+    path: ModebiCore
+  ModebiUI:
+    path: ModebiUI
 targets:
   Modebi:
     type: application
@@ -49,6 +54,8 @@ targets:
       Debug: Config/Debug.xcconfig
       Release: Config/Release.xcconfig
     dependencies:
+      - package: ModebiCore
+      - package: ModebiUI
       - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/freerdp3.framework
         embed: true
       - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/freerdp-client3.framework

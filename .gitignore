@@ -10,6 +10,8 @@ apps/ios/Modebi.xcodeproj/
 
 # SwiftPM / tooling
 .swiftpm/
+.build/
+.bsp/
 Package.resolved
 
 # Secrets / local env
@@ -22,3 +24,4 @@ Package.resolved
 
 # Logs
 *.log
+__pycache__/

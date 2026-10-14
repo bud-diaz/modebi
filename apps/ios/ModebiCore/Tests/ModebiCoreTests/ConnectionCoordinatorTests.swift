@@ -1,6 +1,5 @@
-import SwiftUI
 import Testing
-@testable import Modebi
+@testable import ModebiCore
 
 @MainActor
 struct ConnectionCoordinatorTests {

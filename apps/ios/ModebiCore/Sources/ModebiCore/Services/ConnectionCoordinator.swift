@@ -1,21 +1,20 @@
 import Foundation
 import Observation
-import SwiftUI
 
 @Observable
 @MainActor
-final class ConnectionCoordinator {
+public final class ConnectionCoordinator {
   @ObservationIgnored private let client: RDPClient
   private var lastProfile: RDPConnectionProfile?
   private var lastPassword: String?
-  private(set) var userWantsConnection = false
-  private(set) var state: RDPConnectionState = .disconnected
+  public private(set) var userWantsConnection = false
+  public private(set) var state: RDPConnectionState = .disconnected
 
-  init(client: RDPClient) {
+  public init(client: RDPClient) {
     self.client = client
   }
 
-  func connect(_ profile: RDPConnectionProfile, password: String) async {
+  public func connect(_ profile: RDPConnectionProfile, password: String) async {
     userWantsConnection = true
     lastProfile = profile
     lastPassword = password
@@ -29,7 +28,7 @@ final class ConnectionCoordinator {
     }
   }
 
-  func handleScenePhase(_ phase: ScenePhase) async {
+  public func handleScenePhase(_ phase: AppLifecyclePhase) async {
     switch phase {
     case .active:
       await reconnectIfNeeded()
@@ -37,12 +36,10 @@ final class ConnectionCoordinator {
       await suspendForBackground()
     case .inactive:
       break
-    @unknown default:
-      break
     }
   }
 
-  func forceDisconnect() async {
+  public func forceDisconnect() async {
     userWantsConnection = false
     lastPassword = nil
     await client.disconnect()

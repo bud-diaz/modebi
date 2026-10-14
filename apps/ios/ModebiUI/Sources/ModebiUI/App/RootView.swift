@@ -1,10 +1,13 @@
 import Foundation
+import ModebiCore
 import SwiftUI
 
-struct RootView: View {
+public struct RootView: View {
   @Environment(ModebiAppState.self) private var appState
 
-  var body: some View {
+  public init() {}
+
+  public var body: some View {
     TabView(selection: selectedTabBinding) {
       HomeView()
         .tabItem { Label("Home", systemImage: "square.grid.2x2") }
@@ -54,10 +57,4 @@ struct RootView: View {
       set: { appState.selectedTab = $0 }
     )
   }
-}
-
-enum ModebiTab: Hashable {
-  case home
-  case desktop
-  case settings
 }

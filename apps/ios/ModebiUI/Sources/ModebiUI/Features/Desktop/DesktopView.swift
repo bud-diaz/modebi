@@ -1,3 +1,4 @@
+import ModebiCore
 import SwiftUI
 
 struct DesktopView: View {

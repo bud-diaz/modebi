@@ -1,13 +1,13 @@
 import Foundation
 
-struct HostProfile: Codable, Equatable, Identifiable, Sendable {
-  var id: UUID
-  var displayName: String
-  var host: String
-  var rdpPort: Int
-  var bridgePort: Int?
+public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
+  public var id: UUID
+  public var displayName: String
+  public var host: String
+  public var rdpPort: Int
+  public var bridgePort: Int?
 
-  init(
+  public init(
     id: UUID = UUID(),
     displayName: String,
     host: String,

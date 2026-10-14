@@ -1,19 +1,19 @@
 import Foundation
 
-enum InputMode: String, CaseIterable, Identifiable, Sendable {
+public enum InputMode: String, CaseIterable, Identifiable, Sendable {
   case directTouch
   case trackpad
 
-  var id: String { rawValue }
+  public var id: String { rawValue }
 
-  var title: String {
+  public var title: String {
     switch self {
     case .directTouch: "Direct"
     case .trackpad: "Trackpad"
     }
   }
 
-  var systemImage: String {
+  public var systemImage: String {
     switch self {
     case .directTouch: "hand.tap"
     case .trackpad: "rectangle.and.hand.point.up.left"

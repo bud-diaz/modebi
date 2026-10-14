@@ -1,5 +1,5 @@
 import Testing
-@testable import Modebi
+@testable import ModebiCore
 
 @MainActor
 struct RDPClientContractTests {

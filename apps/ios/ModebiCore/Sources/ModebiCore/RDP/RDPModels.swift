@@ -1,14 +1,14 @@
 import Foundation
 
-enum RDPConnectionSecurity: Int, CaseIterable, Equatable, Sendable, Codable, Identifiable {
+public enum RDPConnectionSecurity: Int, CaseIterable, Equatable, Sendable, Codable, Identifiable {
   case automatic = 0
   case rdp = 1
   case tls = 2
   case nla = 3
 
-  var id: Int { rawValue }
+  public var id: Int { rawValue }
 
-  var title: String {
+  public var title: String {
     switch self {
     case .automatic: "Automatic"
     case .rdp: "RDP"
@@ -18,16 +18,16 @@ enum RDPConnectionSecurity: Int, CaseIterable, Equatable, Sendable, Codable, Ide
   }
 }
 
-struct RDPConnectionProfile: Equatable, Sendable, Codable {
-  var host: String
-  var port: Int
-  var username: String
-  var displayName: String
-  var preferredWidth: Int
-  var preferredHeight: Int
-  var security: RDPConnectionSecurity
+public struct RDPConnectionProfile: Equatable, Sendable, Codable {
+  public var host: String
+  public var port: Int
+  public var username: String
+  public var displayName: String
+  public var preferredWidth: Int
+  public var preferredHeight: Int
+  public var security: RDPConnectionSecurity
 
-  init(
+  public init(
     host: String,
     port: Int = 3389,
     username: String,
@@ -46,7 +46,7 @@ struct RDPConnectionProfile: Equatable, Sendable, Codable {
   }
 }
 
-enum RDPConnectionState: Equatable, Sendable {
+public enum RDPConnectionState: Equatable, Sendable {
   case disconnected
   case connecting
   case connected
@@ -54,7 +54,7 @@ enum RDPConnectionState: Equatable, Sendable {
   case failed(message: String)
 }
 
-enum RDPKeyboardShortcut: Equatable, Sendable {
+public enum RDPKeyboardShortcut: Equatable, Sendable {
   case escape
   case tab
   case enter

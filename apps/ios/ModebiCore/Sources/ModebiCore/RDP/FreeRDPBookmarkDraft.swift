@@ -4,8 +4,8 @@ import Foundation
 ///
 /// This deliberately stays independent of FreeRDP/iFreeRDP Objective-C types so the
 /// SwiftUI shell can compile and be tested before a pinned engine checkout is linked.
-struct FreeRDPBookmarkDraft: Equatable, Sendable {
-  enum CertificatePolicy: Equatable, Sendable {
+public struct FreeRDPBookmarkDraft: Equatable, Sendable {
+  public enum CertificatePolicy: Equatable, Sendable {
     /// Let the embedded iFreeRDP UI or future Modebi trust prompt handle an unknown server certificate.
     case prompt
 
@@ -16,17 +16,17 @@ struct FreeRDPBookmarkDraft: Equatable, Sendable {
     case allowUnverifiedForLocalSpikeOnly
   }
 
-  var host: String
-  var port: Int
-  var username: String
-  var password: String
-  var displayName: String
-  var width: Int
-  var height: Int
-  var security: RDPConnectionSecurity
-  var certificatePolicy: CertificatePolicy
+  public var host: String
+  public var port: Int
+  public var username: String
+  public var password: String
+  public var displayName: String
+  public var width: Int
+  public var height: Int
+  public var security: RDPConnectionSecurity
+  public var certificatePolicy: CertificatePolicy
 
-  init(
+  public init(
     profile: RDPConnectionProfile,
     password: String,
     certificatePolicy: CertificatePolicy = .prompt
@@ -42,11 +42,11 @@ struct FreeRDPBookmarkDraft: Equatable, Sendable {
     self.certificatePolicy = certificatePolicy
   }
 
-  var endpoint: String {
+  public var endpoint: String {
     port == 3389 ? host : "\(host):\(port)"
   }
 
-  var isLocalNetworkOnly: Bool {
+  public var isLocalNetworkOnly: Bool {
     host.hasSuffix(".local") ||
       host.hasPrefix("10.") ||
       host.hasPrefix("192.168.") ||

@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor
-protocol RDPClient: AnyObject {
+public protocol RDPClient: AnyObject {
   var state: RDPConnectionState { get }
 
   func connect(_ profile: RDPConnectionProfile, password: String) async throws
