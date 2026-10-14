@@ -24,6 +24,18 @@ Run build/signing commands from Terminal.app on the t640 Hackintosh console or S
 
 See `docs/ios-device-build.md` for the current runbook.
 
+### 2026-10-14 — reconciled RDP spike gates (not a new test run)
+
+`docs/rdp-spike.md` records separate simulator/unsigned arm64 compilation, signed iPhone 14 (`iPhone14,7`) build/install/launch, NLA+GFX connect/redraw, and manual pointer click/select, keyboard typing and `End` disconnect. Historical `render_control=not_proven` command outputs remain time-specific; the dated proof block is now checked by `scripts/validate_freerdp_spike.py`. Linux checks read evidence; they do **not** rerun Xcode or exercise the phone:
+
+```bash
+python3 scripts/validate_structure.py
+python3 -m unittest discover -s tests -p 'test_validate_freerdp_spike.py' -v
+python3 scripts/validate_freerdp_spike.py
+```
+
+Still untested: rotation/dynamic resize, background/foreground reconnect, clipboard and host-app launch visibility. Keep steps 6, 8, 11–12, 15 below open; test on-device and capture dated evidence before marking them passed. The potna Ubuntu 26.04 GRD row in `docs/host-compatibility-matrix.md` is partial; GRD-served display server and mirrored/independent session type remain unknown. The 24.04 planned rows remain untested.
+
 ## MVP end-to-end journey
 
 1. Install `modebid` on Ubuntu host.

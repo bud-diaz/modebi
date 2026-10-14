@@ -612,3 +612,28 @@ Final manual validation on the physical iPhone passed:
 - `End` closes/disconnects the RDP session.
 
 Conclusion: the GRD/iFreeRDP spike is feasible for NLA+GFX with the current input/cleanup fixes. Keep `NLA` as the primary GRD mode and `Automatic` only as fallback; raw `TLS`/`RDP` remain rejected by GRD.
+
+### 2026-10-14 — Reconciled physical-device proof
+
+This is a **dated reconciliation of the 2026-10-12/13 evidence**, not a new iPhone run. Earlier `render_control=not_proven` output above records the state *at that time* and remains historical. The tested device is the physical iPhone 14 (`iPhone14,7`, `CJ’s iPhone (2)`), identified in `HANDOFF.md` (device identification near line 405, final validation lines 80–138). The target was potna GRD on port 3390. Distinct gates:
+
+| Gate | Result | Evidence / limitation |
+| --- | --- | --- |
+| Simulator and unsigned arm64 compile/package | PASS | Earlier simulator and unsigned device-architecture build sections above; **not** physical interaction proof. |
+| Signed build, install and launch | PASS | `modebi-gfx-diagnostics-build-install.log` (`XCODEBUILD_EXIT:0`) and `modebi-gfx-diagnostics-install-retry.log` (`INSTALL_EXIT:0`, `LAUNCH_EXIT:0`), excerpts above at lines 547–570; later input-fix build/install succeeded but its automated launch hit a locked phone (lines 594–605). |
+| NLA+GFX connect and redraw | PASS | `ModebiRDPDebug-gfx-nla.log`: `nla=1`, `gfx=1`, `sessionDidConnect` and `needsRedraw`, excerpt above at lines 572–583. This is render callback evidence, not a pixel-quality or resize assessment. |
+| Pointer click/select | PASS, manual | Final physical-device manual validation above (lines 607–612) and `HANDOFF.md` lines 117–138, after the indirect-pointer click fix. Movement alone was insufficient in the earlier run. |
+| Keyboard typing | PASS, manual | Final physical-device manual validation above and `HANDOFF.md` lines 117–138 after click/select worked; not evidence for every shortcut. |
+| End disconnect | PASS, manual | Final physical-device manual validation above and `HANDOFF.md` lines 118–138; `End` closes/disconnects the session. |
+| Portrait/landscape rotation, dynamic resize | UNTESTED | No evidenced rotation/resize outcome. |
+| Background/foreground and reconnect | UNTESTED | No evidenced reconnect outcome. |
+
+Checker-readable markers below apply **only to this dated section**. They summarize the referenced artifacts/manual observations, not a fresh live device test:
+
+Proof: signed_device_install=pass
+Proof: nla_gfx_connect_redraw=pass
+Proof: pointer_click=pass
+Proof: keyboard_typing=pass
+Proof: end_disconnect=pass
+Proof: rotation=untested
+Proof: reconnect=untested

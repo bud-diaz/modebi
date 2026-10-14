@@ -63,3 +63,9 @@ python3 scripts/validate_structure.py
 ```
 
 When the t640 path is ready, use the runbook under `docs/ios-device-build.md`.
+
+## 2026-10-14 RDP spike evidence status
+
+Historical simulator and unsigned arm64 builds do not prove physical device control. The later signed build/install/launch on iPhone 14 (`iPhone14,7`), NLA+GFX connection/redraw callbacks, and manual pointer click/select, typing, and `End` disconnect **are evidenced** in `docs/rdp-spike.md` and `HANDOFF.md`. This is a reconciliation of prior 2026-10-13 evidence, not a new iPhone run. Rotation/resize and background/reconnect have **not** been tested. Run `python3 scripts/validate_freerdp_spike.py` to check the dated proof markers; it does not build or test the iOS app.
+
+The observed host is potna/Ubuntu 26.04 with GRD listening on port 3390, not the planned Ubuntu 24.04 target. Do not infer GRD-served display-server mode or mirrored/independent session type from a local Wayland login session. See `docs/host-compatibility-matrix.md` for the partial row and open checks; the original 24.04 rows remain untested.
