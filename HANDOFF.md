@@ -11,6 +11,49 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-14 Third t640 freeze during Task 0.2 framework build; switched to Makefiles generator
+
+With t640 back up, staged a fresh Modebi snapshot at `~/modebi-task02` and launched the
+bounded (`--parallel 1`, OpenSSL pinned to `-j1`) Xcode-generator build from
+`stage-freerdp-ios-spike-runbook.py`, detached via `nohup ... & disown` (no `tmux` on
+t640) so it would survive the SSH session. It started normally (`git clone` observed
+running, reparented to launchd). ~20 minutes later the machine was unreachable
+(`ssh`/`ping` both "Destination Host Unreachable"); Bud confirmed it was **physically
+frozen, screen unresponsive**, and had to hard power-cycle it. This is the third freeze
+from essentially this same build step (see the two entries below).
+
+Root-cause read: OpenSSL's `BUILD_COMMAND` is already hardcoded to `make -j1 build_sw`
+directly in the patched `client/iOS/cmake/ExternalOpenSSL.cmake`, independent of any
+outer generator flag — so OpenSSL was almost certainly not the cause this time. The
+likely gap is that `cmake --build ... --parallel 1` with the Xcode generator only
+throttles target-level scheduling; Xcode's own build system still compiles files
+*within* a target using every core by default, and nothing in the prior runbook capped
+that. On this 4-core/8GB box that's apparently still enough to lock the whole machine.
+
+Rewrote `scripts/t640/stage-freerdp-ios-spike-runbook.py` (`7019189`) to drop the Xcode
+generator entirely: plain CMake Unix Makefiles + `make -j1`, so single-threaded
+compilation is enforced by the actual build tool instead of a flag that may not be
+honored uniformly. Moved the OpenSSL preflight check to run right after patching,
+against the patched source file directly (generator-independent) rather than parsing
+Xcode-generated `Script-*.sh` files that only exist with `-G Xcode`. Targets a new
+clone dir, `FreeRDP-task02-makefiles` — `FreeRDP-task02-bounded` was left mid-build by
+the frozen run and should not be reused/resumed blindly without inspecting it first.
+**Not yet executed.** The Makefiles generator's output directory layout is unknown
+until it actually runs, so `apps/ios/project.yml`'s current Xcode-shaped framework
+paths will need updating once that's observed — planned as a separate follow-up step,
+not bundled into the same long-running script this time, so a partial success doesn't
+get buried in one all-or-nothing log.
+
+Also fixed (`0f7596d`): `scripts/validate_structure.py` still pointed at the
+pre-restructuring file paths from the ModebiCore/ModebiUI split two sessions ago and was
+failing (`ERROR: missing apps/ios/Modebi/RDP/RDPClient.swift` etc.) — missed running it
+after that refactor. Updated to the real paths and added coverage for Tasks 2.1/2.2,
+which it never had. Both Linux validators (`validate_structure.py`,
+`validate_freerdp_spike.py`) pass again.
+
+**Do not attempt the framework build again without first confirming t640 is stable**
+(not just pingable — watch `uptime`/load for a few minutes) and reading this entry.
+
 ### 2026-10-14 Pivoted portable logic off t640 after it went unreachable; Tasks 2.1/2.2 done on Linux
 
 t640 (`192.168.77.2`) was unreachable (`ping`/`ssh` both returned "Destination Host Unreachable") for this entire session, continuing the freeze/overload blocker recorded below. Since every remaining Phase 0-2 task in `docs/2026-10-14_110338-modebi-phases-0-2-closeout.md` previously assumed t640 for any build/test, Bud approved a scoped pivot instead of waiting:
