@@ -99,7 +99,7 @@ LAUNCH_EXIT:1
 END:Tue Oct 13 21:46:26 CDT 2026
 ```
 
-- Honest status: the input-fix build is installed on the phone. It needs manual launch/unlock validation: verify left-click selection works, tap `Keyboard` after selecting a text field, type a few characters, then tap `End` and confirm the session closes/disconnects. Keep `render_control=not_proven` until that manual input/cleanup proof is recorded.
+- Final manual validation passed on the physical iPhone: Modebi connected to potna/GRD with `NLA`, click/select works, keyboard input works, and `End` closes/disconnects the session. The GRD/iFreeRDP spike is feasible for NLA+GFX with the current input/cleanup fixes.
 
 ### 2026-10-13 negotiation analysis vs GNOME Remote Desktop: two concrete causes for `reason=128`
 

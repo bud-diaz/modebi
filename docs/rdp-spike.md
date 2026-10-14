@@ -604,4 +604,11 @@ LAUNCH_EXIT:1 because device locked before launch
 END:Tue Oct 13 21:46:26 CDT 2026
 ```
 
-`render_control` remains `not_proven` until the installed input-fix build is manually launched/unlocked and Bud confirms click/select, keyboard text entry, and End/disconnect cleanup.
+Final manual validation on the physical iPhone passed:
+
+- connected to potna/GRD with `NLA`;
+- click/select works;
+- keyboard input works;
+- `End` closes/disconnects the RDP session.
+
+Conclusion: the GRD/iFreeRDP spike is feasible for NLA+GFX with the current input/cleanup fixes. Keep `NLA` as the primary GRD mode and `Automatic` only as fallback; raw `TLS`/`RDP` remain rejected by GRD.
