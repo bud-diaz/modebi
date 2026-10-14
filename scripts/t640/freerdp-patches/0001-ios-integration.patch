@@ -225,7 +225,8 @@ diff --git a/client/iOS/cmake/ExternalOpenSSL.cmake b/client/iOS/cmake/ExternalO
 index 4970407..74634bc 100644
 --- a/client/iOS/cmake/ExternalOpenSSL.cmake
 +++ b/client/iOS/cmake/ExternalOpenSSL.cmake
-@@ -45,5 +45,5 @@ ExternalProject_Add(
+@@ -45,6 +45,6 @@ ExternalProject_Add(
+   URL_HASH ${OPENSSL_HASH}
    CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} perl <SOURCE_DIR>/Configure ${_ossl_config_args} ${ARGS}
                      no-tests no-apps no-docs --prefix=${DEPS_INSTALL_DIR} --libdir=${CMAKE_INSTALL_LIBDIR}
 -  BUILD_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} make -j build_sw

@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 UPSTREAM_SHA = "d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3"
-PATCH_SHA256 = "d6297ac4639e5b7bf7ee823a9ed2d40171803ae1f579ca72a6273839afffd2ac"
+PATCH_SHA256 = "a3ac6ce878b114a2ce680590c9641448cd7cf066bbd90a97f1a756ebc4e783e3"
 PATCH = Path(__file__).parent / "freerdp-patches/0001-ios-integration.patch"
 PATHS = [
     "client/iOS/Additions/TSXAdditions.m",
