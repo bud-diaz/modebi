@@ -32,11 +32,18 @@ Do not treat the MVP as feasible until a real iPhone can render and control an U
 
 Upstream `FreeRDP/FreeRDP` at full commit
 `d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3`. The historical t640 checkout
-`~/freerdp-ios-spike/FreeRDP` has exactly **11 tracked** `client/iOS` modifications
+`~/freerdp-ios-spike/FreeRDP` had exactly **11 tracked** `client/iOS` modifications
 and no reported untracked files; it was *not* reset, modified or built for this
-task. The reviewed patch is `scripts/t640/freerdp-patches/0001-ios-integration.patch`
-(SHA-256 `15e373d16dcca27e5e495afa18da45598b9314c0a95186ceac3c9137c544f0ee`).
-It contains only these 11 source/CMake paths: `Additions/TSXAdditions.m`,
+task. The initial reviewed patch was `scripts/t640/freerdp-patches/0001-ios-integration.patch`
+(SHA-256 `15e373d16dcca27e5e495afa18da45598b9314c0a95186ceac3c9137c544f0ee`),
+containing 11 source/CMake paths. After the nested OpenSSL build overload was
+isolated, the patch was superseded by a **12-path** version (SHA-256
+`d6297ac4639e5b7bf7ee823a9ed2d40171803ae1f579ca72a6273839afffd2ac`)
+adding only `client/iOS/cmake/ExternalOpenSSL.cmake`: `make -j build_sw` →
+`make -j1 build_sw`. A read-only `git apply --check` against the untouched
+ExternalOpenSSL preimage in the t640 checkout passed. This bounded version has
+**not yet been configured or built**. The original 11 paths are
+`Additions/TSXAdditions.m`,
 `Controllers/BookmarkListController.m`, `Controllers/RDPSessionViewController.m`,
 `FreeRDP/ios_freerdp.m`, `Misc/Utils.m`, `Models/Bookmark.m`,
 `Models/Encryptor.m`, `Models/RDPSession.m`, `Views/AdvancedKeyboardView.m`,
@@ -53,7 +60,7 @@ postcheck; failure directs a new clean clone rather than discarding user work.
 
 License inventory: the upstream repository `LICENSE` is Apache-2.0; all ten
 modified `.m` files above carry **Mozilla Public License 2.0** source headers.
-`ExternalDeps.cmake` has no license header in its first 25 lines; do not infer
+`ExternalDeps.cmake` and `ExternalOpenSSL.cmake` have no license header in their first 25 lines; do not infer
 a file-specific exception. The Modebi build compiles upstream iOS files from
 the external checkout, it does not copy them into this repository. Preserve
 their MPL-2.0 notices and provide corresponding source/required notices when
@@ -65,9 +72,11 @@ Run `python3 scripts/t640/stage-freerdp-ios-spike-runbook.py` for exact
 non-signing commands/layout. t640 inventory: macOS 15.7.9, Xcode 26.3
 (17C529), CMake 4.4.4, pkgconf 3.0.8, XcodeGen 2.46.0; OpenSSL is required
 and built by the FreeRDP external project. `apps/ios/project.yml` now points
-consistently to a **separate** `~/freerdp-ios-spike/FreeRDP-task02-clean` from
-`~/modebi-task02/apps/ios`. Signing/install requires separate GUI-unlocked
-Terminal.app and connected/unlocked phone; unsigned compilation proves neither.
+consistently to a **separate** `~/freerdp-ios-spike/FreeRDP-task02-bounded` from
+`~/modebi-task02/apps/ios` for a future controlled run. Earlier evidence below
+is from the unbounded `FreeRDP-task02-clean` attempt. Signing/install requires
+a separate GUI-unlocked Terminal.app and connected/unlocked phone; unsigned
+compilation proves neither.
 
 Fresh t640 reproduction evidence (logs under
 `/Users/bud-diaz/freerdp-ios-spike/task02-logs/`):
@@ -78,21 +87,29 @@ Fresh t640 reproduction evidence (logs under
 | Verified 11-file patch | `01-patch.log` | 0; `PATCH_OK` full SHA and patch SHA-256 |
 | Unsigned OS64 CMake configure | `02-configure.log` (8,963 bytes) | 0; Xcode project generated |
 | First unsigned framework build | `03-framework-build.log` (0 bytes) | interrupted when t640 stopped answering ARP, ping and SSH; Mac required reboot; no build exit code captured |
-| Approved single-job replay, `cmake --build ... --parallel 1 -- -quiet` | `03-single-job-framework-build.log` (0 bytes at last read-back) | no compilation result; `xcodebuild` stayed in `-license status` for over a minute, ping responded but new SSH timed out at banner; local SSH job stopped rather than forcing another retry |
+| Approved single-job replay, `cmake --build ... --parallel 1 -- -quiet` | `03-single-job-framework-build.log` (24 bytes after cleanup, `** BUILD INTERRUPTED **`) | **not a build verdict**: local SSH was stopped after SSH banner timeouts, but the orphaned Mac build continued. Later read-only process inspection saw `xcodebuild -jobs 1` invoke an OpenSSL script containing `make -j build_sw`, whose nested `make _build_sw` launched many simultaneous `clang` processes (load average over 80). Verified process groups 1180 (OpenSSL) and 439 (outer build) were sent TERM; both exited, no `clang` remained, SSH recovered. No framework completion or app test. |
 | XcodeGen | `04-xcodegen.log` | not run (framework missing) |
 | Modebi unsigned app | `05-modebi-nosign.log` | not run (framework missing) |
 
-At the last bounded read-only probe the t640 still answered ping but SSH timed
-out during banner exchange. This is a **host/toolchain availability blocker**, not
-proof that the new integration compiles or fails compilation. The clean clone
-and project manifest target that clone, but the five clean-build frameworks do
-not exist yet: the changed manifest cannot establish a runnable app until the
-framework gate passes. No further heavy t640 build was attempted after the
-single-job replay stalled. **Phase 0 reproduction gate remains open**; first
-recover reliable SSH/console and investigate the `xcodebuild -license status`
-stall, then resume framework → XcodeGen → unsigned app build with real exit codes.
-CoreDevice was unavailable during this run; no fresh signed device install or
-on-device session is claimed by this reproduction.
+The t640 later recovered enough for read-only inspection. The `-license status`
+snapshot was not the final stage: the orphaned remote build continued after its
+local SSH session was killed. `xcodebuild` did receive `-jobs 1`, but its nested
+OpenSSL script ran `make -j build_sw` and a `make _build_sw` spawned many clang
+processes. The Mac's load average exceeded 80; both verified FreeRDP-specific
+process groups were terminated, after which no clang processes remained and
+SSH was responsive. This is strong evidence of an **unbounded nested OpenSSL
+build parallelism overload**, not a FreeRDP source compile failure; do not infer
+the full host-freeze cause beyond that observation. The project manifest now
+targets a **new** bounded clone, which has not yet been created; its five
+frameworks therefore do not exist. The previous unbounded clone remains
+preserved for evidence. The changed manifest cannot establish a runnable app
+until the bounded framework gate passes. **Phase 0 reproduction gate remains
+open.** The local 12-path patch now bounds the nested OpenSSL `make` to one
+job; the runbook also rejects any generated script that does not contain this
+bound. Obtain Bud's approval before another controlled heavy attempt. Then
+capture the generated-script preflight, framework → XcodeGen → unsigned app
+build exit codes. CoreDevice was unavailable during this run; no fresh signed
+device install or on-device session is claimed.
 
 ### 2026-10-12 — Linux structural Phase 1 scaffold
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 UPSTREAM_SHA = "d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3"
-PATCH_SHA256 = "15e373d16dcca27e5e495afa18da45598b9314c0a95186ceac3c9137c544f0ee"
+PATCH_SHA256 = "d6297ac4639e5b7bf7ee823a9ed2d40171803ae1f579ca72a6273839afffd2ac"
 PATCH = Path(__file__).parent / "freerdp-patches/0001-ios-integration.patch"
 PATHS = [
     "client/iOS/Additions/TSXAdditions.m",
@@ -23,6 +23,7 @@ PATHS = [
     "client/iOS/Views/AdvancedKeyboardView.m",
     "client/iOS/Views/RDPSessionView.m",
     "client/iOS/cmake/ExternalDeps.cmake",
+    "client/iOS/cmake/ExternalOpenSSL.cmake",
 ]
 
 

@@ -221,3 +221,14 @@ index f9d8722..ad96045 100644
  
  set(DEPS_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps")
  file(MAKE_DIRECTORY ${DEPS_INSTALL_DIR})
+diff --git a/client/iOS/cmake/ExternalOpenSSL.cmake b/client/iOS/cmake/ExternalOpenSSL.cmake
+index 4970407..74634bc 100644
+--- a/client/iOS/cmake/ExternalOpenSSL.cmake
++++ b/client/iOS/cmake/ExternalOpenSSL.cmake
+@@ -45,5 +45,5 @@ ExternalProject_Add(
+   CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} perl <SOURCE_DIR>/Configure ${_ossl_config_args} ${ARGS}
+                     no-tests no-apps no-docs --prefix=${DEPS_INSTALL_DIR} --libdir=${CMAKE_INSTALL_LIBDIR}
+-  BUILD_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} make -j build_sw
++  BUILD_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} make -j1 build_sw
+   INSTALL_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} make install_sw
+ )

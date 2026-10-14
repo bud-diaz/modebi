@@ -10,9 +10,14 @@ pkgconf 3.0.8 (`~/.local/bin/pkg-config`), and XcodeGen 2.46.0
 (`~/.local/bin/xcodegen`). OpenSSL is built as an external dependency;
 do not disable it. There is no Linux-native iOS build gate.
 
-`apps/ios/project.yml` intentionally resolves `../../../freerdp-ios-spike/FreeRDP-task02-clean`
+`apps/ios/project.yml` intentionally resolves `../../../freerdp-ios-spike/FreeRDP-task02-bounded`
 from `~/modebi-task02/apps/ios` (or any Modebi directory directly under the
-same `$HOME`). Sources, generated headers, and five unsigned frameworks must
+same `$HOME`). This bounded clone has **not** been created or built yet; the
+prior `FreeRDP-task02-clean` build was stopped after its nested OpenSSL `make -j`
+spawned excessive compiler processes. The revised patch uses `make -j1`; the
+runbook fails closed if the generated OpenSSL script is not bounded. Do not
+start another heavy t640 run without Bud's approval. Sources, generated
+headers, and five unsigned frameworks must
 all come from that *same* clean clone. This is a relative layout assumption,
 not a portable dependency resolver: if you move either checkout, update **all**
 source/header/framework entries together and regenerate the project. Never

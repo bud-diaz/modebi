@@ -8,6 +8,24 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name("apply-freerdp-patch.py")
+REVIEWED_PATCH = Path(__file__).parent / "freerdp-patches/0001-ios-integration.patch"
+
+class BuildConcurrencyTests(unittest.TestCase):
+    def test_nested_openssl_build_is_bounded(self):
+        patch = REVIEWED_PATCH.read_text()
+        self.assertIn("diff --git a/client/iOS/cmake/ExternalOpenSSL.cmake b/client/iOS/cmake/ExternalOpenSSL.cmake", patch)
+        self.assertIn("-  BUILD_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} make -j build_sw", patch)
+        self.assertIn("+  BUILD_COMMAND ${CMAKE_COMMAND} -E env ${_ossl_env} make -j1 build_sw", patch)
+
+    def test_runbook_refuses_unbounded_generated_openssl_script(self):
+        runbook = subprocess.run(
+            ["python3", str(Path(__file__).with_name("stage-freerdp-ios-spike-runbook.py"))],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertIn('make -j1 build_sw', runbook)
+        self.assertIn('Refusing unbounded OpenSSL build', runbook)
+        self.assertIn('--parallel 1', runbook)
+
 
 
 def git(cwd, *args):

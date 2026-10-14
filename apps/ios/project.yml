@@ -25,39 +25,39 @@ targets:
         excludes:
           - Info.plist
           - PrivacyInfo.xcprivacy
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Additions
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Additions
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/FreeRDP
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/FreeRDP
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Misc
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Misc
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Models
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Models
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Views
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Views
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Controllers/RDPSessionViewController.m
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Controllers/RDPSessionViewController.m
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Controllers/EncryptionController.m
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Controllers/EncryptionController.m
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Resources/RDPSessionView.xib
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Resources/RDPConnectingView.xib
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Resources/en.lproj/Localizable.strings
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Resources/Images
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Resources/RDPSessionView.xib
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Resources/RDPConnectingView.xib
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Resources/en.lproj/Localizable.strings
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Resources/Images
         optional: true
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Defaults.plist
+      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Defaults.plist
     configFiles:
       Debug: Config/Debug.xcconfig
       Release: Config/Release.xcconfig
     dependencies:
-      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/freerdp3.framework
+      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/freerdp3.framework
         embed: true
-      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/freerdp-client3.framework
+      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/freerdp-client3.framework
         embed: true
-      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/winpr3.framework
+      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/winpr3.framework
         embed: true
-      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/ssl.framework
+      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/ssl.framework
         embed: true
-      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/crypto.framework
+      - framework: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/crypto.framework
         embed: true
     settings:
       base:
@@ -71,20 +71,20 @@ targets:
         CLANG_ENABLE_OBJC_ARC: NO
         HEADER_SEARCH_PATHS:
           - $(inherited)
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Additions
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Controllers
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/FreeRDP
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Misc
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Models
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/client/iOS/Views
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/deps/include/freerdp3
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/deps/include/winpr3
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/deps/include
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/external/openssl-build/include
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Additions
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Controllers
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/FreeRDP
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Misc
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Models
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Views
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/deps/include/freerdp3
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/deps/include/winpr3
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/deps/include
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/external/openssl-build/include
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
-          - ../../../freerdp-ios-spike/FreeRDP-task02-clean/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks
+          - ../../../freerdp-ios-spike/FreeRDP-task02-bounded/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - '@executable_path/Frameworks'

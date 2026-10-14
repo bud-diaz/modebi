@@ -6,9 +6,9 @@ print(r'''# Task 0.2 — clean FreeRDP iOS reproduction (t640 macOS)
 # Never reset or build in ~/freerdp-ios-spike/FreeRDP (historical dirty checkout).
 set -euo pipefail
 ORIGINAL="$HOME/freerdp-ios-spike/FreeRDP"
-FREERDP="$HOME/freerdp-ios-spike/FreeRDP-task02-clean"
+FREERDP="$HOME/freerdp-ios-spike/FreeRDP-task02-bounded"
 MODEBI="$HOME/modebi-task02"
-LOGS="$HOME/freerdp-ios-spike/task02-logs"
+LOGS="$HOME/freerdp-ios-spike/task02-bounded-logs"
 export PATH="$HOME/.local/bin:$HOME/.local/opt/cmake-4.4.4-macos-universal/CMake.app/Contents/bin:$PATH"
 test -d "$MODEBI/scripts/t640/freerdp-patches" || { echo 'Stage a Modebi source snapshot at ~/modebi-task02 first' >&2; exit 1; }
 test ! -e "$FREERDP" || { echo "Refusing existing clone: $FREERDP; choose a new clean path and update project.yml" >&2; exit 1; }
@@ -25,7 +25,15 @@ cmake -S client/iOS -B build/ios-device-nosign.client.build \
   -DWITH_CJSON=OFF -DWITH_OPUS=OFF -DWITH_PNG=OFF -DWITH_WEBP=OFF \
   -DWITH_JPEG=OFF -DWITH_URIPARSER=OFF -G Xcode \
   2>&1 | tee "$LOGS/02-configure.log"
-cmake --build build/ios-device-nosign.client.build --config Debug -- -quiet \
+# Fail closed before compilation: Xcode-generated OpenSSL scripts must bound make.
+python3 - <<'PY'
+from pathlib import Path
+scripts = list(Path('build/ios-device-nosign.client.build/build/iFreeRDP.build/Debug-iphoneos/openssl.build').glob('Script-*.sh'))
+if not scripts or any('make -j1 build_sw' not in s.read_text() or 'make -j build_sw' in s.read_text() for s in scripts):
+    raise SystemExit('Refusing unbounded OpenSSL build: inspect generated scripts before proceeding')
+print(f'OPENSSL_PARALLELISM_OK scripts={len(scripts)} jobs=1')
+PY
+cmake --build build/ios-device-nosign.client.build --config Debug --parallel 1 -- -quiet \
   2>&1 | tee "$LOGS/03-framework-build.log"
 for name in freerdp3 freerdp-client3 winpr3 ssl crypto; do
   test -d "$FREERDP/build/ios-device-nosign.client.build/Debug-iphoneos/iFreeRDP.app/Frameworks/$name.framework" || {
