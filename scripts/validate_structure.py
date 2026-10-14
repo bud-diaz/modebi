@@ -104,6 +104,7 @@ def check_docs() -> None:
         "docs/host-compatibility-matrix.md",
         "docs/rdp-spike.md",
         "docs/ios-device-build.md",
+        "shared/api/modebi-openapi.yaml",
         "scripts/validate_freerdp_spike.py",
         "scripts/t640/stage-freerdp-ios-spike-runbook.py",
     ]:
@@ -113,6 +114,27 @@ def check_docs() -> None:
             require(path.stat().st_size > 100, f"{rel} looks too small")
 
 
+def check_host_companion_scaffold() -> None:
+    checks = {
+        "host/Cargo.toml": ["[workspace]", "modebid", "modebi-cli", "axum", "tokio", "uuid"],
+        "host/modebid/Cargo.toml": ["name = \"modebid\"", "tower-http", "tempfile"],
+        "host/modebid/src/main.rs": ["/v1/health", "/v1/capabilities", "/v1/apps", "MODEBID_BIND", "MODEBI_DEV_TOKEN", "require_bearer"],
+        "host/modebid/src/auth.rs": ["missing_token", "invalid_token", "Bearer ", "subtle_constant_time_eq"],
+        "host/modebid/src/apps.rs": ["DesktopApp", "parse_desktop_entry", "NoDisplay", "Terminal", "/usr/share/applications"],
+        "host/modebi-cli/Cargo.toml": ["name = \"modebi-cli\"", "name = \"modebi\""],
+        "host/modebi-cli/src/main.rs": ["modebi pair", "MODEBI_DEV_TOKEN", "host_url=http://127.0.0.1:8765"],
+        "shared/api/modebi-openapi.yaml": ["/v1/health", "/v1/capabilities", "/v1/apps", "bearerAuth"],
+    }
+    for rel, needles in checks.items():
+        path = ROOT / rel
+        require(path.exists(), f"missing {rel}")
+        if path.exists():
+            text = read(path)
+            for needle in needles:
+                require(needle in text, f"{rel} missing {needle}")
+            require("TODO" not in text, f"{rel} must not contain TODO")
+
+
 def check_no_generated_xcodeproj() -> None:
     generated = list((ROOT / "apps/ios").glob("*.xcodeproj"))
     require(not generated, "generated .xcodeproj should not be checked in yet")
@@ -120,6 +142,7 @@ def check_no_generated_xcodeproj() -> None:
 
 def main() -> int:
     check_docs()
+    check_host_companion_scaffold()
     parse_project_yml(ROOT / "apps/ios/project.yml")
     info = parse_plist(ROOT / "apps/ios/Modebi/Info.plist", ["CFBundleDisplayName", "CFBundleIdentifier", "UILaunchScreen"])
     require(info.get("CFBundleDisplayName") == "Modebi", "Info.plist display name must be Modebi")

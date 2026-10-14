@@ -26,6 +26,8 @@ MVP pairing flow:
 - Every other endpoint requires an authorization token.
 - Missing, expired, or invalid tokens must return a structured auth error.
 - Tokens should be revocable in a later version.
+- Development builds use `MODEBI_DEV_TOKEN` as the temporary bearer-token source until the expiring pairing-code store is implemented.
+- `modebid` binds to `127.0.0.1:8765` by default; LAN binding must be an explicit configuration change.
 
 ## Files API safety
 

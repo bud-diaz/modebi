@@ -1,0 +1,95 @@
+openapi: 3.1.0
+info:
+  title: Modebi Host Companion API
+  version: 0.1.0
+  description: >
+    Local-first companion API for the Modebi iOS client. The development server
+    binds to localhost by default. Health is public; all other endpoints require
+    a bearer token produced by pairing.
+servers:
+  - url: http://127.0.0.1:8765
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      security: []
+      summary: Health check
+      responses:
+        '200':
+          description: modebid is alive
+  /v1/capabilities:
+    get:
+      summary: Return host feature support
+      responses:
+        '200':
+          description: Capability flags and planned/unsupported feature states
+        '401':
+          description: Missing bearer token
+  /v1/apps:
+    get:
+      summary: List launchable desktop applications discovered from .desktop files
+      responses:
+        '200':
+          description: Desktop app list
+        '401':
+          description: Missing bearer token
+  /v1/apps/{id}/launch:
+    post:
+      summary: Launch a discovered desktop app into the active session where supported
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '501': { description: Planned after app discovery validation }
+  /v1/files:
+    get:
+      summary: List a directory inside the configured allowed roots
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+      responses:
+        '501': { description: Planned }
+  /v1/files/read:
+    post:
+      summary: Read a bounded text file inside configured allowed roots
+      responses:
+        '501': { description: Planned }
+  /v1/files/write:
+    post:
+      summary: Write a file inside configured allowed roots
+      responses:
+        '501': { description: Planned }
+  /v1/terminal/sessions:
+    post:
+      summary: Start a scoped terminal session after pairing
+      responses:
+        '501': { description: Planned }
+  /v1/terminal/sessions/{id}/stream:
+    get:
+      summary: Stream terminal output/input for a paired session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '501': { description: Planned }
+  /v1/session/disconnect:
+    post:
+      summary: Disconnect the phone while preserving host session where supported
+      responses:
+        '501': { description: Planned }
+  /v1/session/terminate:
+    post:
+      summary: Terminate remote/session where supported
+      responses:
+        '501': { description: Planned }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

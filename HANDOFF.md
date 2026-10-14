@@ -11,6 +11,42 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-14 Companion bridge scaffold started after RDP runtime proof
+
+- Started the next MVP phase now that the GRD/iFreeRDP runtime spike has real device proof.
+- Added a Rust host companion workspace under `host/`:
+  - `host/Cargo.toml`
+  - `host/modebid/Cargo.toml`
+  - `host/modebid/src/main.rs`
+  - `host/modebid/src/auth.rs`
+  - `host/modebid/src/apps.rs`
+  - `host/modebi-cli/Cargo.toml`
+  - `host/modebi-cli/src/main.rs`
+- Added the first `modebid` HTTP surface:
+  - public `GET /v1/health`;
+  - bearer-token protected `GET /v1/capabilities`;
+  - bearer-token protected `GET /v1/apps`;
+  - localhost bind by default via `MODEBID_BIND` fallback `127.0.0.1:8765`;
+  - temporary developer-token path via `MODEBI_DEV_TOKEN` and `modebi pair` until the real expiring pairing-code store lands.
+- Added conservative `.desktop` app discovery for the native Home-grid path. It reads `/usr/share/applications` plus `~/.local/share/applications`, returns typed app metadata, and ignores hidden, `NoDisplay`, and terminal-only entries for MVP safety.
+- Added `shared/api/modebi-openapi.yaml` with the companion contract for health, capabilities, apps, planned launch, files, terminal, and session endpoints.
+- Updated `docs/architecture.md`, `docs/security.md`, and `scripts/validate_structure.py` so the new host boundary is part of the repo contract.
+- Local Linux validation after the changes:
+
+```text
+python3 scripts/validate_structure.py -> VALIDATION_OK warnings=0
+python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=FreeRDP commit=d66f15c simulator=pass unsigned_arm64=pass render_control=not_proven
+TOML_OK files=3
+OPENAPI_PATHS /v1/apps,/v1/apps/{id}/launch,/v1/capabilities,/v1/files,/v1/files/read,/v1/files/write,/v1/health,/v1/session/disconnect,/v1/session/terminate,/v1/terminal/sessions,/v1/terminal/sessions/{id}/stream
+DESKTOP_FIXTURE_STATIC_OK
+```
+
+- Rust compile/test validation is still pending on a host with Cargo installed. This Linux workstation currently returns:
+
+```text
+cd host && cargo test -> cargo: command not found
+```
+
 ### 2026-10-13 GRD connect runbook integrated; local gates pass; t640 currently unreachable
 
 - Pulled the `claude/project-onboarding-lu93l9` branch into local `main`, bringing in the GRD/GFX diagnostics plan and code changes:
@@ -517,33 +553,25 @@ For future iOS build/signing, sync to the t640 Hackintosh and run build commands
 
 ## Next work
 
-1. ~~Build the smallest UIKit bridge/launcher.~~ Done (`ModebiFreeRDPLauncher`).
-2. Follow `docs/next-step-grd-connect.md`: build and install the GFX + diagnostics change, then test potna with `NLA`/`Automatic`.
-3. Act on the `lastError`/`negotiation` log lines according to that runbook's decision table. Avoid a full OpenSSL rebuild loop.
-4. Connect to one known Ubuntu RDP target and capture proof of:
-   - successful connection lifecycle,
-   - first rendered frame,
-   - pointer/keyboard input round trip,
-   - disconnect/cleanup.
-5. Only after real RDP rendering/input is proven should Rust companion work begin.
+1. Run `cd host && cargo test` on a machine with Rust/Cargo installed; fix any compile issues before wiring iOS to the API.
+2. Replace the temporary `MODEBI_DEV_TOKEN` path with real expiring one-time pairing codes:
+   - `modebi pair` creates/prints a short code;
+   - iOS submits the code;
+   - `modebid` returns a long bearer token;
+   - used/expired codes fail clearly.
+3. Add `POST /v1/apps/{id}/launch` using a safe allowlist from discovered `.desktop` IDs, preferably `gtk-launch <desktop-id>` first.
+4. Sync the companion scaffold to the Ubuntu host and manually verify:
+   - `GET /v1/health` without auth;
+   - protected endpoints reject missing auth;
+   - protected endpoints accept the dev token;
+   - `/v1/apps` returns recognizable GNOME apps.
+5. After host API validation, start iOS `ModebiBridgeClient` against the OpenAPI contract and feed fake/real host apps into the native Home grid.
+6. Only begin files/terminal/session APIs after pairing and app launch boundaries are validated.
 
 ## Open blockers
 
-- Real RDP rendering/input has not been proven yet; buildability is validated, runtime behavior is not.
-- FreeRDP/iFreeRDP has not been installed/launched as a signed app on the connected iPhone from the t640 GUI console session.
-- A signed build attempt was started with team `6PA43G2WVX` and bundle id `systems.paperweight.ifreerdp`, but the t640 froze during the Xcode/OpenSSL rebuild path. The Linux side could still ping `192.168.77.2`, and the local Hermes background job was killed. Follow-up avoided rebuilding FreeRDP/OpenSSL and directly signed the already-built app from the Mac GUI session.
-- Direct GUI signing/install proof now passes for bundle `com.freerdp.ifreerdp` using team `6PA43G2WVX`:
-  - signed app: `/Users/bud-diaz/freerdp-ios-spike/iFreeRDP-signed-direct.app`
-  - install result: `App installed`, installation URL under `/private/var/containers/Bundle/Application/.../iFreeRDP-signed-direct.app/`
-  - log: `/Users/bud-diaz/freerdp-ios-spike/retry-sign-frameworks-install-ifreerdp-gui.log`
-- Direct launch proof now passes after unlocking the iPhone:
-  - command: `xcrun devicectl device process launch --device D06B2531-DB9A-56C5-9264-B81F4935BFE5 --terminate-existing com.freerdp.ifreerdp --timeout 30`
-  - result: `Launched application with com.freerdp.ifreerdp bundle identifier.`
-  - process id: `30996`
-  - log/json: `/Users/bud-diaz/freerdp-ios-spike/ifreerdp-launch-unlocked.log` and `/Users/bud-diaz/freerdp-ios-spike/ifreerdp-launch-unlocked.json`
-- ~~Real RDP engine has not been linked into Modebi yet.~~ Superseded: iFreeRDP is linked through `ModebiFreeRDPLauncher`. The current blocker is `reason=128` against GRD; see the 2026-10-13 negotiation analysis.
-- iFreeRDP crashes when attempting to connect. After the phone was replugged, device crash logs were successfully pulled to the t640 at `/Users/bud-diaz/freerdp-ios-spike/device-crashlogs-20261012-125231/`; relevant files include `iFreeRDP-2026-10-12-120812.ips`, `iFreeRDP-2026-10-12-120852.ips`, and `iFreeRDP-2026-10-12-121001.ips`.
-- Crash root cause from all three reports: Objective-C exception `NSInvalidArgumentException`, reason `*** -[__NSArrayM insertObject:atIndex:]: object cannot be nil`. Backtrace points to `-[BookmarkListController tableView:didSelectRowAtIndexPath:]`, specifically the path that creates an `RDPSession` and then adds it to `_active_sessions`. `RDPSession initWithBookmark:` is returning `nil` before a session is pushed/connected, so this is not a FreeRDP protocol/render crash yet; it is an iFreeRDP wrapper crash from adding a nil session.
-- Local external-checkout patch applied on the t640 FreeRDP source: `client/iOS/Controllers/BookmarkListController.m` now checks `if (session == nil)`, logs `[ModebiRDPSpike] Failed to create RDP session...`, shows a toast, and returns before `_active_sessions addObject:session`. `client/iOS/Models/RDPSession.m` was also patched to log FreeRDP command-line parse failures. Rebuild/reinstall was attempted but the generated Xcode project again started rebuilding OpenSSL/FreeRDP and exceeded the SSH timeout; do not rerun blindly. Next step is to build only the iFreeRDP app target without re-triggering external OpenSSL, or create a lightweight Xcode wrapper target.
-- No real Ubuntu desktop has been rendered/controlled from Modebi yet.
-- No Rust companion work has started.
+- Rust compile/test validation has not run in this Linux environment because `cargo` is not installed.
+- The companion currently has a developer-token flow, not the real five-minute one-time pairing-code flow.
+- App launching is intentionally not implemented yet; `/v1/apps` only discovers launchable app metadata.
+- Companion host behavior has not been manually tested on the Ubuntu desktop/RDP session yet.
+- No Rust companion package/service work has started.

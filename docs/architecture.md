@@ -40,6 +40,14 @@ RDP code must stay behind `RDPClient`. The UI should talk to connection state, r
 
 `modebid` exposes authenticated capabilities only after pairing. It should report unsupported host/session behavior rather than pretending every Ubuntu setup can mirror, resize, launch, or preserve sessions.
 
+The first companion slice is intentionally narrow and localhost-first:
+
+- Rust workspace under `host/` with `modebid` and `modebi` CLI crates.
+- `GET /v1/health` is public so the iOS app and scripts can detect a running host.
+- `GET /v1/capabilities` and `GET /v1/apps` require `Authorization: Bearer <token>`.
+- The `.desktop` app discovery parser ignores hidden, `NoDisplay`, and terminal-only entries until launch safety is proven.
+- The OpenAPI contract lives at `shared/api/modebi-openapi.yaml`; planned file, terminal, launch, and session endpoints stay documented but unimplemented until their security boundaries are tested.
+
 ## MVP flow
 
 1. User creates one host profile.
