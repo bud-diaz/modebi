@@ -3,14 +3,22 @@
 #import "RDPSession.h"
 
 #import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <freerdp/freerdp.h>
 #import <freerdp/settings.h>
 
+@interface RDPSessionViewController (ModebiControls)
+- (IBAction)toggleKeyboard:(id)sender;
+- (IBAction)disconnectSession:(id)sender;
+@end
+
 @interface ModebiFreeRDPDiagnosticSessionViewController ()
 {
 	UILabel *_modebiDiagnosticLabel;
+	UIButton *_modebiKeyboardButton;
+	UIButton *_modebiCloseButton;
 	NSMutableString *_modebiDiagnosticText;
 }
 @end
@@ -125,11 +133,47 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 
 @implementation ModebiFreeRDPDiagnosticSessionViewController
 
+- (UIButton *)modebiOverlayButtonWithTitle:(NSString *)title action:(SEL)action
+{
+	UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+	[button setTitle:title forState:UIControlStateNormal];
+	[button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+	[[button titleLabel] setFont:[UIFont systemFontOfSize:14 weight:UIFontWeightBold]];
+	[button setBackgroundColor:[[UIColor blackColor] colorWithAlphaComponent:0.72]];
+	[[button layer] setCornerRadius:10.0];
+	[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	[button setAutoresizingMask:UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin];
+	return button;
+}
+
+- (void)modebiInstallOverlayControls
+{
+	CGFloat top = MAX(self.view.safeAreaInsets.top, 12.0) + 8.0;
+	CGFloat right = MAX(self.view.safeAreaInsets.right, 12.0) + 12.0;
+	CGFloat buttonWidth = 96.0;
+	CGFloat buttonHeight = 40.0;
+	CGFloat gap = 8.0;
+	CGFloat closeX = self.view.bounds.size.width - right - buttonWidth;
+	CGFloat keyboardX = closeX - gap - buttonWidth;
+
+	_modebiKeyboardButton = [[self modebiOverlayButtonWithTitle:@"Keyboard"
+	                                                   action:@selector(modebiToggleKeyboard:)] retain];
+	[_modebiKeyboardButton setFrame:CGRectMake(keyboardX, top, buttonWidth, buttonHeight)];
+	[self.view addSubview:_modebiKeyboardButton];
+
+	_modebiCloseButton = [[self modebiOverlayButtonWithTitle:@"End"
+	                                                action:@selector(modebiEndSession:)] retain];
+	[_modebiCloseButton setFrame:CGRectMake(closeX, top, buttonWidth, buttonHeight)];
+	[self.view addSubview:_modebiCloseButton];
+	[self.view bringSubviewToFront:_modebiKeyboardButton];
+	[self.view bringSubviewToFront:_modebiCloseButton];
+}
+
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
 	_modebiDiagnosticText = [[NSMutableString alloc] init];
-	_modebiDiagnosticLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 48, self.view.bounds.size.width - 24, 180)];
+	_modebiDiagnosticLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 96, self.view.bounds.size.width - 24, 132)];
 	[_modebiDiagnosticLabel setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleBottomMargin];
 	[_modebiDiagnosticLabel setNumberOfLines:0];
 	[_modebiDiagnosticLabel setTextColor:[UIColor whiteColor]];
@@ -137,14 +181,45 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiDiagnosticLabel setFont:[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightSemibold]];
 	[_modebiDiagnosticLabel setText:@"Modebi RDP debug overlay waiting…"];
 	[self.view addSubview:_modebiDiagnosticLabel];
-	[self modebiRecord:@"[ModebiRDPDebug] overlayReady file=Documents/ModebiRDPDebug.log"];
+	[self modebiInstallOverlayControls];
+	[self modebiRecord:@"[ModebiRDPDebug] overlayReady file=Documents/ModebiRDPDebug.log controls=keyboard,end"];
+}
+
+- (void)viewDidLayoutSubviews
+{
+	[super viewDidLayoutSubviews];
+	CGFloat top = MAX(self.view.safeAreaInsets.top, 12.0) + 8.0;
+	CGFloat right = MAX(self.view.safeAreaInsets.right, 12.0) + 12.0;
+	CGFloat buttonWidth = 96.0;
+	CGFloat buttonHeight = 40.0;
+	CGFloat gap = 8.0;
+	CGFloat closeX = self.view.bounds.size.width - right - buttonWidth;
+	CGFloat keyboardX = closeX - gap - buttonWidth;
+	[_modebiKeyboardButton setFrame:CGRectMake(keyboardX, top, buttonWidth, buttonHeight)];
+	[_modebiCloseButton setFrame:CGRectMake(closeX, top, buttonWidth, buttonHeight)];
+	[_modebiDiagnosticLabel setFrame:CGRectMake(12, top + buttonHeight + 8.0, self.view.bounds.size.width - 24, 132)];
 }
 
 - (void)dealloc
 {
 	[_modebiDiagnosticLabel release];
+	[_modebiKeyboardButton release];
+	[_modebiCloseButton release];
 	[_modebiDiagnosticText release];
 	[super dealloc];
+}
+
+- (void)modebiToggleKeyboard:(id)sender
+{
+	[self modebiRecord:@"[ModebiRDPDebug] overlayKeyboardButtonTapped"];
+	[self toggleKeyboard:sender];
+}
+
+- (void)modebiEndSession:(id)sender
+{
+	[self modebiRecord:@"[ModebiRDPDebug] overlayEndButtonTapped"];
+	[self disconnectSession:sender];
+	[self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)modebiRecord:(NSString *)line

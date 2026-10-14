@@ -78,7 +78,28 @@ END:Tue Oct 13 21:18:55 CDT 2026
 [ModebiRDPDebug] needsRedraw rect={{2048, 960}, {64, 1088}}
 ```
 
-- Honest status: the previous generic `reason=128` blocker is cleared for NLA+GFX against potna/GRD. Real render path is reached. Remaining proof before marking the RDP spike feasible is pointer/keyboard input round trip plus disconnect/cleanup behavior; keep `render_control=not_proven` until that input evidence is captured.
+- User then verified that pointer movement works, but click/select did not work, so keyboard input could not be selected/tested. The embedded iFreeRDP session also had no obvious close/end control in Modebi.
+- Added Modebi overlay controls in `ModebiFreeRDPDiagnosticSessionViewController`:
+  - `Keyboard` button calls upstream `toggleKeyboard:` and logs `overlayKeyboardButtonTapped`.
+  - `End` button calls upstream `disconnectSession:`, dismisses the modal, and logs `overlayEndButtonTapped`.
+- Patched the external t640 FreeRDP checkout at `/Users/bud-diaz/freerdp-ios-spike/FreeRDP/client/iOS/Controllers/RDPSessionViewController.m` so primary mouse/trackpad clicks have an explicit indirect-pointer tap recognizer:
+  - direct touches stay on the original `singleTapRecognizer` via `UITouchTypeDirect`;
+  - a new `primaryPointerTapRecognizer` uses `UIEventButtonMaskPrimary` and `UITouchTypeIndirectPointer`, then calls `handleSingleTap:`.
+- Re-synced Modebi to the t640 and rebuilt using the previous `build/gfx-device` DerivedData path to avoid repeating the slow full xib path. Build/install passed; launch was blocked only because the phone locked before the launch step:
+
+```text
+/Users/bud-diaz/modebi/apps/ios/modebi-input-fix-incremental-install.log
+START:Tue Oct 13 21:38:17 CDT 2026
+XCODEBUILD_EXIT:0
+DEVICES: CJ’s iPhone (2) ... available (paired)
+App installed: bundleID systems.paperweight.modebi
+INSTALL_EXIT:0
+ERROR: Unable to launch systems.paperweight.modebi because the device was not, or could not be, unlocked.
+LAUNCH_EXIT:1
+END:Tue Oct 13 21:46:26 CDT 2026
+```
+
+- Honest status: the input-fix build is installed on the phone. It needs manual launch/unlock validation: verify left-click selection works, tap `Keyboard` after selecting a text field, type a few characters, then tap `End` and confirm the session closes/disconnects. Keep `render_control=not_proven` until that manual input/cleanup proof is recorded.
 
 ### 2026-10-13 negotiation analysis vs GNOME Remote Desktop: two concrete causes for `reason=128`
 

@@ -582,4 +582,26 @@ Scripted NLA autolaunch to potna GRD `100.114.196.114:3390` then reached the ren
 
 Conclusion: the generic `reason=128` blocker is cleared for potna GRD when Modebi advertises GFX and uses NLA. Real RDP rendering has reached `sessionDidConnect` + redraw callbacks on the physical iPhone.
 
-`render_control` remains `not_proven` until pointer/keyboard input round trip and disconnect/cleanup are captured.
+Follow-up input/cleanup fix after manual testing found pointer movement worked but click/select did not, leaving keyboard input untestable, and no obvious end/close button was available:
+
+- Modebi now overlays explicit `Keyboard` and `End` buttons from `ModebiFreeRDPDiagnosticSessionViewController`.
+  - `Keyboard` calls upstream `toggleKeyboard:`.
+  - `End` calls upstream `disconnectSession:` and dismisses the Modebi modal.
+- The external t640 FreeRDP checkout was patched at `/Users/bud-diaz/freerdp-ios-spike/FreeRDP/client/iOS/Controllers/RDPSessionViewController.m` to split direct touch taps from primary mouse/trackpad clicks:
+  - direct taps: original recognizer constrained to `UITouchTypeDirect`;
+  - primary pointer clicks: new `primaryPointerTapRecognizer` with `UIEventButtonMaskPrimary` + `UITouchTypeIndirectPointer`, calling the same `handleSingleTap:` path.
+
+Build/install evidence for the input-fix build:
+
+```text
+/Users/bud-diaz/modebi/apps/ios/modebi-input-fix-incremental-install.log
+START:Tue Oct 13 21:38:17 CDT 2026
+XCODEBUILD_EXIT:0
+DEVICES: CJ’s iPhone (2) ... available (paired)
+App installed: bundleID systems.paperweight.modebi
+INSTALL_EXIT:0
+LAUNCH_EXIT:1 because device locked before launch
+END:Tue Oct 13 21:46:26 CDT 2026
+```
+
+`render_control` remains `not_proven` until the installed input-fix build is manually launched/unlocked and Bud confirms click/select, keyboard text entry, and End/disconnect cleanup.
