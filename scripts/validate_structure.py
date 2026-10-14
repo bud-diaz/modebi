@@ -64,24 +64,41 @@ def parse_asset_jsons(asset_root: Path) -> None:
 
 def check_swift_seams() -> None:
     checks = {
-        "apps/ios/Modebi/App/ModebiApp.swift": ["@main", "@Observable", "ModebiAppState", "inputMode", "connectionCoordinator"],
-        "apps/ios/Modebi/App/RootView.swift": ["TabView", "ModebiTab", "DesktopView", "MODEBI_RDP_AUTOLAUNCH_HOST"],
-        "apps/ios/Modebi/RDP/RDPClient.swift": ["protocol RDPClient", "connect", "resize"],
-        "apps/ios/Modebi/RDP/RDPModels.swift": ["RDPConnectionProfile", "RDPConnectionState", "RDPKeyboardShortcut", "RDPConnectionSecurity", "nla"],
-        "apps/ios/Modebi/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedSize", "failNextConnect"],
-        "apps/ios/Modebi/RDP/FreeRDPBookmarkDraft.swift": ["struct FreeRDPBookmarkDraft", "CertificatePolicy", "isLocalNetworkOnly", "allowUnverifiedForLocalSpikeOnly", "security"],
-        "apps/ios/Modebi/RDP/FreeRDPAdapter.swift": ["final class FreeRDPAdapter", "SessionLauncher", "lastBookmarkDraft", "engineUnavailable", "nonLocalHostRequiresExplicitTrust"],
+        # Xcode app target: composition root + FreeRDP bridge only. Portable
+        # logic lives in the local ModebiCore/ModebiUI SwiftPM packages (see
+        # HANDOFF.md's 2026-10-14 pivot entry for why).
+        "apps/ios/Modebi/App/ModebiApp.swift": ["@main", "ModebiAppState", "FreeRDPAdapter", "ModebiFreeRDPSessionLauncher"],
         "apps/ios/Modebi/RDP/ModebiFreeRDPSessionLauncher.swift": ["ModebiFreeRDPSessionLauncher", "ModebiRDPSpike", "ModebiFreeRDPLauncher.present"],
         "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.h": ["@interface ModebiFreeRDPLauncher", "presentFromViewController", "displayName", "password", "security"],
         "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.m": ["ComputerBookmark", "RDPSession", "ModebiFreeRDPDiagnosticSessionViewController", "ModebiRDPSpike", "security"],
         "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.h": ["ModebiFreeRDPDiagnosticSessionViewController", "RDPSessionViewController"],
         "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.m": ["ModebiRDPDebug", "sessionBitmapContextDidChange", "needsRedrawInRect", "didFailToConnect"],
-        "apps/ios/Modebi/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode"],
-        "apps/ios/Modebi/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "InputMode", "onDisconnect"],
-        "apps/ios/Modebi/Features/Desktop/InputMode.swift": ["enum InputMode", "directTouch", "trackpad"],
-        "apps/ios/Modebi/Services/ConnectionCoordinator.swift": ["@MainActor", "final class ConnectionCoordinator", "connect", "handleScenePhase", "forceDisconnect"],
-        "apps/ios/ModebiTests/RDPClientContractTests.swift": ["@Test", "fakeClientConnectsAndDisconnects", "fakeClientRecordsKeyboardShortcutsAndResizeRequests", "freeRDPAdapterBuildsBookmarkDraftBeforeLaunch", "freeRDPAdapterFailsClosedWhenEngineIsNotLinked"],
-        "apps/ios/ModebiTests/ConnectionCoordinatorTests.swift": ["@Test", "connectMovesThroughConnectedState", "foregroundReconnectsAfterTransientFailure", "forceDisconnectClearsUserIntent"],
+        # ModebiCore: FreeRDP-bridge-independent logic, testable natively on Linux.
+        "apps/ios/ModebiCore/Package.swift": ["ModebiCore"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPClient.swift": ["protocol RDPClient", "connect", "resize"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPModels.swift": ["RDPConnectionProfile", "RDPConnectionState", "RDPKeyboardShortcut", "RDPConnectionSecurity", "nla"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedSize", "failNextConnect"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FreeRDPBookmarkDraft.swift": ["struct FreeRDPBookmarkDraft", "CertificatePolicy", "isLocalNetworkOnly", "allowUnverifiedForLocalSpikeOnly", "security"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FreeRDPAdapter.swift": ["final class FreeRDPAdapter", "SessionLauncher", "lastBookmarkDraft", "engineUnavailable", "nonLocalHostRequiresExplicitTrust"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Services/ConnectionCoordinator.swift": ["@MainActor", "final class ConnectionCoordinator", "connect", "handleScenePhase", "forceDisconnect"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Services/AppLifecyclePhase.swift": ["enum AppLifecyclePhase", "active", "background"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Services/HostProfileStore.swift": ["final class HostProfileStore", "func load", "func save", "invalidHost", "invalidPort", "corruptData"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Services/KeychainAccessing.swift": ["protocol KeychainAccessing"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Services/KeychainCredentialStore.swift": ["final class KeychainCredentialStore", "savePassword", "readPassword", "deletePassword", "missingCredential"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Services/SecurityKeychainAccess.swift": ["canImport(Security)", "kSecClassGenericPassword", "kSecAttrAccessibleWhenUnlockedThisDeviceOnly"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/Models/HostProfile.swift": ["struct HostProfile", "username", "security"],
+        "apps/ios/ModebiCore/Tests/ModebiCoreTests/RDPClientContractTests.swift": ["@Test", "fakeClientConnectsAndDisconnects", "fakeClientRecordsKeyboardShortcutsAndResizeRequests", "freeRDPAdapterBuildsBookmarkDraftBeforeLaunch", "freeRDPAdapterFailsClosedWhenEngineIsNotLinked"],
+        "apps/ios/ModebiCore/Tests/ModebiCoreTests/ConnectionCoordinatorTests.swift": ["@Test", "connectMovesThroughConnectedState", "foregroundReconnectsAfterTransientFailure", "forceDisconnectClearsUserIntent"],
+        "apps/ios/ModebiCore/Tests/ModebiCoreTests/HostProfileStoreTests.swift": ["@Test", "loadingEmptyStoreReturnsNil", "saveThenLoadReturnsTheSameProfile", "savingAnInvalidPortThrowsAndDoesNotPersist"],
+        "apps/ios/ModebiCore/Tests/ModebiCoreTests/KeychainCredentialStoreTests.swift": ["@Test", "savedPasswordCanBeReadBack", "replacingTheProfileIdentityDeletesTheOldCredential", "inaccessibleKeychainPropagatesAsAFailureDistinctFromMissing"],
+        # ModebiUI: SwiftUI views, Apple-only, depends on ModebiCore.
+        "apps/ios/ModebiUI/Package.swift": ["ModebiUI", "ModebiCore"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/App/ModebiAppState.swift": ["@Observable", "final class ModebiAppState", "inputMode", "connectionCoordinator"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/App/RootView.swift": ["TabView", "ModebiTab", "DesktopView", "MODEBI_RDP_AUTOLAUNCH_HOST"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "InputMode", "onDisconnect"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/InputMode.swift": ["enum InputMode", "directTouch", "trackpad"],
+        "apps/ios/ModebiTests/AppTargetPackageWiringTests.swift": ["@Test", "appTargetWiresModebiCoreAndUI"],
     }
     for rel, needles in checks.items():
         path = ROOT / rel
