@@ -97,7 +97,7 @@ static NSString *ModebiLastErrorLine(RDPSession *session)
 	                                  description ? description : "?"];
 }
 
-static NSString *ModebiSettingPresence(rdpSettings *settings, FreeRDP_Settings_Keys_String key)
+static NSString *ModebiSettingPresence(rdpSettings *settings, size_t key)
 {
 	const char *value = freerdp_settings_get_string(settings, key);
 	return (value && value[0]) ? @"set" : @"empty";
@@ -110,14 +110,14 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 		return @"[ModebiRDPDebug] negotiation settings=nil";
 
 	return [NSString stringWithFormat:@"[ModebiRDPDebug] negotiation port=%u sec(rdp=%d tls=%d nla=%d ext=%d) gfx=%d nsc=%d rfx=%d user=%@ domain=%@ password=%@",
-	                                  freerdp_settings_get_uint32(settings, FreeRDP_ServerPort),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_RdpSecurity),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_TlsSecurity),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_NlaSecurity),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_ExtSecurity),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_SupportGraphicsPipeline),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_NSCodec),
-	                                  freerdp_settings_get_bool(settings, FreeRDP_RemoteFxCodec),
+	                                  (unsigned)freerdp_settings_get_uint32(settings, FreeRDP_ServerPort),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_RdpSecurity),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_TlsSecurity),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_NlaSecurity),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_ExtSecurity),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_SupportGraphicsPipeline),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_NSCodec),
+	                                  (int)freerdp_settings_get_bool(settings, FreeRDP_RemoteFxCodec),
 	                                  ModebiSettingPresence(settings, FreeRDP_Username),
 	                                  ModebiSettingPresence(settings, FreeRDP_Domain),
 	                                  ModebiSettingPresence(settings, FreeRDP_Password)];

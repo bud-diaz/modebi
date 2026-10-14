@@ -68,7 +68,7 @@ struct DesktopView: View {
         }
       }
       .pickerStyle(.segmented)
-      Text("If RDM connects but Modebi fails, retry TLS or NLA — RDP servers differ on security negotiation.")
+      Text("For GNOME Remote Desktop, use NLA first; Automatic is the fallback. TLS/RDP modes are rejected by GRD.")
         .font(.caption2)
         .foregroundStyle(.secondary)
 

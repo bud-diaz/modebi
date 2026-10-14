@@ -512,4 +512,32 @@ Remote launch after install was blocked only because the iPhone was locked:
 Unable to launch systems.paperweight.modebi because the device was not, or could not be, unlocked.
 ```
 
-Next manual verification: unlock the iPhone, open Modebi, connect to `[REDACTED]:3390`, and test Security modes in order: `TLS`, `NLA`, `Automatic`, then `RDP`.
+Next manual verification: unlock the iPhone, open Modebi, connect to `[REDACTED]:3390`, and test Security modes in order: `NLA`, then `Automatic`. Skip `TLS` and `RDP` against GNOME Remote Desktop; GRD rejects them by design.
+
+### 2026-10-13 — GRD/GFX diagnostics integrated locally; Mac/device validation blocked
+
+Pulled the GRD connect runbook/code branch into local `main` and made two compile-risk reductions before the first Mac build:
+
+- `ModebiFreeRDPDiagnosticSessionViewController.m` now uses `size_t` for FreeRDP string settings keys instead of relying on `FreeRDP_Settings_Keys_String` being visible in the staged headers.
+- Negotiation logging casts FreeRDP `UINT32`/`BOOL` values to match the Objective-C format string.
+- The SwiftUI RDP form now tells the tester to use `NLA` first and `Automatic` second for GNOME Remote Desktop.
+
+Local validation passed:
+
+```text
+python3 scripts/validate_structure.py -> VALIDATION_OK warnings=0
+python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=FreeRDP commit=d66f15c simulator=pass unsigned_arm64=pass render_control=not_proven
+```
+
+Potna-side preflight was rechecked: GRD RDP is enabled with credential auth, `gnome-remote-desktop` is listening on `*:3390`, and Tailscale shows both `potna` and `iphone-14` active/direct. Secrets were intentionally not copied into this doc.
+
+The t640/macOS build/install/device portion of `docs/next-step-grd-connect.md` could not run because both known t640 paths were down from potna:
+
+```text
+ssh bud-diaz@192.168.77.2 -> No route to host
+ping 192.168.77.2 -> 100% packet loss
+ping 10.0.0.141 -> 100% packet loss
+ssh bud-diaz@10.0.0.141 -> No route to host
+```
+
+`render_control` remains `not_proven` until a rendered frame and input round trip are captured on the physical iPhone.

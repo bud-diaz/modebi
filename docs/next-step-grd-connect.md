@@ -96,9 +96,9 @@ DEVICETL=/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl
 
 If `ModebiFreeRDPDiagnosticSessionViewController.m` fails to compile, check these spots first:
 
-- **`ModebiSettingPresence(rdpSettings *, FreeRDP_Settings_Keys_String)`.** If that enum type isn't visible, change the parameter to `SSIZE_T`, or inline `freerdp_settings_get_string(...)` for the three keys.
 - **`modebiLastError`.** It reads the `@private` `_freerdp` ivar via `class_getInstanceVariable`/`ivar_getOffset` (`<objc/runtime.h>`). If the `__bridge` cast complains under MRC, use a plain `(uint8_t *)self`.
-- **Format warnings treated as errors.** `%u`/`%d` are used for `UINT32`/`BOOL`; cast to `(unsigned)`/`(int)` if needed.
+- **FreeRDP settings-key types.** `ModebiSettingPresence` intentionally accepts `size_t` so it does not depend on `FreeRDP_Settings_Keys_String` being exported by the staged FreeRDP headers.
+- **Format warnings treated as errors.** Negotiation logging casts `UINT32`/`BOOL` values to `%u`/`%d`-compatible types; keep that pattern for any added fields.
 
 ## Step 4: Device test (iPhone unlocked, Tailscale VPN **on**)
 

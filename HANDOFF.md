@@ -11,9 +11,37 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-13 GRD connect runbook integrated; local gates pass; t640 currently unreachable
+
+- Pulled the `claude/project-onboarding-lu93l9` branch into local `main`, bringing in the GRD/GFX diagnostics plan and code changes:
+  - `docs/next-step-grd-connect.md`
+  - `apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.m`
+  - `apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.m`
+- Kept the functional fix from the runbook: Modebi now sets `perf_gfx=YES` so iFreeRDP advertises the Graphics Pipeline required by GNOME Remote Desktop. `perf_h264` remains off.
+- Hardened the new diagnostic code before Mac compilation by changing `ModebiSettingPresence` to accept `size_t` instead of the less-portable `FreeRDP_Settings_Keys_String`, and by casting negotiation log values to match their format specifiers.
+- Updated the in-app helper text to match the GRD finding: use `NLA` first, `Automatic` as fallback; GRD rejects raw `TLS`/`RDP` modes.
+- Verified current potna-side prerequisites without recording secrets: `grdctl` reports RDP enabled with credential auth, `ss` shows `gnome-remote-desktop` listening on `*:3390`, and Tailscale shows `potna` plus `iphone-14` active/direct.
+- Local Linux validation after the changes:
+
+```text
+python3 scripts/validate_structure.py -> VALIDATION_OK warnings=0
+python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=FreeRDP commit=d66f15c simulator=pass unsigned_arm64=pass render_control=not_proven
+```
+
+- Remote t640 validation could not be run in this pass because both known Mac paths were unreachable from potna:
+
+```text
+ssh bud-diaz@192.168.77.2 -> No route to host
+ping 192.168.77.2 -> 100% packet loss
+ping 10.0.0.141 -> 100% packet loss
+ssh bud-diaz@10.0.0.141 -> No route to host
+```
+
+- Honest status: the Linux-side runbook/code integration is done and structurally validated; the required Xcode compile/install/device test from `docs/next-step-grd-connect.md` is still blocked until the t640/macOS host is reachable and the iPhone is unlocked with Tailscale VPN on.
+
 ### 2026-10-13 negotiation analysis vs GNOME Remote Desktop: two concrete causes for `reason=128`
 
-This analysis compared upstream iFreeRDP at FreeRDP `d66f15c` with the current `gnome-remote-desktop` source (`src/grd-session-rdp.c`). It is a source reading only; nothing has been tested on the device yet.
+This analysis compared upstream iFreeRDP at FreeRDP `d66f15c` with the current `gnome-remote-desktop` source (`src/grd-session-rdp.c`). The follow-up local integration pass above has been run; device validation is still pending.
 
 1. **GRD requires the Graphics Pipeline, and Modebi did not advertise it.**
    - GRD's post-connect check refuses clients without GFX: `"[RDP] Client did not advertise support for the Graphics Pipeline, closing connection"`.
