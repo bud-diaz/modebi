@@ -44,9 +44,22 @@ section = re.search(
 )
 proof = section.group(1) if section else ""
 
+# Markdown code fences are examples/logs, not authoritative proof. A gate only
+# passes when its key occurs exactly once with the requested value.
+markers: dict[str, list[str]] = {}
+in_fence = False
+for line in proof.splitlines():
+    if re.match(r"^\s*(`{3,}|~{3,})", line):
+        in_fence = not in_fence
+        continue
+    if in_fence:
+        continue
+    match = re.fullmatch(r"Proof: ([a-z_]+)=([a-z_]+)", line)
+    if match:
+        markers.setdefault(match.group(1), []).append(match.group(2))
 
 def has_proof(key: str, value: str) -> bool:
-    return len(re.findall(rf"^Proof: {re.escape(key)}={re.escape(value)}$", proof, re.MULTILINE)) == 1
+    return markers.get(key) == [value]
 
 
 installed = has_proof("signed_device_install", "pass")

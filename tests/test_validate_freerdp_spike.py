@@ -38,7 +38,8 @@ class SpikeEvidenceTests(unittest.TestCase):
 
     def test_historical_build_and_not_proven_markers_do_not_claim_render_control(self):
         result = self.run_checker(HISTORICAL)
-        self.assertNotIn("render_control=pass", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("render_control=not_proven", result.stdout)
 
     def test_complete_dated_proof_claims_control_but_not_rotation_or_reconnect(self):
         result = self.run_checker(HISTORICAL + PROOF)
@@ -57,6 +58,18 @@ class SpikeEvidenceTests(unittest.TestCase):
 
     def test_markers_outside_dated_section_do_not_claim_control(self):
         result = self.run_checker(HISTORICAL + PROOF.replace("### 2026-10-14 — Reconciled physical-device proof", "### Another section"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("render_control=not_proven", result.stdout)
+
+    def test_conflicting_marker_fails_closed(self):
+        conflict = PROOF.replace("Proof: pointer_click=pass", "Proof: pointer_click=not_proven\nProof: pointer_click=pass")
+        result = self.run_checker(HISTORICAL + conflict)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("render_control=not_proven", result.stdout)
+
+    def test_fenced_proof_markers_are_not_authoritative(self):
+        result = self.run_checker(HISTORICAL + PROOF.replace("Proof: pointer_click=pass", "```text\nProof: pointer_click=pass\n```"))
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("render_control=not_proven", result.stdout)
 
 
