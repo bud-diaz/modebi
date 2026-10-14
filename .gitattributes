@@ -1,0 +1,3 @@
+# This diff is a byte-for-byte upstream patch; its lines include patch-prefix
+# whitespace and legacy Objective-C formatting, verified by SHA-256 instead.
+scripts/t640/freerdp-patches/*.patch -whitespace

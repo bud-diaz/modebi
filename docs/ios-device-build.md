@@ -1,5 +1,32 @@
 # Modebi iOS Device Build Runbook
 
+## Pinned FreeRDP integration (Task 0.2)
+
+Use `python3 scripts/t640/stage-freerdp-ios-spike-runbook.py` for the complete
+fresh-checkout → verified patch → unsigned framework → XcodeGen → unsigned app
+sequence. It requires macOS 15.7.9, Xcode 26.3, CMake 4.4.4 at
+`~/.local/opt/cmake-4.4.4-macos-universal/CMake.app/Contents/bin/cmake`,
+pkgconf 3.0.8 (`~/.local/bin/pkg-config`), and XcodeGen 2.46.0
+(`~/.local/bin/xcodegen`). OpenSSL is built as an external dependency;
+do not disable it. There is no Linux-native iOS build gate.
+
+`apps/ios/project.yml` intentionally resolves `../../../freerdp-ios-spike/FreeRDP-task02-clean`
+from `~/modebi-task02/apps/ios` (or any Modebi directory directly under the
+same `$HOME`). Sources, generated headers, and five unsigned frameworks must
+all come from that *same* clean clone. This is a relative layout assumption,
+not a portable dependency resolver: if you move either checkout, update **all**
+source/header/framework entries together and regenerate the project. Never
+point the project at the historical dirty `FreeRDP` checkout, or copy its built
+frameworks into the clean build. The patch guard refuses wrong SHA, dirty trees,
+wrong patch hash/paths, and mismatched preimages; it does not overwrite them.
+
+The unsigned build does not establish device install or live RDP behavior.
+For signed builds use GUI-unlocked Terminal.app, verify the current Xcode team,
+provisioning profile and bundle ID in Xcode, and connect/unlock the phone. Do
+not export signing material over SSH. `CODE_SIGNING_ALLOWED=NO` must be removed
+for that separate signed step. The device identifier and IP below are historical
+examples, **not** discovery of a currently connected device.
+
 Use this after the iOS scaffold is synced to the t640 Hackintosh.
 
 ## Constraints from `/home/bud/t640-hackintosh`

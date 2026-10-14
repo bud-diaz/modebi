@@ -1,0 +1,223 @@
+diff --git a/client/iOS/Additions/TSXAdditions.m b/client/iOS/Additions/TSXAdditions.m
+index 6904172..a9ad633 100644
+--- a/client/iOS/Additions/TSXAdditions.m
++++ b/client/iOS/Additions/TSXAdditions.m
+@@ -49,7 +49,7 @@ + (NSString *)stringWithUUID
+ - (NSData *)dataFromHexString
+ {
+ 	NSData *hexData = [self dataUsingEncoding:NSASCIIStringEncoding];
+-	const char *hexBuf = [hexData bytes];
++	const char *hexBuf = (const char *)[hexData bytes];
+ 	NSUInteger hexLen = [hexData length];
+ 
+ 	// This indicates an error converting to ASCII.
+@@ -62,7 +62,7 @@ - (NSData *)dataFromHexString
+ 	}
+ 
+ 	NSMutableData *binaryData = [NSMutableData dataWithLength:(hexLen / 2)];
+-	unsigned char *binaryPtr = [binaryData mutableBytes];
++	unsigned char *binaryPtr = (unsigned char *)[binaryData mutableBytes];
+ 	unsigned char value = 0;
+ 	for (NSUInteger i = 0; i < hexLen; i++)
+ 	{
+diff --git a/client/iOS/Controllers/BookmarkListController.m b/client/iOS/Controllers/BookmarkListController.m
+index 05178e3..1dcded2 100644
+--- a/client/iOS/Controllers/BookmarkListController.m
++++ b/client/iOS/Controllers/BookmarkListController.m
+@@ -599,6 +599,14 @@ - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath
+ 		{
+ 			// create rdp session
+ 			RDPSession *session = [[[RDPSession alloc] initWithBookmark:bookmark] autorelease];
++			if (session == nil)
++			{
++				NSLog(@"[ModebiRDPSpike] Failed to create RDP session for selected bookmark; refusing to add nil session");
++				[[self view] makeToast:NSLocalizedString(@"Could not start RDP session. Check connection settings.",
++				                                             @"RDP session creation failure")];
++				return;
++			}
++
+ 			UIViewController *ctrl =
+ 			    [[[RDPSessionViewController alloc] initWithNibName:@"RDPSessionView"
+ 			                                                bundle:nil
+diff --git a/client/iOS/Controllers/RDPSessionViewController.m b/client/iOS/Controllers/RDPSessionViewController.m
+index 7712c39..eaffd07 100644
+--- a/client/iOS/Controllers/RDPSessionViewController.m
++++ b/client/iOS/Controllers/RDPSessionViewController.m
+@@ -1141,8 +1141,20 @@ - (void)initGestureRecognizers
+ 	                                             action:@selector(handleSingleTap:)] autorelease];
+ 	[singleTapRecognizer setNumberOfTouchesRequired:1];
+ 	[singleTapRecognizer setNumberOfTapsRequired:1];
++	[singleTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
+ 	[singleTapRecognizer setDelegate:self];
+ 
++	// Primary mouse/trackpad clicks do not reliably arrive as direct touch taps on iOS.
++	// Give indirect pointer primary-button clicks their own recognizer so a visible
++	// remote cursor movement can be followed by an actual left-click/select event.
++	UITapGestureRecognizer *primaryPointerTapRecognizer = [[[UITapGestureRecognizer alloc]
++	    initWithTarget:self
++	            action:@selector(handleSingleTap:)] autorelease];
++	[primaryPointerTapRecognizer setNumberOfTapsRequired:1];
++	[primaryPointerTapRecognizer setButtonMaskRequired:UIEventButtonMaskPrimary];
++	[primaryPointerTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeIndirectPointer)]];
++	[primaryPointerTapRecognizer setDelegate:self];
++
+ 	// long press gesture recognizer
+ 	UILongPressGestureRecognizer *longPressRecognizer = [[[UILongPressGestureRecognizer alloc]
+ 	    initWithTarget:self
+@@ -1202,6 +1214,7 @@ - (void)initGestureRecognizers
+ 
+ 	// add gestures to scroll view
+ 	[_session_scrollview addGestureRecognizer:singleTapRecognizer];
++	[_session_scrollview addGestureRecognizer:primaryPointerTapRecognizer];
+ 	[_session_scrollview addGestureRecognizer:longPressRecognizer];
+ 	[_session_scrollview addGestureRecognizer:mousePanRecognizer];
+ 	[_session_scrollview addGestureRecognizer:hoverRecognizer];
+diff --git a/client/iOS/FreeRDP/ios_freerdp.m b/client/iOS/FreeRDP/ios_freerdp.m
+index 75b790b..dce8d2c 100644
+--- a/client/iOS/FreeRDP/ios_freerdp.m
++++ b/client/iOS/FreeRDP/ios_freerdp.m
+@@ -174,7 +174,7 @@ static BOOL ios_Pointer_New(rdpContext *context, rdpPointer *pointer)
+ 	// codes from android client code.
+ 	iosPointer *ptr = (iosPointer *)pointer;
+ 	const size_t size = 4 * pointer->width * pointer->height; // BGRA32
+-	BYTE *data = winpr_aligned_malloc(size, 16);
++	BYTE *data = (BYTE *)winpr_aligned_malloc(size, 16);
+ 	if (!data)
+ 		return FALSE;
+ 
+@@ -413,7 +413,7 @@ static BOOL ios_client_new(freerdp *instance, rdpContext *context)
+ 	if (!instance || !context)
+ 		return FALSE;
+ 
+-	if ((ctx->mfi = calloc(1, sizeof(mfInfo))) == nullptr)
++	if ((ctx->mfi = (mfInfo *)calloc(1, sizeof(mfInfo))) == nullptr)
+ 		return FALSE;
+ 
+ 	ctx->mfi->context = (mfContext *)context;
+diff --git a/client/iOS/Misc/Utils.m b/client/iOS/Misc/Utils.m
+index ada7f41..31184d2 100644
+--- a/client/iOS/Misc/Utils.m
++++ b/client/iOS/Misc/Utils.m
+@@ -372,7 +372,7 @@ BOOL TSXDeviceHasJailBreak()
+ {
+ 	size_t size;
+ 	sysctlbyname("hw.machine", nullptr, &size, nullptr, 0);
+-	char *machine = malloc(size);
++	char *machine = (char *)malloc(size);
+ 	sysctlbyname("hw.machine", machine, &size, nullptr, 0);
+ 	NSString *platform = [NSString stringWithCString:machine encoding:NSASCIIStringEncoding];
+ 	free(machine);
+diff --git a/client/iOS/Models/Bookmark.m b/client/iOS/Models/Bookmark.m
+index a41b1cf..2cbd3b2 100644
+--- a/client/iOS/Models/Bookmark.m
++++ b/client/iOS/Models/Bookmark.m
+@@ -226,7 +226,7 @@ - (void)setValue:(id)value forKeyPath:(NSString *)keyPath
+ - (id)valueForKeyPath:(NSString *)keyPath
+ {
+ 	if ([keyPath isEqualToString:@"params.resolution"])
+-		return ScreenResolutionDescription([[self params] intForKey:@"screen_resolution_type"],
++		return ScreenResolutionDescription((TSXScreenOptions)[[self params] intForKey:@"screen_resolution_type"],
+ 		                                   [[self params] intForKey:@"width"],
+ 		                                   [[self params] intForKey:@"height"]);
+ 
+diff --git a/client/iOS/Models/Encryptor.m b/client/iOS/Models/Encryptor.m
+index 7eca9e2..54af3f7 100644
+--- a/client/iOS/Models/Encryptor.m
++++ b/client/iOS/Models/Encryptor.m
+@@ -39,7 +39,7 @@ - (id)initWithPassword:(NSString *)plaintext_password
+ 		[NSException raise:NSInternalInconsistencyException
+ 		            format:@"%s: plaintext password data is zero length!", __func__];
+ 
+-	uint8_t *derived_key = calloc(1, TSXEncryptorPBKDF2KeySize);
++	uint8_t *derived_key = (uint8_t *)calloc(1, TSXEncryptorPBKDF2KeySize);
+ 
+ 	int ret = CCKeyDerivationPBKDF(
+ 	    kCCPBKDF2, plaintext_password_data, strlen(plaintext_password_data) - 1,
+@@ -78,7 +78,7 @@ - (NSData *)encryptData:(NSData *)plaintext_data
+ 	int ret = CCCrypt(kCCEncrypt, TSXEncryptorBlockCipherAlgo, TSXEncryptorBlockCipherOptions,
+ 	                  [_encryption_key bytes], TSXEncryptorBlockCipherKeySize, [iv bytes],
+ 	                  [plaintext_data bytes], [plaintext_data length],
+-	                  [encrypted_data mutableBytes] + [iv length],
++	                  ((uint8_t *)[encrypted_data mutableBytes]) + [iv length],
+ 	                  [encrypted_data length] - [iv length], &data_out_moved);
+ 
+ 	switch (ret)
+@@ -111,7 +111,7 @@ - (NSData *)decryptData:(NSData *)encrypted_data
+ 	int ret =
+ 	    CCCrypt(kCCDecrypt, TSXEncryptorBlockCipherAlgo, TSXEncryptorBlockCipherOptions,
+ 	            [_encryption_key bytes], TSXEncryptorBlockCipherKeySize, [encrypted_data bytes],
+-	            [encrypted_data bytes] + TSXEncryptorBlockCipherBlockSize,
++	            ((const uint8_t *)[encrypted_data bytes]) + TSXEncryptorBlockCipherBlockSize,
+ 	            [encrypted_data length] - TSXEncryptorBlockCipherBlockSize,
+ 	            [plaintext_data mutableBytes], [plaintext_data length], &data_out_moved);
+ 
+@@ -158,7 +158,7 @@ - (NSData *)randomInitializationVector
+ 		return nil;
+ 
+ 	NSInteger bytes_needed = [iv length];
+-	char *p = [iv mutableBytes];
++	char *p = (char *)[iv mutableBytes];
+ 
+ 	while (bytes_needed)
+ 	{
+diff --git a/client/iOS/Models/RDPSession.m b/client/iOS/Models/RDPSession.m
+index 4e1d977..d148ce5 100644
+--- a/client/iOS/Models/RDPSession.m
++++ b/client/iOS/Models/RDPSession.m
+@@ -49,7 +49,7 @@ static BOOL addArgument(int *argc, char ***argv, const char *fmt, ...)
+ {
+ 	va_list ap = WINPR_C_ARRAY_INIT;
+ 	char *arg = nullptr;
+-	char **tmp = realloc(*argv, (*argc + 1) * sizeof(char *));
++	char **tmp = (char **)realloc(*argv, (*argc + 1) * sizeof(char *));
+ 
+ 	if (!tmp)
+ 		return FALSE;
+@@ -258,7 +258,11 @@ - (id)initWithBookmark:(ComputerBookmark *)bookmark
+ 	    freerdp_client_settings_parse_command_line(_freerdp->context->settings, argc, argv, FALSE);
+ 
+ 	if (0 != status)
++	{
++		NSLog(@"[ModebiRDPSpike] freerdp_client_settings_parse_command_line failed with status %d for host %@",
++		      status, [_params StringForKey:@"hostname"]);
+ 		goto out_free;
++	}
+ 
+ 	freeArguments(argc, argv);
+ 	[self mfi]->session = self;
+diff --git a/client/iOS/Views/AdvancedKeyboardView.m b/client/iOS/Views/AdvancedKeyboardView.m
+index a6e3299..09c3ea8 100644
+--- a/client/iOS/Views/AdvancedKeyboardView.m
++++ b/client/iOS/Views/AdvancedKeyboardView.m
+@@ -33,7 +33,7 @@ @implementation AdvancedKeyboardView
+ #define KEY_SKIP 0x8000
+ #define KEY_MERGE_COLUMN 0x8001
+ 
+-#define KEYCODE_UNICODE 0x80000000
++#define KEYCODE_UNICODE ((int)0x80000000U)
+ 
+ struct ButtonItem functionKeysItems[24] = { { @"F1", VK_F1 },
+ 	                                        { @"F2", VK_F2 },
+diff --git a/client/iOS/Views/RDPSessionView.m b/client/iOS/Views/RDPSessionView.m
+index 9d11c77..8656d30 100644
+--- a/client/iOS/Views/RDPSessionView.m
++++ b/client/iOS/Views/RDPSessionView.m
+@@ -316,7 +316,7 @@ - (void)renderDisplayLink:(CADisplayLink *)displayLink
+ 	}
+ 
+ 	CGContextRef bitmapContext = (_session != nil) ? [_session bitmapContext] : nil;
+-	BYTE *source = bitmapContext ? CGBitmapContextGetData(bitmapContext) : nullptr;
++	BYTE *source = bitmapContext ? (BYTE *)CGBitmapContextGetData(bitmapContext) : nullptr;
+ 	if (!source)
+ 	{
+ 		[_displayLink setPaused:YES];
+diff --git a/client/iOS/cmake/ExternalDeps.cmake b/client/iOS/cmake/ExternalDeps.cmake
+index f9d8722..ad96045 100644
+--- a/client/iOS/cmake/ExternalDeps.cmake
++++ b/client/iOS/cmake/ExternalDeps.cmake
+@@ -1,4 +1,5 @@
+ include(GNUInstallDirs)
++include(ExternalProject)
+ 
+ set(DEPS_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps")
+ file(MAKE_DIRECTORY ${DEPS_INSTALL_DIR})
