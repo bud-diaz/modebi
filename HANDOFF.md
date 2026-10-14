@@ -28,16 +28,41 @@ python3 scripts/validate_structure.py -> VALIDATION_OK warnings=0
 python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=FreeRDP commit=d66f15c simulator=pass unsigned_arm64=pass render_control=not_proven
 ```
 
-- Remote t640 validation could not be run in this pass because both known Mac paths were unreachable from potna:
+- Initial remote t640 validation was blocked while both known Mac paths were unreachable from potna; after the Mac came back, direct-link SSH worked at `192.168.77.2`.
+- Synced `/home/bud/modebi/` to `/Users/bud-diaz/modebi/` with `.git/`, generated Xcode project, and build output excluded. Removed stale `apps/ios/Modebi.xcodeproj` before validation.
+- t640/macOS preflight:
 
 ```text
-ssh bud-diaz@192.168.77.2 -> No route to host
-ping 192.168.77.2 -> 100% packet loss
-ping 10.0.0.141 -> 100% packet loss
-ssh bud-diaz@10.0.0.141 -> No route to host
+ssh bud-diaz@192.168.77.2 -> REMOTE_OK host=buds-MacBook-Pro.local mac=15.7.9
+/usr/bin/python3 scripts/validate_structure.py -> VALIDATION_OK warnings=1 (PyYAML unavailable; textual project.yml check)
+/usr/bin/python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=FreeRDP commit=d66f15c simulator=pass unsigned_arm64=pass render_control=not_proven
+WITH_INTERNAL_MD4=ON
+WITH_INTERNAL_RC4=ON
+CHANNEL_RDPGFX_CLIENT=ON
 ```
 
-- Honest status: the Linux-side runbook/code integration is done and structurally validated; the required Xcode compile/install/device test from `docs/next-step-grd-connect.md` is still blocked until the t640/macOS host is reachable and the iPhone is unlocked with Tailscale VPN on.
+- First signed Xcode build attempt from Terminal.app failed because `DEVELOPMENT_TEAM` was empty in generated project settings. Fixed source by setting team `6PA43G2WVX` in `apps/ios/project.yml` and `apps/ios/Config/Base.xcconfig`, then re-synced.
+- Signed device build from Terminal.app passed:
+
+```text
+/Users/bud-diaz/modebi/apps/ios/modebi-gfx-diagnostics-build-install.log
+START:Tue Oct 13 20:35:07 CDT 2026
+Signing Identity: "Apple Development: Cejaurrie Roberts (P26D4P49HS)"
+Provisioning Profile: "iOS Team Provisioning Profile: *"
+** BUILD SUCCEEDED **
+XCODEBUILD_EXIT:0
+END:Tue Oct 13 20:45:11 CDT 2026
+```
+
+- Install is still blocked because CoreDevice sees the iPhone as unavailable:
+
+```text
+CJ’s iPhone (2) ... D06B2531-DB9A-56C5-9264-B81F4935BFE5 ... unavailable
+ERROR: CoreDeviceService was unable to locate a device matching the requested device identifier.
+INSTALL_EXIT:1
+```
+
+- Honest status: GRD/GFX diagnostics now compile and sign on the t640, but the build is not installed/launched yet. Next step is to unlock/replug the iPhone until `devicectl list devices` shows it available, then install `build/gfx-device/Build/Products/Debug-iphoneos/Modebi.app`, test `NLA` then `Automatic`, and pull `Documents/ModebiRDPDebug.log`.
 
 ### 2026-10-13 negotiation analysis vs GNOME Remote Desktop: two concrete causes for `reason=128`
 

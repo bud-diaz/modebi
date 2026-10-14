@@ -531,13 +531,37 @@ python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=Free
 
 Potna-side preflight was rechecked: GRD RDP is enabled with credential auth, `gnome-remote-desktop` is listening on `*:3390`, and Tailscale shows both `potna` and `iphone-14` active/direct. Secrets were intentionally not copied into this doc.
 
-The t640/macOS build/install/device portion of `docs/next-step-grd-connect.md` could not run because both known t640 paths were down from potna:
+The t640/macOS build/install/device portion of `docs/next-step-grd-connect.md` resumed after the Mac came back on the direct link. Preflight passed on `192.168.77.2`:
 
 ```text
-ssh bud-diaz@192.168.77.2 -> No route to host
-ping 192.168.77.2 -> 100% packet loss
-ping 10.0.0.141 -> 100% packet loss
-ssh bud-diaz@10.0.0.141 -> No route to host
+ssh bud-diaz@192.168.77.2 -> REMOTE_OK host=buds-MacBook-Pro.local mac=15.7.9
+/usr/bin/python3 scripts/validate_structure.py -> VALIDATION_OK warnings=1
+/usr/bin/python3 scripts/validate_freerdp_spike.py -> FREERDP_SPIKE_STATUS candidate=FreeRDP commit=d66f15c simulator=pass unsigned_arm64=pass render_control=not_proven
+WITH_INTERNAL_MD4=ON
+WITH_INTERNAL_RC4=ON
+CHANNEL_RDPGFX_CLIENT=ON
 ```
 
-`render_control` remains `not_proven` until a rendered frame and input round trip are captured on the physical iPhone.
+The first signed build attempt exposed missing signing config in generated project settings. Source was fixed by adding `DEVELOPMENT_TEAM = 6PA43G2WVX` to `apps/ios/Config/Base.xcconfig` and `DEVELOPMENT_TEAM: "6PA43G2WVX"` to `apps/ios/project.yml`.
+
+Signed device build then passed from Terminal.app:
+
+```text
+/Users/bud-diaz/modebi/apps/ios/modebi-gfx-diagnostics-build-install.log
+START:Tue Oct 13 20:35:07 CDT 2026
+Signing Identity: "Apple Development: Cejaurrie Roberts (P26D4P49HS)"
+Provisioning Profile: "iOS Team Provisioning Profile: *"
+** BUILD SUCCEEDED **
+XCODEBUILD_EXIT:0
+END:Tue Oct 13 20:45:11 CDT 2026
+```
+
+Install is still blocked because the iPhone is visible but unavailable to CoreDevice:
+
+```text
+CJ’s iPhone (2) ... D06B2531-DB9A-56C5-9264-B81F4935BFE5 ... unavailable
+ERROR: CoreDeviceService was unable to locate a device matching the requested device identifier.
+INSTALL_EXIT:1
+```
+
+`render_control` remains `not_proven` until the app is installed/launched and a rendered frame plus input round trip are captured on the physical iPhone.
