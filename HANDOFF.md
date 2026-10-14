@@ -54,15 +54,31 @@ XCODEBUILD_EXIT:0
 END:Tue Oct 13 20:45:11 CDT 2026
 ```
 
-- Install is still blocked because CoreDevice sees the iPhone as unavailable:
+- Install was initially blocked because CoreDevice saw the iPhone as unavailable. After the phone was plugged in/unlocked, install and launch succeeded:
 
 ```text
-CJ’s iPhone (2) ... D06B2531-DB9A-56C5-9264-B81F4935BFE5 ... unavailable
-ERROR: CoreDeviceService was unable to locate a device matching the requested device identifier.
-INSTALL_EXIT:1
+/Users/bud-diaz/modebi/apps/ios/modebi-gfx-diagnostics-install-retry.log
+START:Tue Oct 13 21:18:29 CDT 2026
+DEVICES_BEFORE: CJ’s iPhone (2) ... D06B2531-DB9A-56C5-9264-B81F4935BFE5 ... available (paired)
+App installed: bundleID systems.paperweight.modebi
+INSTALL_EXIT:0
+Launched application with systems.paperweight.modebi bundle identifier.
+LAUNCH_EXIT:0
+END:Tue Oct 13 21:18:55 CDT 2026
 ```
 
-- Honest status: GRD/GFX diagnostics now compile and sign on the t640, but the build is not installed/launched yet. Next step is to unlock/replug the iPhone until `devicectl list devices` shows it available, then install `build/gfx-device/Build/Products/Debug-iphoneos/Modebi.app`, test `NLA` then `Automatic`, and pull `Documents/ModebiRDPDebug.log`.
+- Ran the scripted NLA autolaunch against potna GRD `100.114.196.114:3390` using the GRD credentials from `grdctl` without recording them. This passed the key runbook success condition: `sessionDidConnect` followed by `needsRedraw`.
+
+```text
+/Users/bud-diaz/modebi/apps/ios/modebi-gfx-diagnostics-autolaunch-nla.log
+/Users/bud-diaz/modebi/apps/ios/ModebiRDPDebug-gfx-nla.log
+[ModebiRDPDebug] negotiation port=3390 sec(rdp=0 tls=0 nla=1 ext=0) gfx=1 nsc=0 rfx=0 user=set domain=empty password=set
+[ModebiRDPDebug] sessionDidConnect
+[ModebiRDPDebug] needsRedraw rect={{0, 0}, {3840, 2160}}
+[ModebiRDPDebug] needsRedraw rect={{2048, 960}, {64, 1088}}
+```
+
+- Honest status: the previous generic `reason=128` blocker is cleared for NLA+GFX against potna/GRD. Real render path is reached. Remaining proof before marking the RDP spike feasible is pointer/keyboard input round trip plus disconnect/cleanup behavior; keep `render_control=not_proven` until that input evidence is captured.
 
 ### 2026-10-13 negotiation analysis vs GNOME Remote Desktop: two concrete causes for `reason=128`
 

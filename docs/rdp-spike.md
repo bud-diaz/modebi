@@ -556,12 +556,30 @@ XCODEBUILD_EXIT:0
 END:Tue Oct 13 20:45:11 CDT 2026
 ```
 
-Install is still blocked because the iPhone is visible but unavailable to CoreDevice:
+Install was initially blocked because the iPhone was visible but unavailable to CoreDevice. After it was plugged in/unlocked, install and launch succeeded:
 
 ```text
-CJ’s iPhone (2) ... D06B2531-DB9A-56C5-9264-B81F4935BFE5 ... unavailable
-ERROR: CoreDeviceService was unable to locate a device matching the requested device identifier.
-INSTALL_EXIT:1
+/Users/bud-diaz/modebi/apps/ios/modebi-gfx-diagnostics-install-retry.log
+START:Tue Oct 13 21:18:29 CDT 2026
+DEVICES_BEFORE: CJ’s iPhone (2) ... D06B2531-DB9A-56C5-9264-B81F4935BFE5 ... available (paired)
+App installed: bundleID systems.paperweight.modebi
+INSTALL_EXIT:0
+Launched application with systems.paperweight.modebi bundle identifier.
+LAUNCH_EXIT:0
+END:Tue Oct 13 21:18:55 CDT 2026
 ```
 
-`render_control` remains `not_proven` until the app is installed/launched and a rendered frame plus input round trip are captured on the physical iPhone.
+Scripted NLA autolaunch to potna GRD `100.114.196.114:3390` then reached the render path. Credentials came from local `grdctl status --show-credentials` and were not written to docs/log excerpts.
+
+```text
+/Users/bud-diaz/modebi/apps/ios/modebi-gfx-diagnostics-autolaunch-nla.log
+/Users/bud-diaz/modebi/apps/ios/ModebiRDPDebug-gfx-nla.log
+[ModebiRDPDebug] negotiation port=3390 sec(rdp=0 tls=0 nla=1 ext=0) gfx=1 nsc=0 rfx=0 user=set domain=empty password=set
+[ModebiRDPDebug] sessionDidConnect
+[ModebiRDPDebug] needsRedraw rect={{0, 0}, {3840, 2160}}
+[ModebiRDPDebug] needsRedraw rect={{2048, 960}, {64, 1088}}
+```
+
+Conclusion: the generic `reason=128` blocker is cleared for potna GRD when Modebi advertises GFX and uses NLA. Real RDP rendering has reached `sessionDidConnect` + redraw callbacks on the physical iPhone.
+
+`render_control` remains `not_proven` until pointer/keyboard input round trip and disconnect/cleanup are captured.
