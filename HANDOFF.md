@@ -11,6 +11,38 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-15 Tracks A and B merged into main
+
+`track-a-ios-shell` (iOS shell, entries below) and `track-b-rust-companion`
+(Rust companion: real pairing, app launch, files, terminal -- see Codex's
+own commit `0b8bbbf` for the full account) merged into `main` with zero
+file-level conflicts, confirming the parallel-completion-plan's premise
+that the two tracks touch disjoint trees.
+
+Verified before merging, not just assumed: `cargo test` in `host/` is
+19/19 green (including the 16 new pairing/launch/files/terminal tests).
+`shared/api/modebi-openapi.yaml`'s changes were pure additions -- the
+pre-existing `/v1/apps` response shape (`DesktopApp`'s
+id/name/genericName/icon/categories/launchable fields) is untouched, so
+Track A's `HostApp.swift` Swift mirror (written against the pre-Track-B
+contract) stays valid without edits. `/v1/capabilities` now reports real
+runtime-derived `app_launch`/`files`/`terminal` support instead of the
+old `"planned"` stub.
+
+`scripts/validate_structure.py`'s `check_host_companion_scaffold()`
+needles were stale against Track B's real implementation (it checked for
+the old `MODEBI_DEV_TOKEN` env-var stub; Track B replaced that with
+`pairing.rs`'s real `PairingManager` and moved the router/`AppState` out
+of `main.rs` into `lib.rs`) -- updated the checker to match the real
+shape rather than the code to match the old checker. `d42aefa`.
+
+**What's still unverified:** the iOS side (Track A) has no Swift
+toolchain in this sandbox -- still only hand-checked and structurally
+validated, not compiled or device-tested; see the entry below for that
+caveat in full. The Rust side's potna manual verification (pairing/
+launch/terminal) is Codex's own account in `docs/host-compatibility-matrix.md`,
+not independently re-run here.
+
 ### 2026-10-15 Track A (iOS shell): onboarding, real Home grid, keyboard/trackpad toolbar
 
 Per `docs/2026-10-15_103530-modebi-parallel-completion-plan.md`'s Track A, on branch
