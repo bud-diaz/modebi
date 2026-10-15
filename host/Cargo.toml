@@ -9,10 +9,17 @@ repository = "https://github.com/bud-diaz/modebi"
 
 [workspace.dependencies]
 anyhow = "1"
-axum = "0.7"
+async-trait = "0.1"
+axum = { version = "0.7", features = ["json", "ws"] }
+base64 = "0.22"
+futures-util = "0.3"
+portable-pty = "0.9"
+rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "sync", "process"] }
+tokio-tungstenite = "0.24"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["trace"] }
 tracing = "0.1"

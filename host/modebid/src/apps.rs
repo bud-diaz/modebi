@@ -1,5 +1,9 @@
 use serde::Serialize;
-use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +27,9 @@ pub fn default_application_dirs(home: Option<&Path>) -> Vec<PathBuf> {
 pub fn discover_apps(dirs: &[PathBuf]) -> Vec<DesktopApp> {
     let mut apps = Vec::new();
     for dir in dirs {
-        let Ok(entries) = fs::read_dir(dir) else { continue; };
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|ext| ext.to_str()) != Some("desktop") {
@@ -36,7 +42,12 @@ pub fn discover_apps(dirs: &[PathBuf]) -> Vec<DesktopApp> {
             }
         }
     }
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+    apps.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then(a.id.cmp(&b.id))
+    });
     apps
 }
 
@@ -56,24 +67,38 @@ pub fn parse_desktop_entry(path: &Path, text: &str) -> Option<DesktopApp> {
         if !in_desktop_entry {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else { continue; };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         values.insert(key.trim().to_string(), value.trim().to_string());
     }
 
     if values.get("Type").map(String::as_str) != Some("Application") {
         return None;
     }
-    if truthy(values.get("NoDisplay")) || truthy(values.get("Hidden")) || truthy(values.get("Terminal")) {
+    if truthy(values.get("NoDisplay"))
+        || truthy(values.get("Hidden"))
+        || truthy(values.get("Terminal"))
+    {
         return None;
     }
 
     let name = values.get("Name")?.to_string();
-    let exec = values.get("Exec").map(|value| strip_exec_field_codes(value));
+    let exec = values
+        .get("Exec")
+        .map(|value| strip_exec_field_codes(value));
     let id = path.file_name()?.to_string_lossy().to_string();
     let categories = values
         .get("Categories")
-        .map(|raw| raw.split(';').filter(|item| !item.is_empty()).map(str::to_string).collect())
+        .map(|raw| {
+            raw.split(';')
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
+    let launchable =
+        is_safe_desktop_id(&id) && exec.as_deref().is_some_and(|value| !value.is_empty());
 
     Some(DesktopApp {
         id,
@@ -81,8 +106,16 @@ pub fn parse_desktop_entry(path: &Path, text: &str) -> Option<DesktopApp> {
         generic_name: values.get("GenericName").cloned(),
         icon: values.get("Icon").cloned(),
         categories,
-        launchable: exec.as_deref().is_some_and(|value| !value.is_empty()),
+        launchable,
     })
+}
+
+pub fn is_safe_desktop_id(id: &str) -> bool {
+    !id.starts_with('-')
+        && id.ends_with(".desktop")
+        && id.bytes().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, b'.' | b'_' | b'-')
+        })
 }
 
 fn truthy(value: Option<&String>) -> bool {
@@ -117,7 +150,28 @@ mod tests {
 
     #[test]
     fn hides_no_display_and_terminal_entries() {
-        assert!(parse_desktop_entry(Path::new("/tmp/hidden.desktop"), "[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nExec=hidden\n").is_none());
-        assert!(parse_desktop_entry(Path::new("/tmp/terminal.desktop"), "[Desktop Entry]\nType=Application\nName=Terminal Only\nTerminal=true\nExec=vim\n").is_none());
+        assert!(parse_desktop_entry(
+            Path::new("/tmp/hidden.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nExec=hidden\n"
+        )
+        .is_none());
+        assert!(parse_desktop_entry(
+            Path::new("/tmp/terminal.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Terminal Only\nTerminal=true\nExec=vim\n"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn unsafe_desktop_ids_are_not_launchable() {
+        let app = parse_desktop_entry(
+            Path::new("/tmp/--help.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Unsafe\nExec=unsafe\n",
+        )
+        .expect("app should remain discoverable");
+
+        assert!(!app.launchable);
+        assert!(!is_safe_desktop_id("../escape.desktop"));
+        assert!(!is_safe_desktop_id("--help.desktop"));
     }
 }

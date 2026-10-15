@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   description: >
     Local-first companion API for the Modebi iOS client. The development server
-    binds to localhost by default. Health is public; all other endpoints require
-    a bearer token produced by pairing.
+    binds to localhost by default. Health and pairing are public; all other
+    endpoints require a bearer token produced by pairing.
 servers:
   - url: http://127.0.0.1:8765
 security:
@@ -18,12 +18,41 @@ paths:
       responses:
         '200':
           description: modebid is alive
+  /v1/pair:
+    post:
+      security: []
+      summary: Exchange a one-time pairing code for the active bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairRequest'
+      responses:
+        '200':
+          description: Pairing succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairResponse'
+        '400':
+          description: Pairing code is invalid or has already been used
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: Pairing code expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /v1/capabilities:
     get:
       summary: Return host feature support
       responses:
         '200':
-          description: Capability flags and planned/unsupported feature states
+          description: Runtime capability states for the current host session
         '401':
           description: Missing bearer token
   /v1/apps:
@@ -43,7 +72,36 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '501': { description: Planned after app discovery validation }
+        '200':
+          description: Launch request completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchResponse'
+        '404':
+          description: Application ID is not in the discovered allowlist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Discovered application is not launchable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: gtk-launch failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: App launch is unsupported in the daemon's current host session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /v1/files:
     get:
       summary: List a directory inside the configured allowed roots
@@ -52,12 +110,38 @@ paths:
           in: query
           schema: { type: string }
       responses:
-        '501': { description: Planned }
+        '200':
+          description: Directory contents, excluding hidden entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryListing'
+        '400': { description: Invalid path }
+        '403': { description: Path is hidden or escapes the configured root }
+        '404': { description: Path does not exist }
+        '409': { description: Path is not a directory }
   /v1/files/read:
     post:
       summary: Read a bounded text file inside configured allowed roots
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadFileRequest'
       responses:
-        '501': { description: Planned }
+        '200':
+          description: UTF-8 file contents up to 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TextFileResponse'
+        '400': { description: Invalid path }
+        '403': { description: Path is hidden or escapes the configured root }
+        '404': { description: Path does not exist }
+        '409': { description: Path is not a regular file }
+        '413': { description: File exceeds the 1 MiB limit }
+        '415': { description: File is not valid UTF-8 text }
   /v1/files/write:
     post:
       summary: Write a file inside configured allowed roots
@@ -66,8 +150,22 @@ paths:
   /v1/terminal/sessions:
     post:
       summary: Start a scoped terminal session after pairing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTerminalRequest'
       responses:
-        '501': { description: Planned }
+        '201':
+          description: A single pending terminal session was reserved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalSession'
+        '400': { description: Host-control acknowledgement is required }
+        '409': { description: A terminal session already exists }
+        '503': { description: No supported shell is available }
   /v1/terminal/sessions/{id}/stream:
     get:
       summary: Stream terminal output/input for a paired session
@@ -77,7 +175,9 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '501': { description: Planned }
+        '101': { description: WebSocket upgrade; binary frames carry PTY bytes in both directions }
+        '404': { description: Session ID is unknown or expired }
+        '409': { description: Session is already attached }
   /v1/session/disconnect:
     post:
       summary: Disconnect the phone while preserving host session where supported
@@ -93,3 +193,101 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+  schemas:
+    PairRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: Five-minute, single-use code printed by `modebi pair`.
+          minLength: 10
+          maxLength: 11
+    PairResponse:
+      type: object
+      additionalProperties: false
+      required: [token, tokenType]
+      properties:
+        token:
+          type: string
+          description: Long random bearer token. The host stores only its hash.
+        tokenType:
+          type: string
+          const: Bearer
+    LaunchResponse:
+      type: object
+      additionalProperties: false
+      required: [status, appId]
+      properties:
+        status:
+          type: string
+          const: launched
+        appId:
+          type: string
+    FileEntry:
+      type: object
+      additionalProperties: false
+      required: [name, path, kind]
+      properties:
+        name: { type: string }
+        path: { type: string }
+        kind:
+          type: string
+          enum: [file, directory, symlink, other]
+        size:
+          type: [integer, 'null']
+          minimum: 0
+    DirectoryListing:
+      type: object
+      additionalProperties: false
+      required: [path, entries]
+      properties:
+        path: { type: string }
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileEntry'
+    ReadFileRequest:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path: { type: string }
+    TextFileResponse:
+      type: object
+      additionalProperties: false
+      required: [path, content, size]
+      properties:
+        path: { type: string }
+        content: { type: string }
+        size:
+          type: integer
+          minimum: 0
+    CreateTerminalRequest:
+      type: object
+      additionalProperties: false
+      required: [acknowledgeHostControl]
+      properties:
+        acknowledgeHostControl:
+          type: boolean
+          description: Confirms the client displayed the host-control warning.
+    TerminalSession:
+      type: object
+      additionalProperties: false
+      required: [id, streamPath]
+      properties:
+        id:
+          type: string
+          format: uuid
+        streamPath:
+          type: string
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string

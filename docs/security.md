@@ -23,10 +23,15 @@ MVP pairing flow:
 ## Companion API authentication
 
 - `GET /v1/health` may be unauthenticated.
+- `POST /v1/pair` is unauthenticated and accepts only a five-minute,
+  single-use, high-entropy pairing code created by the local CLI.
 - Every other endpoint requires an authorization token.
 - Missing, expired, or invalid tokens must return a structured auth error.
 - Tokens should be revocable in a later version.
-- Development builds use `MODEBI_DEV_TOKEN` as the temporary bearer-token source until the expiring pairing-code store is implemented.
+- `modebi pair` talks to `modebid` through a user-only Unix control socket; it
+  does not mint a bearer token itself or expose an unauthenticated LAN control endpoint.
+- The MVP keeps one active paired-device token. Pairing again replaces it.
+- `modebid` persists only the token hash in a mode-`0600` state file.
 - `modebid` binds to `127.0.0.1:8765` by default; LAN binding must be an explicit configuration change.
 
 ## Files API safety
@@ -39,7 +44,10 @@ MVP pairing flow:
 ## Terminal API safety
 
 - Terminal is disabled before pairing.
-- First use should warn that Modebi can control the host shell.
+- Creating a terminal session requires the authenticated client to acknowledge
+  that it displayed the host-control warning.
+- Only one PTY session may exist at a time; disconnecting its WebSocket
+  terminates the child shell and releases the slot.
 - No generic unauthenticated command execution endpoint.
 
 ## RDP certificate stop gate (2026-10-14)
