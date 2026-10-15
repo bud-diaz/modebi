@@ -47,9 +47,20 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
   }
 
   public var isLocalNetworkOnly: Bool {
-    host.hasSuffix(".local") ||
-      host.hasPrefix("10.") ||
-      host.hasPrefix("192.168.") ||
-      host.range(of: #"^172\.(1[6-9]|2[0-9]|3[0-1])\."#, options: .regularExpression) != nil
+    let target = host.lowercased()
+    if target.hasSuffix(".local"), target.count > ".local".count { return true }
+
+    // Parse all four octets; string prefixes accept invalid and deceptive hostnames.
+    let parts = target.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4 else { return false }
+    let octets = parts.compactMap { part -> UInt8? in
+      guard !part.isEmpty, part.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return nil }
+      return UInt8(part)
+    }
+    guard octets.count == 4 else { return false }
+    return octets[0] == 10 ||
+      (octets[0] == 172 && (16...31).contains(octets[1])) ||
+      (octets[0] == 192 && octets[1] == 168) ||
+      (octets[0] == 100 && (64...127).contains(octets[1]))
   }
 }
