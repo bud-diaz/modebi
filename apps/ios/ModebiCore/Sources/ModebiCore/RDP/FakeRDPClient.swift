@@ -13,7 +13,7 @@ public enum FakeRDPClientError: LocalizedError {
 public final class FakeRDPClient: RDPClient {
   public private(set) var state: RDPConnectionState = .disconnected
   public private(set) var sentShortcuts: [RDPKeyboardShortcut] = []
-  public private(set) var requestedSize: (width: Int, height: Int)?
+  public private(set) var requestedViewportSize: (width: Int, height: Int)?
   public private(set) var keyboardToggleCount = 0
   public var failNextConnect = false
 
@@ -45,6 +45,6 @@ public final class FakeRDPClient: RDPClient {
 
   public func resize(width: Int, height: Int) async {
     guard state == .connected else { return }
-    requestedSize = (width, height)
+    requestedViewportSize = (width, height)
   }
 }

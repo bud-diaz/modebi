@@ -67,6 +67,18 @@ class SpikeEvidenceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("render_control=not_proven", result.stdout)
 
+    def test_later_dated_section_supersedes_earlier_rotation_and_reconnect_markers(self):
+        later_section = """
+### 2026-10-15 — Rotation and reconnect proof
+Proof: rotation=scaled_to_fit_verified
+Proof: reconnect=background_foreground_verified
+"""
+        result = self.run_checker(HISTORICAL + PROOF + later_section)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rotation=pass reconnect=pass", result.stdout)
+        # The earlier section's render-control markers must still carry forward unchanged.
+        self.assertIn("render_control=pass", result.stdout)
+
     def test_fenced_proof_markers_are_not_authoritative(self):
         result = self.run_checker(HISTORICAL + PROOF.replace("Proof: pointer_click=pass", "```text\nProof: pointer_click=pass\n```"))
         self.assertEqual(result.returncode, 0, result.stderr)

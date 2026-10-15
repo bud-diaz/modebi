@@ -72,6 +72,9 @@ struct DesktopView: View {
       Text("For GNOME Remote Desktop, use NLA first; Automatic is the fallback. TLS/RDP modes are rejected by GRD.")
         .font(.caption2)
         .foregroundStyle(.secondary)
+      Text("Rotating during a session scales the display to fit; it does not request a new resolution from the host.")
+        .font(.caption2)
+        .foregroundStyle(.secondary)
 
       Button {
         connect()

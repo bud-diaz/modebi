@@ -744,3 +744,13 @@ Proof: keyboard_typing=pass
 Proof: end_disconnect=pass
 Proof: rotation=untested
 Proof: reconnect=untested
+
+### 2026-10-15 — Rotation and reconnect proof (supersedes the two `untested` markers above for this build/host)
+
+The two gates left `UNTESTED` in the table above now have real evidence against the same potna GRD target, via `apps/ios/ModebiLinuxApp` (Linux-cross build), not the native XcodeGen/t640 target the 2026-10-14 table was about:
+
+- **Rotation/resize**: scope decision was letterbox/scale only, not a FreeRDP DISP-channel dynamic-resolution request -- the latter was deliberately not attempted, not merely untested. The vendored `RDPSessionViewController`'s pre-existing `fitSessionViewToViewport` scale-to-fit was exercised by rotating portrait↔landscape repeatedly while clicking/typing: the desktop visibly scaled (not stretched/cropped), cursor-tap mapping stayed correct, and the overlay buttons stayed reachable in landscape. A new on-screen label confirms the real negotiated resolution live (`Fixed 3840x2160 — scaled to fit, not resized`, observed on-device).
+- **Background/foreground and reconnect**: `ConnectionCoordinator.handleScenePhase` (previously unimplemented) was wired to SwiftUI's `scenePhase` and verified end to end: backgrounding produces a real server-side disconnect and foregrounding produces a real reconnect (both confirmed via potna's own `gnome-remote-desktop` session logs, not just local app state). Bounded retry-exhaustion and the resulting Retry button were also verified by stopping potna's GRD service for three background/foreground cycles, then confirming Retry recovers the session once the service is back.
+
+Proof: rotation=scaled_to_fit_verified
+Proof: reconnect=background_foreground_verified

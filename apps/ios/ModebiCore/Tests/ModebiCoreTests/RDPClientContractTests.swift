@@ -29,8 +29,8 @@ struct RDPClientContractTests {
     await client.resize(width: 1179, height: 2556)
 
     #expect(client.sentShortcuts == [.escape])
-    #expect(client.requestedSize?.width == 1179)
-    #expect(client.requestedSize?.height == 2556)
+    #expect(client.requestedViewportSize?.width == 1179)
+    #expect(client.requestedViewportSize?.height == 2556)
   }
 
   @Test func freeRDPAdapterBuildsBookmarkDraftBeforeLaunch() async throws {
@@ -89,6 +89,35 @@ struct RDPClientContractTests {
     #expect(dismissals == 1)
     sink?(.connected)
     #expect(client.state == .disconnected)
+  }
+
+  @Test func resizeWhileConnectedRecordsViewportSize() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    let client = FreeRDPAdapter(launchSession: { _, callback in sink = callback })
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
+    sink?(.connected)
+
+    await client.resize(width: 390, height: 844)
+
+    #expect(client.requestedViewportSize?.width == 390)
+    #expect(client.requestedViewportSize?.height == 844)
+  }
+
+  @Test func resizeIgnoredWhenNotConnected() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    let client = FreeRDPAdapter(launchSession: { _, callback in sink = callback })
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+
+    await client.resize(width: 390, height: 844)
+    #expect(client.requestedViewportSize == nil)
+
+    try await client.connect(profile, password: "secret")
+    sink?(.connected)
+    sink?(.disconnected)
+
+    await client.resize(width: 390, height: 844)
+    #expect(client.requestedViewportSize == nil)
   }
 
   @Test func keyboardToggleAndShortcutsOnlyReachActiveSessionWhileConnected() async throws {

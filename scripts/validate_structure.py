@@ -77,7 +77,7 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiCore/Package.swift": ["ModebiCore"],
         "apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPClient.swift": ["protocol RDPClient", "connect", "resize", "toggleKeyboard"],
         "apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPModels.swift": ["RDPConnectionProfile", "RDPConnectionState", "RDPKeyboardShortcut", "RDPConnectionSecurity", "nla"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedSize", "failNextConnect"],
+        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedViewportSize", "failNextConnect"],
         "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FreeRDPBookmarkDraft.swift": ["struct FreeRDPBookmarkDraft", "CertificatePolicy", "isLocalNetworkOnly", "allowUnverifiedForLocalSpikeOnly", "security"],
         "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FreeRDPAdapter.swift": ["final class FreeRDPAdapter", "SessionLauncher", "lastBookmarkDraft", "engineUnavailable", "nonLocalHostRequiresExplicitTrust", "sendShortcut", "dismissSession"],
         "apps/ios/ModebiCore/Sources/ModebiCore/Services/ConnectionCoordinator.swift": ["@MainActor", "final class ConnectionCoordinator", "connect", "handleScenePhase", "forceDisconnect"],

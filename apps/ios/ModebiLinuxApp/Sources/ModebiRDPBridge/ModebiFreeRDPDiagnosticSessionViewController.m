@@ -19,6 +19,7 @@
 @interface ModebiFreeRDPDiagnosticSessionViewController ()
 {
 	UILabel *_modebiDiagnosticLabel;
+	UILabel *_modebiScalingLabel;
 	UIButton *_modebiKeyboardButton;
 	UIButton *_modebiCloseButton;
 	NSMutableString *_modebiDiagnosticText;
@@ -249,6 +250,15 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self.view bringSubviewToFront:_modebiCloseButton];
 }
 
+- (void)modebiUpdateScalingLabel
+{
+	rdpSettings *settings = _session ? [_session getSessionParams] : NULL;
+	UINT32 desktopWidth = settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth) : 0;
+	UINT32 desktopHeight = settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight) : 0;
+	[_modebiScalingLabel setText:[NSString stringWithFormat:
+	    @"Fixed %ux%u — scaled to fit, not resized", desktopWidth, desktopHeight]];
+}
+
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
@@ -261,6 +271,16 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiDiagnosticLabel setFont:[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightSemibold]];
 	[_modebiDiagnosticLabel setText:@"Modebi RDP debug overlay waiting…"];
 	[self.view addSubview:_modebiDiagnosticLabel];
+
+	_modebiScalingLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 56, self.view.bounds.size.width - 24, 20)];
+	[_modebiScalingLabel setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleBottomMargin];
+	[_modebiScalingLabel setNumberOfLines:1];
+	[_modebiScalingLabel setTextColor:[UIColor whiteColor]];
+	[_modebiScalingLabel setBackgroundColor:[[UIColor blackColor] colorWithAlphaComponent:0.72]];
+	[_modebiScalingLabel setFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
+	[self modebiUpdateScalingLabel];
+	[self.view addSubview:_modebiScalingLabel];
+
 	[self modebiInstallOverlayControls];
 	[self modebiRecord:@"[ModebiRDPDebug] overlayReady file=Documents/ModebiRDPDebug.log controls=keyboard,end"];
 }
@@ -277,12 +297,18 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	CGFloat keyboardX = closeX - gap - buttonWidth;
 	[_modebiKeyboardButton setFrame:CGRectMake(keyboardX, top, buttonWidth, buttonHeight)];
 	[_modebiCloseButton setFrame:CGRectMake(closeX, top, buttonWidth, buttonHeight)];
-	[_modebiDiagnosticLabel setFrame:CGRectMake(12, top + buttonHeight + 8.0, self.view.bounds.size.width - 24, 132)];
+	CGFloat scalingLabelTop = top + buttonHeight + 8.0;
+	[_modebiScalingLabel setFrame:CGRectMake(12, scalingLabelTop, self.view.bounds.size.width - 24, 20)];
+	[_modebiDiagnosticLabel setFrame:CGRectMake(12, scalingLabelTop + 24.0, self.view.bounds.size.width - 24, 132)];
+	// fitSessionViewToViewport (inherited) already ran as part of super's call above, so
+	// the remote resolution/scale shown here stays accurate across every rotation.
+	[self modebiUpdateScalingLabel];
 }
 
 - (void)dealloc
 {
 	[_modebiDiagnosticLabel release];
+	[_modebiScalingLabel release];
 	[_modebiKeyboardButton release];
 	[_modebiCloseButton release];
 	[_modebiDiagnosticText release];

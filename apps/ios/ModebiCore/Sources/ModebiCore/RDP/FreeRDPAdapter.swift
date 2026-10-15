@@ -38,7 +38,11 @@ public final class FreeRDPAdapter: RDPClient {
   }
   public var onStateChange: (@MainActor (RDPConnectionState) -> Void)?
   public private(set) var lastBookmarkDraft: FreeRDPBookmarkDraft?
-  public private(set) var requestedSize: (width: Int, height: Int)?
+  /// Informational only: records the last requested viewport size while connected, for
+  /// UI display. Does NOT renegotiate the live RDP desktop resolution -- rotation/resize
+  /// handling is a client-side scale-to-fit (see the diagnostic session controller), not a
+  /// DISP-channel resize request.
+  public private(set) var requestedViewportSize: (width: Int, height: Int)?
 
   public init(
     certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy = .prompt,
@@ -112,6 +116,7 @@ public final class FreeRDPAdapter: RDPClient {
   }
 
   public func resize(width: Int, height: Int) async {
-    requestedSize = (width, height)
+    guard state == .connected else { return }
+    requestedViewportSize = (width, height)
   }
 }
