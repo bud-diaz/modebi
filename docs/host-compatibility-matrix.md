@@ -52,6 +52,17 @@ This matrix is the source of truth for host/session claims. Do not claim support
 - `loginctl list-sessions --no-legend` showed a `whotfisdude` user session on `seat0`, `tty3` (session 110); `loginctl show-session 110 -p Name -p Type -p State -p Remote -p Seat -p TTY -p Active` returned `Type=wayland`, `State=online`, `Active=no`, `Remote=no`, `Seat=seat0`, `TTY=tty3`. This identifies that local login session only; it does **not** establish the RDP-served display server or whether GRD mirrors it. Mark both unknown until GRD/session-specific evidence is captured.
 - Device proof is historical 2026-10-13 physical iPhone 14 (`iPhone14,7`), not a new host compatibility sweep: `HANDOFF.md` lines 80–138 and device identifier near line 405; `docs/rdp-spike.md` lines 545–614 and its dated reconciliation section. NLA+GFX connect/redraw plus manual click/typing/End passed. Rotation, dynamic resize, reconnect, clipboard and app-launch visibility are untested.
 
+### 2026-10-15 — Phase 4/5 companion re-verification, this time as a real systemd --user service (potna)
+
+- This agent's session turned out to be running directly on potna itself (`hostname`/`whoami`/`loginctl` confirmed), as user `bud` in a real Wayland session (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`), not an isolated sandbox. Bud confirmed proceeding with a real install rather than inspection-only.
+- Built `modebid`/`modebi` release binaries with potna's own native Rust toolchain (`~/.cargo/bin/cargo`, 1.98.1) -- `cargo test --workspace` also run natively, all green.
+- Installed as a **systemd `--user` service** at `~/.local/bin/{modebid,modebi}` + `~/.config/systemd/user/modebid.service` (`systemctl --user enable --now`) -- a dev/verification install, not the real packaged `.deb` from `scripts/ubuntu/setup-test-host.sh` (that needs an interactive `sudo` password this agent can't supply). Tests the identical mechanism the `.deb`'s `postinst` relies on, just via a per-user unit instead of a `--global` one.
+- **Resolved the open question from the Phase 5 HANDOFF entry:** `systemctl --user show-environment` and the running process's own `/proc/<pid>/environ` both show `DISPLAY`, `WAYLAND_DISPLAY`, and `DBUS_SESSION_BUS_ADDRESS` present automatically, with no explicit import step needed. potna's GNOME/systemd setup feeds the session environment into the user manager on its own.
+- `GET /v1/capabilities` (authenticated, real pairing via `modebi pair` → `POST /v1/pair`) reported `appLaunch: "supported"`, `terminal: "supported"`, `files: "read_only"`, `sessionControl: "unsupported"` -- all real, not asserted against a fake.
+- `POST /v1/apps/org.gnome.Calculator.desktop/launch` returned `{"status":"launched",...}`, and `gnome-calculator` was confirmed actually running (`pgrep`) -- a real app launch through the real companion on the real desktop, left open as visible proof.
+- `POST /v1/session/terminate` returned `503 session_terminate_unsupported` authenticated, `401` unauthenticated; reusing the already-exchanged pairing code returned `400` -- all matching Task 4.4's and the pairing model's designed behavior exactly.
+- **Not covered by this run:** no physical iPhone was connected to test the iOS side (`xtool devices` was checked separately); RDP-session visibility of the launched app, clipboard, and resize are unchanged from the entries above. The `modebid` service is left running under `systemctl --user` for Bud to continue device-side testing; stop it with `systemctl --user stop modebid` if not wanted.
+
 ## Test notes template
 
 ```markdown

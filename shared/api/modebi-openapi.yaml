@@ -178,16 +178,24 @@ paths:
         '101': { description: WebSocket upgrade; binary frames carry PTY bytes in both directions }
         '404': { description: Session ID is unknown or expired }
         '409': { description: Session is already attached }
-  /v1/session/disconnect:
-    post:
-      summary: Disconnect the phone while preserving host session where supported
-      responses:
-        '501': { description: Planned }
+  # No /v1/session/disconnect endpoint: disconnecting the phone while
+  # preserving the host session needs no host cooperation at all -- the
+  # iOS client just closes its own RDP connection. See
+  # docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md's Task 4.4.
   /v1/session/terminate:
     post:
-      summary: Terminate remote/session where supported
+      summary: >
+        Terminate the host desktop session. Always unsupported in this
+        release: GNOME Remote Desktop mirrors the host user's own live
+        login rather than serving a separate remote-only session, so
+        terminating it would log the host out.
       responses:
-        '501': { description: Planned }
+        '503':
+          description: Session termination is unsupported in this release
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   securitySchemes:
     bearerAuth:

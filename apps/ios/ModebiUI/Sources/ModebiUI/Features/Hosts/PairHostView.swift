@@ -1,0 +1,111 @@
+import ModebiCore
+import SwiftUI
+
+/// Lets Bud pair this device with `modebid` after running `modebi pair` on
+/// Ubuntu (Task 4.2). Reuses `HostSetupView`'s save/error-tick/
+/// `sensoryFeedback` conventions. Stays open after a successful pair to
+/// show capabilities (per the original plan's UX note), instead of
+/// dismissing immediately -- there's nothing else to see after a sheet
+/// closes itself before the user can read anything.
+struct PairHostView: View {
+  @Environment(ModebiAppState.self) private var appState
+  @Environment(\.dismiss) private var dismiss
+
+  @State private var code = ""
+  @State private var isPairing = false
+  @State private var errorMessage: String?
+  @State private var pairSuccessTick = 0
+  @State private var pairErrorTick = 0
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if appState.companionCoordinator.isPaired {
+          pairedSections
+        } else {
+          codeEntrySections
+        }
+      }
+      .navigationTitle("Pair Modebi Host")
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Close") { dismiss() }
+        }
+      }
+      .sensoryFeedback(.success, trigger: pairSuccessTick)
+      .sensoryFeedback(.error, trigger: pairErrorTick)
+    }
+  }
+
+  @ViewBuilder
+  private var codeEntrySections: some View {
+    Section {
+      Text("Run `modebi pair` on your Ubuntu host, then enter the code it prints below.")
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    Section("Pairing code") {
+      TextField("ABCDE-12345", text: $code)
+        .textInputAutocapitalization(.characters)
+        .autocorrectionDisabled()
+        .disabled(isPairing)
+    }
+
+    if let errorMessage {
+      Section {
+        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+          .foregroundStyle(.red)
+      }
+    }
+
+    Section {
+      Button {
+        Task { await pair() }
+      } label: {
+        if isPairing {
+          ProgressView().frame(maxWidth: .infinity)
+        } else {
+          Text("Pair").frame(maxWidth: .infinity)
+        }
+      }
+      .buttonStyle(.borderedProminent)
+      .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPairing)
+    }
+  }
+
+  @ViewBuilder
+  private var pairedSections: some View {
+    Section {
+      Label("Paired with Modebi Host.", systemImage: "checkmark.circle.fill")
+        .foregroundStyle(.green)
+    }
+
+    if let capabilities = appState.companionCoordinator.capabilities {
+      Section("Companion capabilities") {
+        CompanionCapabilitiesView(capabilities: capabilities)
+      }
+    }
+
+    Section {
+      Button("Done") { dismiss() }
+        .buttonStyle(.borderedProminent)
+        .frame(maxWidth: .infinity)
+    }
+  }
+
+  private func pair() async {
+    guard let profile = appState.hostProfile else { return }
+    isPairing = true
+    errorMessage = nil
+    let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    await appState.companionCoordinator.pair(code: trimmedCode, host: profile)
+    isPairing = false
+    if appState.companionCoordinator.isPaired {
+      pairSuccessTick += 1
+    } else {
+      errorMessage = appState.companionCoordinator.lastError?.userMessage ?? "Couldn't pair. Try again."
+      pairErrorTick += 1
+    }
+  }
+}

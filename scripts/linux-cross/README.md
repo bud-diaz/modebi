@@ -18,6 +18,45 @@ official `apps/ios/project.yml` XcodeGen/Xcode path that targets t640. See
 was started (t640 was repeatedly freezing/dropping off the network that
 session — a pre-existing hardware issue, not caused by either build).
 
+## Quick path: typecheck `ModebiCore`/`ModebiUI` against the real iOS SDK, no FreeRDP needed
+
+If you just changed Swift in `apps/ios/ModebiCore` or `apps/ios/ModebiUI`
+and want real confirmation it compiles against actual SwiftUI/Foundation
+on iOS -- not just `scripts/validate_structure.py`'s needle check, and not
+`swift test` on Linux (which can't see `ModebiUI` at all: `import SwiftUI`
+has no module on Linux, full stop) -- you don't need FreeRDP, t640, or a
+device. Found 2026-10-15 while implementing Phase 4's Task 4.2, by reading
+how `xtool` itself invokes `swift build` on Linux
+(`xtool`'s own `Sources/PackLib/BuildSettings.swift`): on Linux, a plain
+`swift build --swift-sdk darwin --triple arm64-apple-ios` fails ("unable to
+find platform for 'iphoneos'") because the native SwiftPM build system
+doesn't know how to resolve an Xcode platform SDK outside of macOS. `xtool`
+works around this by using SwiftPM's alternate `swiftbuild` build system
+plus two environment variables that point it at the provisioned Darwin SDK
+bundle:
+
+```bash
+BUNDLE="$HOME/.swiftpm/swift-sdks/darwin.artifactbundle"  # from `xtool sdk build`
+cd apps/ios/ModebiCore   # or apps/ios/ModebiUI
+XCODE_EXTRA_PLATFORM_FOLDERS="$BUNDLE/Developer/Platforms" \
+PATH="$BUNDLE/toolset/bin:$PATH" \
+SDKROOT= \
+swift build --configuration debug --build-system swiftbuild \
+  --triple arm64-apple-ios --toolset "$BUNDLE/toolset-swb.json" --package-path .
+```
+
+This really compiles every source file in the target against the real
+iOS 27 SDK shipped in the artifact bundle (confirmed: `ModebiUI` fails with
+`no such module 'SwiftUI'` under plain Linux `swift build`, and succeeds
+under this recipe). It only *compiles* -- `swift test` under this recipe
+won't run, since an `arm64-apple-ios` binary can't execute on an
+`x86_64-unknown-linux-gnu` host with no simulator/device attached. For
+actually running tests, use Docker's `swift:6.0-noble` image against
+`ModebiCore` alone (see `HANDOFF.md`'s 2026-10-15 Task 4.1 entry) -- that
+covers everything in `ModebiCore`, which is where this plan keeps all
+testable logic. `ModebiUI` itself still has no test target and no way to
+execute anything in this sandbox; this recipe only proves it *compiles*.
+
 ## Two things to build, in order
 
 ### 1. FreeRDP itself (`~/freerdp-ios-spike-linux/FreeRDP` by default)

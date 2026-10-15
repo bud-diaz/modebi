@@ -27,3 +27,17 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.bridgePort = bridgePort
   }
 }
+
+extension HostProfile {
+  /// Companion (`modebid`) base URL derived from `host`/`bridgePort`,
+  /// falling back to `modebid`'s documented default port (see
+  /// `docs/security.md`). `nil` only if `host` can't form a valid URL
+  /// authority (e.g. empty string).
+  public var companionBaseURL: URL? {
+    var components = URLComponents()
+    components.scheme = "http"
+    components.host = host
+    components.port = bridgePort ?? 8765
+    return components.url
+  }
+}

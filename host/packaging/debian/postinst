@@ -1,0 +1,25 @@
+#!/bin/sh
+# Debian maintainer script. Runs as root during `apt install`/`dpkg -i`.
+#
+# modebid must run inside the user's own graphical session (DISPLAY/
+# WAYLAND_DISPLAY/DBUS_SESSION_BUS_ADDRESS) to launch desktop apps -- see
+# host/modebid/src/launch.rs's GtkLaunchBackend::detect(). A system-wide
+# service running as root would not have those, so this installs a
+# systemd *user* unit instead, the least-privilege model that can still
+# reach the session: `systemctl --global enable` presets it for every
+# user's future graphical-session.target without needing an active
+# session or opening any port beyond modebid's own 127.0.0.1 default.
+set -e
+
+case "$1" in
+  configure)
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl --global enable modebid.service >/dev/null 2>&1 || true
+      echo "modebi-host: modebid.service enabled for all users' graphical sessions."
+      echo "modebi-host: log out and back in, or run 'systemctl --user start modebid' now."
+      echo "modebi-host: once it's running, run 'modebi pair' to generate a pairing code."
+    fi
+    ;;
+esac
+
+exit 0

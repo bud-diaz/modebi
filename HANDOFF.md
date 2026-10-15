@@ -11,6 +11,379 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-15 Real potna verification of Phases 4+5's companion side
+
+Turned out this agent's session was running directly on potna the whole
+time (`hostname`/`whoami`/`loginctl` confirmed: user `bud`, real Wayland
+session, `DISPLAY=:0`), not an isolated sandbox as assumed through every
+earlier entry in this phase. Bud confirmed proceeding with a real install
+rather than more inspection. Full account in `docs/host-compatibility-
+matrix.md`'s matching 2026-10-15 entry; summary here:
+
+- Native `cargo build --release`/`cargo test --workspace` via potna's own
+  `~/.cargo/bin/cargo` (1.98.1) -- all green, same as the containerized
+  runs this phase's earlier entries already reported, now also natively.
+- Installed `modebid`/`modebi` as a **systemd `--user` service**
+  (`~/.local/bin/` + `~/.config/systemd/user/modebid.service`,
+  `systemctl --user enable --now`) rather than the real `.deb` --
+  `sudo apt-get install` needs an interactive password this agent doesn't
+  have. Same mechanism the `.deb`'s `postinst` relies on either way.
+- **The one open question Task 5.1's entry flagged -- resolved:**
+  `DISPLAY`/`WAYLAND_DISPLAY`/`DBUS_SESSION_BUS_ADDRESS` really do
+  propagate into the systemd user manager's environment on potna
+  automatically (confirmed via `systemctl --user show-environment` and
+  the running process's own `/proc/<pid>/environ`). No `ExecStartPre`
+  workaround needed after all.
+- Real authenticated `/v1/capabilities` reported `appLaunch: "supported"`;
+  a real `POST /v1/apps/org.gnome.Calculator.desktop/launch` actually
+  started `gnome-calculator` (confirmed via `pgrep`, left open as visible
+  proof). `/v1/session/terminate` returned the designed `503`/`401`, and
+  a reused pairing code returned `400` -- all exactly as built, against
+  the real daemon, real pairing flow, real desktop.
+
+**What this still doesn't cover:** no physical iPhone was available this
+pass (`xtool devices` was checked, stopped rather than left hanging per
+this repo's own prior-documented `xtool`/`devicectl` hang behavior) -- the
+iOS-side verification every entry in Phases 2-4 has been waiting on is
+still outstanding and needs Bud to plug in the device and drive it
+directly. `modebid` is left running under `systemctl --user status
+modebid` for whenever that happens; stop it with `systemctl --user stop
+modebid` if not wanted running continuously. RDP-session visibility of a
+companion-launched app, clipboard, and resize remain exactly as unproven
+as the entries above already say.
+
+### 2026-10-15 Phase 5: `.deb` packaging (Task 5.1); 5.2/5.3 were already done
+
+Per `docs/2026-10-12_003519-modebi-mvp-implementation-plan.md`'s Phase 5,
+right after Phase 4 closed out (entry below). Checked first, per the
+parallel-completion-plan's own note that 5.2/5.3 were "largely already
+satisfied": `scripts/t640/stage-ios-build-runbook.py`, `sync-to-t640.sh`,
+`install-launch-ios.sh`, and `docs/ios-device-build.md` all already exist
+from earlier sessions and are substantive, not stubs -- confirmed by
+reading them, not assumed. Nothing to add there. So this entry is Task 5.1
+only.
+
+**Added:**
+- `host/packaging/debian/control`, `postinst`, `modebid.service`.
+- `scripts/ubuntu/setup-test-host.sh`: builds `modebid`+`modebi` release
+  binaries, stages and builds the `.deb` with `dpkg-deb`, installs it with
+  `apt-get install`, then checks `systemctl --user is-active modebid` and
+  `GET /v1/health`.
+
+**Key decision, documented inline in `postinst`'s comment:** `modebid.service`
+is a systemd **user** unit (`/usr/lib/systemd/user/`, enabled via
+`systemctl --global enable` in `postinst`), not a system service. A root
+system service would not inherit `DISPLAY`/`WAYLAND_DISPLAY`/
+`DBUS_SESSION_BUS_ADDRESS`, which `launch.rs`'s `GtkLaunchBackend::detect()`
+requires -- app launch would just report unsupported forever. This is the
+plan's own "least-privilege model that can access user session/app
+launching" requirement, made concrete. No firewall changes anywhere, per
+`docs/security.md`.
+
+**Verified for real, as far as this sandbox honestly allows:**
+- `cargo build --release -p modebid -p modebi-cli` via Docker's
+  `rust:1-slim-bookworm` -- actually compiled, not assumed.
+- Built the real `.deb` with this sandbox's own `dpkg-deb` (present
+  directly, no container needed) from the built binaries + packaging
+  files, then inspected it: `dpkg-deb --info`/`--contents` confirm well-
+  formed control metadata and the expected `usr/bin/{modebi,modebid}` +
+  `usr/lib/systemd/user/modebid.service` layout.
+- `systemd-analyze verify --user host/packaging/debian/modebid.service` --
+  this sandbox actually runs systemd as PID 1 (unexpected but real; `ps -p
+  1` confirms it), so this is a genuine syntax check, not a guess. Only
+  flagged `Command /usr/bin/modebid is not executable: No such file or
+  directory`, which is exactly correct -- the package was built and
+  inspected but deliberately never installed (see below).
+
+**Deliberately not done, and why:** did not run `apt-get install` or
+`systemctl --global enable` for real on this sandbox. This sandbox isn't
+Bud's real test host, has no logged-in graphical session for the user
+unit to attach to, and installing a system package here would be a
+system-wide mutation with no corresponding real target -- out of
+proportion to what "verify the packaging" needed. The temp `.deb` and
+staged directory used for inspection were deleted after. **The one thing
+this genuinely doesn't prove, and can only be proven on potna:** whether
+`DISPLAY`/`WAYLAND_DISPLAY`/`DBUS_SESSION_BUS_ADDRESS` actually propagate
+into the systemd user manager's environment automatically on potna's real
+GNOME/GDM session the way the `docs/host-compatibility-matrix.md`
+companion-launch entry observed them present in a manually-inherited
+shell -- those are not necessarily the same thing. If they don't, the fix
+is a one-line addition to `modebid.service`'s `[Service]` section
+importing them explicitly (e.g. via `ExecStartPre=/usr/bin/systemctl
+--user import-environment DISPLAY WAYLAND_DISPLAY
+DBUS_SESSION_BUS_ADDRESS` or relying on `dbus-update-activation-
+environment`, whichever potna's GNOME session already does) -- not a
+redesign, just something to confirm on the real machine.
+
+Phase 6 (e2e/dogfood) is next, strictly last per the original plan, and
+needs Phase 4 fully device-verified first -- which, per every entry in
+this phase, hasn't happened yet. Good stopping point for a real-machine
+verification pass covering Phases 4 and 5 together.
+
+### 2026-10-15 Task 4.4: Session controls -- closes out Phase 4
+
+Per `docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md`'s Task
+4.4, right after Task 4.3 (entry below). This was the one task touching
+both `host/modebid` and iOS in the same step, done last and single-
+threaded as the plan called for. **Scope was confirmed with Bud before
+writing any code:** GRD mirrors the host user's own live GNOME login
+(`docs/host-compatibility-matrix.md`), so there's no separate remote-only
+session to terminate -- doing so would log the host out of their own
+desktop from a phone tap. `session_control` stays `"unsupported"`; no
+logout/lock logic was written. "Disconnect" needed no host-side work at
+all -- it was already fully implemented in Phase 2 as
+`ConnectionCoordinator.forceDisconnect()`, wired to `DesktopToolbar`'s
+existing Disconnect button.
+
+**Rust (`host/modebid`):**
+- New `src/session.rs`: `SessionControlSupport` enum, mirroring `launch.
+  rs`'s `LaunchSupport` pattern but with only one real variant
+  (`Unsupported(String)` -- there's no "backend" to detect, unlike
+  `GtkLaunchBackend`, so no trait/service wrapper was added for it).
+- `lib.rs`: `AppState` gained a `session_control: SessionControlSupport`
+  field (set via `SessionControlSupport::detect()` in all three
+  constructors, no signature changes needed). Added `POST /v1/session/
+  terminate` (previously not registered in the router at all --
+  `shared/api/modebi-openapi.yaml` documented a `501 Planned` stub that
+  was never wired up) returning `503 session_terminate_unsupported` with
+  the real reason string. `/v1/capabilities`'s `session_control` field now
+  reads from `state.session_control.status()` instead of a hardcoded
+  `"unsupported"` literal.
+- `shared/api/modebi-openapi.yaml`: removed `/v1/session/disconnect`
+  entirely (documented why inline -- it's not a host endpoint at all) and
+  rewrote `/v1/session/terminate` to the real `503`/`ErrorResponse` shape
+  instead of `501 Planned`.
+- New `host/modebid/tests/session.rs`: terminate reports `503` with the
+  reason, requires auth (`401` without a token), and `/v1/capabilities`
+  reports `sessionControl: "unsupported"`.
+
+**iOS (`ModebiUI`):**
+- New `Features/Desktop/SessionControlsView.swift`: the Disconnect/
+  Terminate button pair, replacing the inline Disconnect button that used
+  to live directly in `DesktopToolbar`. Terminate is driven by the real
+  `sessionControl` capability string (`isTerminateSupported ==
+  (sessionControlSupport == "supported")`), not a hardcoded `false`, so it
+  flips on automatically if a later release adds real support -- same
+  precedent as `app_launch`/`terminal`. Disabled-state reason surfaced via
+  `.help(_:)`.
+- `DesktopToolbar.swift`/`DesktopView.swift`: threaded
+  `appState.companionCoordinator.capabilities?.sessionControl` through to
+  `SessionControlsView`.
+
+**Verified for real, both sides:**
+- `cargo test --workspace` in `host/` via Docker's `rust:1-slim-bookworm`
+  (pulled fresh this session) -- genuinely compiled and ran, not just
+  structurally checked: all tests green including the 3 new `tests/
+  session.rs` cases, and the pre-existing suite (pairing/launch/files/
+  terminal) unaffected.
+- `swift test` via Docker's `swift:6.0-noble` -- `ModebiCore`'s 58 tests
+  still green (this task didn't touch `ModebiCore`, confirms no
+  regression).
+- `scripts/linux-cross/README.md`'s "Quick path" recipe -- `ModebiUI`
+  compiled clean against the real iOS 27 SDK with
+  `SessionControlsView`/`DesktopToolbar`/`DesktopView` changes included
+  (`Build complete!`, 19.38s).
+- Updated `scripts/validate_structure.py`'s needles for every new/changed
+  file on both sides.
+
+**What this still doesn't prove:** no simulator/device run, so no visual
+check of the new Disconnect/Terminate button pair or the `.help()` tooltip
+(which has no visible effect on iPhone touch anyway -- it's
+accessibility-only there, a known iOS limitation of that API, not a bug).
+No potna run confirming `/v1/capabilities` reports `sessionControl:
+"unsupported"` against a real `modebid` process, though the behavior is
+deterministic and covered by `tests/session.rs` against the real router.
+**This closes Phase 4's four tasks (4.1-4.4).** What's left per the
+original plan: Phase 5 (`.deb` packaging) and Phase 6 (e2e/dogfood),
+neither started, plus the standing device-verification debt every entry
+in this phase has flagged -- nothing in Phase 4 has been seen running on
+a simulator, device, or against a live `modebid` yet.
+
+### 2026-10-15 Task 4.3: Wire app discovery/launch to the Home grid
+
+Per `docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md`'s Task
+4.3, right after Task 4.2 (entry below). This closes out Phase 4's
+iOS-only tasks (4.1-4.3); only Task 4.4 (session controls, touching both
+`host/modebid` and iOS) is left.
+
+- `RootView.swift`: added `refreshCompanionAppsIfPaired()`, called once on
+  launch (new `.task`) and every time `scenePhase` becomes `.active` (in
+  the existing `onChange(of: scenePhase)` handler, alongside
+  `connectionCoordinator.handleScenePhase`). `CompanionCoordinator.pair`
+  already refreshed once right after a successful pair (Task 4.1); this
+  covers "launch already paired" and "foreground while paired," the other
+  two refresh triggers the plan called for.
+- `HomeView.swift`: `onSelectHostApp` now actually calls
+  `companionCoordinator.launchApp(_:host:)`. Success switches to Desktop;
+  failure shows a new `LaunchErrorBanner` (message + an always-available
+  "Open Desktop" button) instead of trapping the user on Home, per the
+  plan's explicit requirement. Added `.searchable(text:)` filtering
+  `hostApps` by name -- only the discovered-apps section is filtered; the
+  fixed Desktop/Terminal/Files/Pair-Host icons are unaffected since they
+  don't depend on `hostApps` at all.
+- Left `AppGridView`'s disabled Terminal/Files icons untouched -- wiring
+  those to real UI isn't itemized under any Task 4.1-4.4, so it's out of
+  scope here, not an oversight.
+- Updated `scripts/validate_structure.py`'s needles for `RootView.swift`/
+  `HomeView.swift`.
+
+**Verified the same real way as Task 4.2**, not just structurally: `swift
+test` via Docker's `swift:6.0-noble` still 58/58 green in `ModebiCore`
+(untouched by this task, confirms no regression), and the `scripts/
+linux-cross/README.md` "Quick path" recipe (`swift build --build-system
+swiftbuild --triple arm64-apple-ios --toolset ...`) compiled both
+`ModebiCore` and `ModebiUI` clean against the real iOS 27 SDK with all of
+this task's changes included (`Build complete!`, 17.35s).
+
+**What this still doesn't prove:** same gaps as the 4.2 entry -- no
+simulator/device run, so no visual check that the search field, the error
+banner, or the "Open Desktop" fallback actually look or feel right, and no
+live `modebid` to discover real apps from or actually launch. All of this
+is exercised against `FakeModebiBridgeClient` in `CompanionCoordinatorTests`
+only. The original Phase 4 plan's full device-verification walkthrough
+(pair → see discovered apps → launch one → confirm Desktop switch →
+disconnect, recorded in `docs/host-compatibility-matrix.md`) hasn't
+happened yet for any of 4.1-4.3 -- that still needs potna. Task 4.4
+(session controls) is next; per the scope decision already recorded in the
+Phase 4 plan doc, it stays a capability-reporting change only (`session_
+control: "unsupported"`), not real host logout/lock logic.
+
+### 2026-10-15 Task 4.2: Pairing UI, and a real way to compile ModebiUI in this sandbox
+
+Per `docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md`'s Task
+4.2, right after Task 4.1 (entry below).
+
+- Added `apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/PairHostView.swift`:
+  code-entry `Form` (same `sensoryFeedback`/error-tick conventions as
+  `HostSetupView`), calls `appState.companionCoordinator.pair(code:host:)`.
+  Stays open after a successful pair to show capabilities instead of
+  dismissing immediately -- a sheet that closes itself before the user can
+  read anything defeats the point of showing capabilities at all.
+- Added `apps/ios/ModebiUI/Sources/ModebiUI/Features/Shared/
+  CompanionCapabilitiesView.swift`: the four-row capability readout,
+  shared between `PairHostView` and `SettingsView` rather than duplicated.
+- `HomeView.swift`'s `onPairHost` stub now presents `PairHostView` as a
+  `.sheet`. `SettingsView.swift` gained a "Companion" section showing
+  capabilities while paired (was previously only static `Connection`/
+  `Safety` sections, and had no test-needle coverage in
+  `validate_structure.py` at all until this entry).
+- Updated `scripts/validate_structure.py`'s needles for all of the above.
+
+**Found a real way to compile `ModebiUI` in this sandbox, not just
+structurally check it** -- correcting the "not compiled anywhere" caveat
+the Task 4.1 entry above had to add mid-write. This sandbox has
+`~/.swiftpm/swift-sdks/darwin.artifactbundle` (a real iOS 27 SDK,
+provisioned by a prior `xtool sdk build`) and a working `swiftly` Swift
+6.4.1 toolchain -- just not reachable the obvious way. Reading `xtool`'s
+own source (`~/repos/xtool/Sources/PackLib/BuildSettings.swift`) showed
+the actual recipe: SwiftPM's alternate `swiftbuild` build system plus
+`XCODE_EXTRA_PLATFORM_FOLDERS`/`PATH` pointed at the bundle's toolset. Full
+recipe now documented in `scripts/linux-cross/README.md`'s new "Quick
+path" section. Ran it for real:
+
+```
+cd apps/ios/ModebiUI && XCODE_EXTRA_PLATFORM_FOLDERS=... PATH=... SDKROOT= \
+  swift build --build-system swiftbuild --triple arm64-apple-ios --toolset ...
+Build complete! (19.71 secs)
+```
+
+This compiled every file in both `ModebiCore` and `ModebiUI` (SwiftPM
+builds the dependency first) against real SwiftUI/Foundation on the actual
+iOS SDK -- not a Linux stand-in, not a structural needle check. That
+retroactively confirms Task 4.1's `ModebiAppState.swift`/`HomeView.swift`
+edits compile too, and now confirms this entry's `PairHostView.swift`/
+`CompanionCapabilitiesView.swift`/`SettingsView.swift` changes compile as
+well.
+
+**What this still doesn't prove:** this only compiles -- an
+`arm64-apple-ios` binary can't execute on this `x86_64-unknown-linux-gnu`
+host, so no simulator run, no on-device run, no visual check of
+`PairHostView`'s layout, and `ModebiUI` still has no test target so there's
+nothing to run even if it could execute. No pairing against a real
+`modebid` on potna has happened -- the expired/reused-code error paths are
+only covered by Task 4.1's `CompanionCoordinatorTests` against
+`FakeModebiBridgeClient`, not a live host. Task 4.3 (wiring app discovery/
+launch to the Home grid) is next and untouched by this entry.
+
+### 2026-10-15 Task 4.1: ModebiBridgeClient, actually compiled and tested this time
+
+Per `docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md`'s Task
+4.1, now that Tracks A and B are merged (entry below).
+
+- Added `apps/ios/ModebiCore/Sources/ModebiCore/Bridge/`:
+  `ModebiBridgeModels.swift` (`PairRequest`/`PairResponse`/
+  `CapabilitiesResponse`/`LaunchResponse`, matching `shared/api/
+  modebi-openapi.yaml` and `host/modebid/src/lib.rs`'s camelCase wire
+  shapes field-for-field), `ModebiBridgeClient.swift` (protocol, `baseURL`/
+  `token` passed per call rather than stored, mirroring how `RDPClient.
+  connect(_:password:)` takes its profile per call instead of at
+  construction), `URLSessionModebiBridgeClient.swift` (real
+  implementation), `FakeModebiBridgeClient.swift` (scripted test double),
+  `ModebiBridgeError.swift` (`.unauthorized`/`.network`/`.decoding`/
+  `.server`, collapsing `auth.rs`'s `401 missing_token`/`403 invalid_token`
+  into one `.unauthorized` case since both mean "re-pair").
+- Added `Services/CompanionTokenStore.swift` (Keychain-backed, same shape
+  as `KeychainCredentialStore` but a distinct service string so the RDP
+  password and companion token rotate independently) and `Services/
+  CompanionCoordinator.swift` (`@Observable @MainActor`, parallel to
+  `ConnectionCoordinator`: owns `isPaired`/`hostApps`/`capabilities`/
+  `lastError`, methods `pair(code:host:)`/`refreshApps(for:)`/
+  `launchApp(_:host:)`/`restoreSavedPairing(for:)`).
+- Added `HostProfile.companionBaseURL` (derives `http://<host>:<bridgePort
+  ?? 8765>`).
+- `ModebiAppState` (ModebiUI) now owns a `companionCoordinator` alongside
+  `connectionCoordinator`; deleted the `isCompanionPaired`/`hostApps` stub
+  properties Track A left as MVP placeholders -- `HomeView` now reads
+  `appState.companionCoordinator.isPaired`/`.hostApps` directly, the same
+  way it already reads `connectionCoordinator.state` directly.
+  `onPairHost`/`onSelectHostApp` stay empty stubs; wiring them is Task
+  4.2/4.3, not this one.
+- Updated `scripts/validate_structure.py`'s needle list for all of the
+  above (new files + the `ModebiAppState.swift`/`companionCoordinator`
+  rename), per the same convention Track A/B used when their own shapes
+  changed.
+
+**This was actually compiled and tested, not just structurally checked --
+a first for this plan's Swift side.** This sandbox has no `swift`/`cargo`
+on `PATH` (same gap every prior entry flagged), but it does have a working
+Docker daemon with a `swift:6.0-noble` image already pulled. `docker run
+--rm -v "$PWD":/workspace -w /workspace/apps/ios/ModebiCore swift:6.0-noble
+swift test` actually built and ran all of `ModebiCoreTests` on Linux: 58/58
+green, including the 20 new tests across `ModebiBridgeClientTests.swift`
+(contract tests against a stubbed `URLProtocol`, covering request shape,
+header presence, and the `401`/`403`→`.unauthorized` collapse),
+`CompanionCoordinatorTests.swift`, and `CompanionTokenStoreTests.swift`.
+This caught one real bug before it ever reached a device: `URLSession`/
+`URLRequest`/`HTTPURLResponse` live in the separate `FoundationNetworking`
+module on Linux, not `Foundation` -- fixed with a `#if canImport
+(FoundationNetworking)` import in both the production file and its test.
+Also had to mark the test file's lock-protected static stub storage
+`nonisolated(unsafe)` for Swift 6's strict concurrency checker.
+
+**What this does NOT prove:** `ModebiUI` still cannot build on Linux at
+all -- confirmed directly (`swift build` in `apps/ios/ModebiUI` under the
+same Docker image fails with `no such module 'SwiftUI'`), since every file
+there imports SwiftUI and no open-source SwiftUI exists for Linux. This
+corrects the original parallel-completion-plan's aspirational claim that
+"ModebiUI doesn't need Darwin-only APIs" for Task 2.2 -- that was never
+actually true, just never checked until now.
+
+**Correction, same session, right after writing the paragraph above:** it
+turned out this sandbox *does* have an iOS SDK artifact bundle already
+provisioned (`~/.swiftpm/swift-sdks/darwin.artifactbundle`, from a prior
+`xtool sdk build`) and a real toolchain (`swiftly`) to drive it -- just not
+reachable via a plain `swift build --swift-sdk`, which fails on Linux with
+"unable to find platform for 'iphoneos'". See
+`scripts/linux-cross/README.md`'s new "Quick path" section (added in the
+Task 4.2 entry below) for the actual working recipe. So `ModebiAppState.
+swift`/`HomeView.swift` **were** compiled for real against the iOS 27 SDK
+this session after all, just not at the time this paragraph was first
+written -- see the 4.2 entry below for the actual build output. No
+device/potna run against a live `modebid` has occurred yet either --
+`URLSessionModebiBridgeClient` is verified against a stubbed `URLProtocol`
+only, not a real socket. Tasks 4.2 (pairing UI) and 4.3 (wiring app
+discovery to the Home grid) are next and untouched by this entry.
+
 ### 2026-10-15 Tracks A and B merged into main
 
 `track-a-ios-shell` (iOS shell, entries below) and `track-b-rust-companion`

@@ -3,6 +3,7 @@ pub mod auth;
 pub mod files;
 pub mod launch;
 pub mod pairing;
+pub mod session;
 pub mod terminal;
 
 use apps::{discover_apps, DesktopApp};
@@ -18,6 +19,7 @@ use files::{FileError, FileService};
 use launch::{GtkLaunchBackend, LaunchError, LaunchService};
 use pairing::{PairingExchangeError, PairingManager};
 use serde::{Deserialize, Serialize};
+use session::SessionControlSupport;
 use std::{path::PathBuf, sync::Arc};
 use terminal::{TerminalError, TerminalManager};
 use tower_http::trace::TraceLayer;
@@ -29,6 +31,7 @@ pub struct AppState {
     launch: Arc<LaunchService>,
     files: Arc<FileService>,
     terminal: Arc<TerminalManager>,
+    session_control: SessionControlSupport,
 }
 
 impl AppState {
@@ -48,6 +51,7 @@ impl AppState {
             launch,
             files: Arc::new(FileService::new(file_root)?),
             terminal,
+            session_control: SessionControlSupport::detect(),
         })
     }
 
@@ -64,6 +68,7 @@ impl AppState {
             launch,
             files: Arc::new(FileService::new(file_root)?),
             terminal,
+            session_control: SessionControlSupport::detect(),
         })
     }
 
@@ -80,6 +85,7 @@ impl AppState {
             launch,
             files,
             terminal,
+            session_control: SessionControlSupport::detect(),
         }
     }
 }
@@ -156,6 +162,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/files/write", post(files_write_unsupported))
         .route("/v1/terminal/sessions", post(create_terminal))
         .route("/v1/terminal/sessions/:id/stream", get(stream_terminal))
+        .route("/v1/session/terminate", post(terminate_session))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -190,7 +197,7 @@ async fn capabilities(
         app_launch: state.launch.support().status(),
         files: "read_only",
         terminal: state.terminal.support().status(),
-        session_control: "unsupported",
+        session_control: state.session_control.status(),
     }))
 }
 
@@ -301,6 +308,23 @@ async fn launch_app(
         status: "launched",
         app_id: desktop_id,
     }))
+}
+
+async fn terminate_session(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, auth::AuthError> {
+    require_bearer(&headers, &state.pairing).await?;
+    let reason = state.session_control.reason().to_string();
+    tracing::warn!(%reason, "session termination requested but unsupported");
+    Ok((
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(ErrorResponse {
+            error: "session_terminate_unsupported",
+            message: "Terminating the host session is not supported in this release.",
+        }),
+    )
+        .into_response())
 }
 
 async fn apps(

@@ -31,6 +31,7 @@ struct DesktopView: View {
           .padding(.horizontal)
           DesktopToolbar(
             inputMode: inputModeBinding,
+            sessionControlSupport: appState.companionCoordinator.capabilities?.sessionControl,
             onKeyboard: showKeyboard,
             onDisconnect: disconnect
           )

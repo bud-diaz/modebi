@@ -1,0 +1,13 @@
+Package: modebi-host
+Version: 0.1.0
+Section: net
+Priority: optional
+Architecture: amd64
+Maintainer: bud-diaz <cejaurrir@gmail.com>
+Depends: libc6
+Description: Modebi host companion daemon and pairing CLI
+ modebid is a local-first companion API for the Modebi iOS client. It
+ discovers desktop apps, pairs with the iOS app over a one-time code
+ printed by the bundled modebi CLI, and exposes app launch over a
+ bearer-token-authenticated HTTP API bound to 127.0.0.1 by default. It
+ does not expose raw RDP and does not open any firewall.

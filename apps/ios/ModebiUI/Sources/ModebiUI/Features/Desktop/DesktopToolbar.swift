@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DesktopToolbar: View {
   @Binding var inputMode: InputMode
+  var sessionControlSupport: String?
   var onKeyboard: () -> Void
   var onDisconnect: () -> Void
 
@@ -20,9 +21,7 @@ struct DesktopToolbar: View {
         Label("Keyboard", systemImage: "keyboard")
       }
 
-      Button(role: .destructive, action: onDisconnect) {
-        Label("Disconnect", systemImage: "xmark.circle")
-      }
+      SessionControlsView(sessionControlSupport: sessionControlSupport, onDisconnect: onDisconnect)
     }
     .labelStyle(.iconOnly)
     .buttonStyle(.borderedProminent)

@@ -1,0 +1,14 @@
+[Unit]
+Description=Modebi host companion daemon
+Documentation=https://github.com/bud-diaz/modebi
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/modebid
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

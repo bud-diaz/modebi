@@ -31,9 +31,23 @@ public struct RootView: View {
     .task {
       await runRDPAutolaunchSpikeIfRequested()
     }
+    .task {
+      await refreshCompanionAppsIfPaired()
+    }
     .onChange(of: scenePhase) { _, newPhase in
       Task { await appState.connectionCoordinator.handleScenePhase(newPhase.modebiLifecyclePhase) }
+      if newPhase == .active {
+        Task { await refreshCompanionAppsIfPaired() }
+      }
     }
+  }
+
+  /// Keeps the Home grid's discovered apps current on launch and every
+  /// foreground, not just right after pairing (`CompanionCoordinator.pair`
+  /// already refreshes once on success).
+  private func refreshCompanionAppsIfPaired() async {
+    guard let profile = appState.hostProfile, appState.companionCoordinator.isPaired else { return }
+    await appState.companionCoordinator.refreshApps(for: profile)
   }
 
   private func runRDPAutolaunchSpikeIfRequested() async {
