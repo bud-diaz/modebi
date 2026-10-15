@@ -1,0 +1,528 @@
+pub mod apps;
+pub mod auth;
+pub mod files;
+pub mod launch;
+pub mod pairing;
+pub mod terminal;
+
+use apps::{discover_apps, DesktopApp};
+use auth::require_bearer;
+use axum::{
+    extract::{ws::WebSocketUpgrade, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use files::{FileError, FileService};
+use launch::{GtkLaunchBackend, LaunchError, LaunchService};
+use pairing::{PairingExchangeError, PairingManager};
+use serde::{Deserialize, Serialize};
+use std::{path::PathBuf, sync::Arc};
+use terminal::{TerminalError, TerminalManager};
+use tower_http::trace::TraceLayer;
+
+#[derive(Clone)]
+pub struct AppState {
+    pairing: Arc<PairingManager>,
+    app_dirs: Vec<PathBuf>,
+    launch: Arc<LaunchService>,
+    files: Arc<FileService>,
+    terminal: Arc<TerminalManager>,
+}
+
+impl AppState {
+    pub fn new(
+        pairing: Arc<PairingManager>,
+        app_dirs: Vec<PathBuf>,
+        file_root: PathBuf,
+    ) -> Result<Self, FileError> {
+        let launch = Arc::new(LaunchService::new(
+            app_dirs.clone(),
+            Arc::new(GtkLaunchBackend::detect()),
+        ));
+        let terminal = Arc::new(TerminalManager::new(file_root.clone()));
+        Ok(Self {
+            pairing,
+            app_dirs,
+            launch,
+            files: Arc::new(FileService::new(file_root)?),
+            terminal,
+        })
+    }
+
+    pub fn with_launch_service(
+        pairing: Arc<PairingManager>,
+        app_dirs: Vec<PathBuf>,
+        launch: Arc<LaunchService>,
+        file_root: PathBuf,
+    ) -> Result<Self, FileError> {
+        let terminal = Arc::new(TerminalManager::new(file_root.clone()));
+        Ok(Self {
+            pairing,
+            app_dirs,
+            launch,
+            files: Arc::new(FileService::new(file_root)?),
+            terminal,
+        })
+    }
+
+    pub fn with_services(
+        pairing: Arc<PairingManager>,
+        app_dirs: Vec<PathBuf>,
+        launch: Arc<LaunchService>,
+        files: Arc<FileService>,
+        terminal: Arc<TerminalManager>,
+    ) -> Self {
+        Self {
+            pairing,
+            app_dirs,
+            launch,
+            files,
+            terminal,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HealthResponse {
+    status: &'static str,
+    service: &'static str,
+    version: &'static str,
+    auth_required: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CapabilitiesResponse {
+    app_discovery: bool,
+    app_launch: &'static str,
+    files: &'static str,
+    terminal: &'static str,
+    session_control: &'static str,
+}
+
+#[derive(Debug, Deserialize)]
+struct PairRequest {
+    code: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ListFilesQuery {
+    path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReadFileRequest {
+    path: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateTerminalRequest {
+    acknowledge_host_control: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairResponse {
+    token: String,
+    token_type: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchResponse {
+    status: &'static str,
+    app_id: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorResponse {
+    error: &'static str,
+    message: &'static str,
+}
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/v1/health", get(health))
+        .route("/v1/pair", post(pair))
+        .route("/v1/capabilities", get(capabilities))
+        .route("/v1/apps", get(apps))
+        .route("/v1/apps/:id/launch", post(launch_app))
+        .route("/v1/files", get(list_files))
+        .route("/v1/files/read", post(read_file))
+        .route("/v1/files/write", post(files_write_unsupported))
+        .route("/v1/terminal/sessions", post(create_terminal))
+        .route("/v1/terminal/sessions/:id/stream", get(stream_terminal))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+async fn health() -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "ok",
+        service: "modebid",
+        version: env!("CARGO_PKG_VERSION"),
+        auth_required: true,
+    })
+}
+
+async fn pair(
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<PairRequest>,
+) -> Result<Json<PairResponse>, PairHttpError> {
+    let token = state.pairing.exchange_code(&request.code).await?;
+    Ok(Json(PairResponse {
+        token,
+        token_type: "Bearer",
+    }))
+}
+
+async fn capabilities(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<CapabilitiesResponse>, auth::AuthError> {
+    require_bearer(&headers, &state.pairing).await?;
+    Ok(Json(CapabilitiesResponse {
+        app_discovery: true,
+        app_launch: state.launch.support().status(),
+        files: "read_only",
+        terminal: state.terminal.support().status(),
+        session_control: "unsupported",
+    }))
+}
+
+async fn create_terminal(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(request): Json<CreateTerminalRequest>,
+) -> Result<(StatusCode, Json<terminal::TerminalSession>), TerminalHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(TerminalHttpError::Auth)?;
+    let session = state
+        .terminal
+        .create(request.acknowledge_host_control)
+        .await
+        .map_err(TerminalHttpError::Terminal)?;
+    Ok((StatusCode::CREATED, Json(session)))
+}
+
+async fn stream_terminal(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    websocket: WebSocketUpgrade,
+) -> Result<Response, TerminalHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(TerminalHttpError::Auth)?;
+    let id = id
+        .parse()
+        .map_err(|_| TerminalHttpError::Terminal(TerminalError::NotFound))?;
+    state
+        .terminal
+        .attach(id)
+        .await
+        .map_err(TerminalHttpError::Terminal)?;
+    let terminal = Arc::clone(&state.terminal);
+    let failed_upgrade_terminal = Arc::clone(&terminal);
+    let websocket = websocket.on_failed_upgrade(move |_| {
+        tokio::spawn(async move {
+            failed_upgrade_terminal.release(id).await;
+        });
+    });
+    Ok(websocket.on_upgrade(move |socket| terminal.run(socket, id)))
+}
+
+async fn list_files(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ListFilesQuery>,
+    headers: HeaderMap,
+) -> Result<Json<files::DirectoryListing>, FileHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(FileHttpError::Auth)?;
+    state
+        .files
+        .list(query.path.unwrap_or_default())
+        .await
+        .map(Json)
+        .map_err(FileHttpError::Files)
+}
+
+async fn read_file(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(request): Json<ReadFileRequest>,
+) -> Result<Json<files::TextFile>, FileHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(FileHttpError::Auth)?;
+    state
+        .files
+        .read_text(request.path)
+        .await
+        .map(Json)
+        .map_err(FileHttpError::Files)
+}
+
+async fn files_write_unsupported(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, auth::AuthError> {
+    require_bearer(&headers, &state.pairing).await?;
+    Ok((
+        StatusCode::NOT_IMPLEMENTED,
+        Json(ErrorResponse {
+            error: "file_write_unsupported",
+            message: "Modebi Host file access is read-only in this release.",
+        }),
+    )
+        .into_response())
+}
+
+async fn launch_app(
+    State(state): State<Arc<AppState>>,
+    Path(desktop_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<LaunchResponse>, LaunchHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(LaunchHttpError::Auth)?;
+    state
+        .launch
+        .launch(&desktop_id)
+        .await
+        .map_err(LaunchHttpError::Launch)?;
+    Ok(Json(LaunchResponse {
+        status: "launched",
+        app_id: desktop_id,
+    }))
+}
+
+async fn apps(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<DesktopApp>>, auth::AuthError> {
+    require_bearer(&headers, &state.pairing).await?;
+    Ok(Json(discover_apps(&state.app_dirs)))
+}
+
+#[derive(Debug)]
+struct PairHttpError(PairingExchangeError);
+
+impl From<PairingExchangeError> for PairHttpError {
+    fn from(error: PairingExchangeError) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for PairHttpError {
+    fn into_response(self) -> Response {
+        let (status, body) = match self.0 {
+            PairingExchangeError::Invalid => (
+                StatusCode::BAD_REQUEST,
+                ErrorResponse {
+                    error: "invalid_pairing_code",
+                    message: "The pairing code is invalid or has already been used.",
+                },
+            ),
+            PairingExchangeError::Expired => (
+                StatusCode::GONE,
+                ErrorResponse {
+                    error: "expired_pairing_code",
+                    message: "The pairing code has expired. Run `modebi pair` again.",
+                },
+            ),
+            PairingExchangeError::Storage(error) => {
+                tracing::error!(%error, "could not persist paired-device token");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorResponse {
+                        error: "pairing_storage_failed",
+                        message: "Modebi Host could not save the paired-device token.",
+                    },
+                )
+            }
+        };
+        (status, Json(body)).into_response()
+    }
+}
+
+#[derive(Debug)]
+enum LaunchHttpError {
+    Auth(auth::AuthError),
+    Launch(LaunchError),
+}
+
+#[derive(Debug)]
+enum FileHttpError {
+    Auth(auth::AuthError),
+    Files(FileError),
+}
+
+impl IntoResponse for FileHttpError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Auth(error) => error.into_response(),
+            Self::Files(error) => {
+                let (status, code, message) = match error {
+                    FileError::InvalidPath => (
+                        StatusCode::BAD_REQUEST,
+                        "invalid_file_path",
+                        "The requested file path is invalid.",
+                    ),
+                    FileError::Forbidden => (
+                        StatusCode::FORBIDDEN,
+                        "forbidden_file_path",
+                        "The requested path is hidden or outside the allowed root.",
+                    ),
+                    FileError::NotFound => (
+                        StatusCode::NOT_FOUND,
+                        "file_not_found",
+                        "The requested file or directory does not exist.",
+                    ),
+                    FileError::NotDirectory => (
+                        StatusCode::CONFLICT,
+                        "not_a_directory",
+                        "The requested path is not a directory.",
+                    ),
+                    FileError::NotFile => (
+                        StatusCode::CONFLICT,
+                        "not_a_file",
+                        "The requested path is not a regular file.",
+                    ),
+                    FileError::TooLarge => (
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "file_too_large",
+                        "The requested file exceeds the 1 MiB text-read limit.",
+                    ),
+                    FileError::NotText => (
+                        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                        "file_not_text",
+                        "The requested file is not valid UTF-8 text.",
+                    ),
+                    FileError::Io(error) => {
+                        tracing::error!(%error, "file API operation failed");
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "file_operation_failed",
+                            "Modebi Host could not complete the file operation.",
+                        )
+                    }
+                };
+                (
+                    status,
+                    Json(ErrorResponse {
+                        error: code,
+                        message,
+                    }),
+                )
+                    .into_response()
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+enum TerminalHttpError {
+    Auth(auth::AuthError),
+    Terminal(TerminalError),
+}
+
+impl IntoResponse for TerminalHttpError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Auth(error) => error.into_response(),
+            Self::Terminal(error) => {
+                let (status, code, message) = match error {
+                    TerminalError::WarningRequired => (
+                        StatusCode::BAD_REQUEST,
+                        "terminal_warning_required",
+                        "Acknowledge that terminal access controls the host shell.",
+                    ),
+                    TerminalError::Unsupported(reason) => {
+                        tracing::warn!(%reason, "terminal is unsupported on this host");
+                        (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "terminal_unsupported",
+                            "No supported host shell is available.",
+                        )
+                    }
+                    TerminalError::Busy => (
+                        StatusCode::CONFLICT,
+                        "terminal_busy",
+                        "A terminal session already exists.",
+                    ),
+                    TerminalError::NotFound => (
+                        StatusCode::NOT_FOUND,
+                        "terminal_not_found",
+                        "The terminal session does not exist or expired.",
+                    ),
+                    TerminalError::AlreadyAttached => (
+                        StatusCode::CONFLICT,
+                        "terminal_already_attached",
+                        "The terminal session is already attached.",
+                    ),
+                };
+                (
+                    status,
+                    Json(ErrorResponse {
+                        error: code,
+                        message,
+                    }),
+                )
+                    .into_response()
+            }
+        }
+    }
+}
+
+impl IntoResponse for LaunchHttpError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Auth(error) => error.into_response(),
+            Self::Launch(LaunchError::NotFound) => (
+                StatusCode::NOT_FOUND,
+                Json(ErrorResponse {
+                    error: "app_not_found",
+                    message: "The requested application is not in the discovered allowlist.",
+                }),
+            )
+                .into_response(),
+            Self::Launch(LaunchError::NotLaunchable) => (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse {
+                    error: "app_not_launchable",
+                    message: "The discovered application is not safely launchable.",
+                }),
+            )
+                .into_response(),
+            Self::Launch(LaunchError::Unsupported(reason)) => {
+                tracing::warn!(%reason, "app launch is unsupported in the current host session");
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(ErrorResponse {
+                        error: "app_launch_unsupported",
+                        message: "App launch is unavailable in the current host session.",
+                    }),
+                )
+                    .into_response()
+            }
+            Self::Launch(LaunchError::Backend(error)) => {
+                tracing::error!(%error, "gtk-launch failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(ErrorResponse {
+                        error: "app_launch_failed",
+                        message: "Modebi Host could not launch the requested application.",
+                    }),
+                )
+                    .into_response()
+            }
+        }
+    }
+}

@@ -5,6 +5,8 @@ use axum::{
 };
 use serde::Serialize;
 
+use crate::pairing::PairingManager;
+
 #[derive(Debug, Serialize)]
 pub struct AuthErrorBody {
     pub error: &'static str,
@@ -39,10 +41,10 @@ impl IntoResponse for AuthError {
     }
 }
 
-pub fn require_bearer(headers: &HeaderMap, expected_token: Option<&str>) -> Result<(), AuthError> {
-    let Some(expected) = expected_token else {
-        return Err(AuthError::Missing);
-    };
+pub async fn require_bearer(
+    headers: &HeaderMap,
+    pairing: &PairingManager,
+) -> Result<(), AuthError> {
     let Some(value) = headers.get(AUTHORIZATION) else {
         return Err(AuthError::Missing);
     };
@@ -52,38 +54,9 @@ pub fn require_bearer(headers: &HeaderMap, expected_token: Option<&str>) -> Resu
     let Some(token) = value.strip_prefix("Bearer ") else {
         return Err(AuthError::Invalid);
     };
-    if subtle_constant_time_eq(token.as_bytes(), expected.as_bytes()) {
+    if pairing.verify_token(token).await {
         Ok(())
     } else {
         Err(AuthError::Invalid)
-    }
-}
-
-fn subtle_constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (a, b) in left.iter().zip(right.iter()) {
-        diff |= a ^ b;
-    }
-    diff == 0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::http::HeaderValue;
-
-    #[test]
-    fn rejects_missing_token() {
-        assert!(matches!(require_bearer(&HeaderMap::new(), Some("secret")), Err(AuthError::Missing)));
-    }
-
-    #[test]
-    fn accepts_matching_bearer_token() {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, HeaderValue::from_static("Bearer secret"));
-        assert!(require_bearer(&headers, Some("secret")).is_ok());
     }
 }

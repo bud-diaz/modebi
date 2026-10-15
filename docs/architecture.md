@@ -46,7 +46,10 @@ The first companion slice is intentionally narrow and localhost-first:
 - `GET /v1/health` is public so the iOS app and scripts can detect a running host.
 - `GET /v1/capabilities` and `GET /v1/apps` require `Authorization: Bearer <token>`.
 - The `.desktop` app discovery parser ignores hidden, `NoDisplay`, and terminal-only entries until launch safety is proven.
-- The OpenAPI contract lives at `shared/api/modebi-openapi.yaml`; planned file, terminal, launch, and session endpoints stay documented but unimplemented until their security boundaries are tested.
+- The OpenAPI contract lives at `shared/api/modebi-openapi.yaml`; pairing,
+  allowlisted app launch, and home-rooted read-only file access are implemented,
+  along with one authenticated PTY terminal session. RDP session-control
+  endpoints stay unavailable until their host-specific semantics are tested.
 
 ## MVP flow
 

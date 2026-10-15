@@ -26,3 +26,6 @@ xtool/
 # Logs
 *.log
 __pycache__/
+
+# Rust
+/host/target/

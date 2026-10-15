@@ -6,7 +6,21 @@ This matrix is the source of truth for host/session claims. Do not claim support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 24.04 LTS | GNOME | Wayland | GNOME Remote Desktop | mirrored | TBD | TBD | TBD | untested | first target |
 | 24.04 LTS | GNOME | X11 | xrdp | independent | TBD | TBD | TBD | untested | fallback target |
-| 26.04 LTS (potna) | GNOME (GRD) | unknown for served RDP session | GNOME Remote Desktop, `*:3390` | unknown (mirrored vs independent unverified) | not attempted (letterbox/scale implemented instead; see 2026-10-15 rotation entry) | untested | untested | partial: NLA+GFX device connect/input, certificate gate, background/reconnect, and rotation/scale all verified | Physical iPhone 14 (`iPhone14,7`): connect/redraw, click, typing, End; certificate unknown/changed refuse+trust verified 2026-10-15; background disconnect/foreground reconnect and bounded-retry/Retry-button verified 2026-10-15; rotation scale-to-fit verified 2026-10-15 (see dated entries below). Clipboard, app-launch, and display/session classification remain unproven. |
+| 26.04 LTS (potna) | GNOME (GRD) | unknown for served RDP session | GNOME Remote Desktop, `*:3390` | unknown (mirrored vs independent unverified) | not attempted (letterbox/scale implemented instead; see 2026-10-15 rotation entry) | untested | companion launch/process pass; RDP visibility unconfirmed | partial: NLA+GFX device connect/input, certificate gate, background/reconnect, rotation/scale, and companion process launch verified | Physical iPhone 14 (`iPhone14,7`): connect/redraw, click, typing, End; certificate unknown/changed refuse+trust verified 2026-10-15; background disconnect/foreground reconnect and bounded-retry/Retry-button verified 2026-10-15; rotation scale-to-fit verified 2026-10-15; authenticated companion launched Files and Terminal processes, but their visibility in the GRD session still needs direct observation. Clipboard and display/session classification remain unproven. |
+
+### 2026-10-15 — companion app-launch verification (potna)
+
+- Built and ran `modebid` in potna's active GNOME user environment with `DISPLAY`, `WAYLAND_DISPLAY`, and `DBUS_SESSION_BUS_ADDRESS` present.
+- Real pairing completed through the Unix control socket and `POST /v1/pair`; `/v1/capabilities` reported `appLaunch: supported`.
+- Authenticated launch requests for `org.gnome.Nautilus.desktop` and `org.gnome.Ptyxis.desktop` both returned HTTP 200, and `nautilus` and `ptyxis` processes were observed running afterward.
+- The agent did not directly observe the RDP framebuffer during this run, so visibility inside the GRD-served session remains unconfirmed.
+
+### 2026-10-15 — companion terminal verification (potna)
+
+- Created an authenticated terminal session only after the host-control acknowledgement and connected with a raw `tokio-tungstenite` WebSocket client over loopback.
+- The real PTY shell returned the expected temporary home from `pwd`, listed a marker file with `ls`, and returned potna's Linux identity from `uname -a`.
+- Sending `exit` closed the PTY path, released the single-session slot, and allowed a new terminal session to be created.
+- This verifies companion PTY/WebSocket behavior; the native iOS terminal UI remains Phase 4 scope.
 
 ### 2026-10-15 — rotation/resize physical-device verification (potna, Linux-cross build)
 
