@@ -60,6 +60,31 @@ and verify reject/accept/change on a physical device before closing this gate. T
 Linux unit tests and a successful LAN RDP spike do not establish certificate
 safety. A saved password is not permission to expose raw RDP publicly.
 
+### 2026-10-15 update: physical-device verification closes this gate for the Linux-cross build
+
+The `security.accept_certificates` bypass and the subject/fingerprint mix-up
+were removed from the compiled callback (both the native target's checked-in
+copy and the Linux-cross SwiftPM mirror), and changed certificates now get a
+distinct prompt showing both fingerprints. All of unknown-refuse,
+unknown-trust, changed-refuse, changed-trust, and backgrounding a pending
+prompt were exercised on the physical iPhone 14 against potna's own GRD, with
+a fresh app install (no carried-over trust) and a real certificate rotation —
+see `docs/certificate-bridge-limitations.md`'s 2026-10-15 entry for the full
+evidence. This closes the gate for `apps/ios/ModebiLinuxApp`, the build that
+was actually installed and exercised.
+
+**Still open:** `apps/ios/Modebi/App/ModebiApp.swift` still constructs its
+`FreeRDPAdapter` with `certificatePolicy: .allowUnverifiedForLocalSpikeOnly`.
+That Swift-level enum is never read by the Objective-C launcher (confirmed by
+inspection — it's stored on `FreeRDPBookmarkDraft` and nothing else touches
+it), so it has no actual effect given the fixes above, but it is misleading
+composition-root code that should be changed to `.prompt` so the source
+doesn't contradict the enforced behavior. The native XcodeGen/t640 target has
+not itself been built and exercised on a device with these fixes (it shares
+the same checked-in certificate-callback source, enforced by
+`scripts/test_certificate_bridge.py`, but has not been separately proven) —
+that remains blocked on the same t640 reproduction issue tracked elsewhere.
+
 ## Open security questions
 
 - Whether `modebid` should run as a user service or system service for the MVP.
