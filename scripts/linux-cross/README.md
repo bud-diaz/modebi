@@ -1,95 +1,162 @@
-# Linux cross-build for the FreeRDP iOS client (experimental)
+# Linux cross-build for Modebi's iOS app (experimental, but real)
 
-Proven 2026-10-14: FreeRDP's own `client/iOS` demo app (`iFreeRDP`, bundle
-`com.freerdp.ifreerdp`) was compiled, linked, and bundled for a real
-arm64 iPhone **entirely on Linux** — no macOS, no Xcode, no t640 — then
-signed, installed, and launched successfully via `xtool` against a
-USB-connected physical device. This was a side investigation while t640
-(the normal build host) was down; it has **not** been applied to the real
-Modebi app yet, and the official Task 0.2 patch/build still targets t640's
-Xcode/XcodeGen flow. See `HANDOFF.md`'s 2026-10-14 "Linux cross-build" entry
-for the full narrative and what's still unverified.
+Proven 2026-10-14 in two stages, both end to end on a physical iPhone, with
+no macOS/Xcode/t640 involved except one cheap `ibtool` step:
 
-## What this needs
+1. FreeRDP's own `client/iOS` demo app (`iFreeRDP`) — compiled, linked,
+   bundled, signed, installed, and launched via `xtool`.
+2. **The real Modebi app** (`apps/ios/ModebiLinuxApp/`) — `ModebiCore` +
+   `ModebiUI` + the actual Modebi FreeRDP bridge
+   (`ModebiFreeRDPLauncher`/`ModebiFreeRDPDiagnosticSessionViewController`)
+   + FreeRDP's vendor Objective-C classes it depends on
+   (`RDPSession`/`ComputerBookmark`/`RDPSessionViewController`/etc.) — same
+   result: installed and launched successfully.
 
+This is a second, real build path for Modebi, alongside (not replacing) the
+official `apps/ios/project.yml` XcodeGen/Xcode path that targets t640. See
+`HANDOFF.md`'s 2026-10-14 entries for the full narrative, including why this
+was started (t640 was repeatedly freezing/dropping off the network that
+session — a pre-existing hardware issue, not caused by either build).
+
+## Two things to build, in order
+
+### 1. FreeRDP itself (`~/freerdp-ios-spike-linux/FreeRDP` by default)
+
+This is **not** part of the Modebi repo — it's a separate checkout you build
+once (rebuild only when the pinned FreeRDP commit or patch changes).
+
+Needs:
 - A Swift toolchain (`swiftly`) and a Darwin SDK artifact bundle at
   `~/.swiftpm/swift-sdks/darwin.artifactbundle`, provisioned via
-  `xtool sdk build` from a real `Xcode.xip`. This bundle ships clang,
-  `ld64.lld`, and `libclang_rt.ios.a` — enough to link real Mach-O
-  arm64-apple-ios binaries, including ones linking Foundation/UIKit/etc.
-- `cmake` and `ninja` (plain upstream releases, no Xcode generator —
-  Xcode's own build system does per-file compile scheduling that `cmake
-  --build --parallel 1` can't constrain, which is part of why this uses
-  the Unix Makefiles/Ninja path instead; see the CMake generator note in
-  `HANDOFF.md`'s third-freeze entry for why that distinction mattered on
-  t640).
-- `ios-linux-cross.cmake` (this directory): the CMake toolchain file.
-  Check its header comment if the Darwin SDK bundle version changes.
-- `freerdp-linux-overrides.patch` (this directory): **not yet merged**
-  into `scripts/t640/freerdp-patches/0001-ios-integration.patch`. Apply
-  this on top of the official patch (after it's applied) when doing a
-  Linux build; it's inert (host-gated, `CMAKE_HOST_SYSTEM_NAME STREQUAL
-  "Linux"`) on macOS, so folding it into the official patch should be
-  safe once t640 is stable enough to regenerate+verify the combined
-  patch there (the verification in `apply-freerdp-patch.py` requires a
-  byte-identical `git diff` regeneration, which has historically been
-  sensitive to the git version/object count on whatever machine produces
-  it — see HANDOFF.md's patch-fix entry).
-- `fix_install_names.py`: a from-scratch Mach-O load-command patcher.
-  Needed because there's no `install_name_tool` on Linux (it's a native
-  macOS binary); OpenSSL's and FreeRDP's own dylibs get built with
-  absolute build-path install names/dependencies, which this rewrites to
-  `@rpath/...` in place (safe because the replacement strings are always
-  shorter than the originals, null-padded to the same length).
-- **One step that still needs an actual Mac**: compiling `.xib` files to
-  `.nib` via `ibtool`. There is no Linux/open-source equivalent for the
-  modern Interface Builder 3 XIB format. This is cheap and low-risk
-  though — `ibtool --compile` on a handful of small XIBs is near-instant,
-  nothing like a sustained build, so it doesn't carry the same freeze risk
-  documented elsewhere for actual compilation on t640. Any machine with
-  Xcode command line tools works; it doesn't have to be t640.
+  `xtool sdk build` from a real `Xcode.xip`. Ships clang, `ld64.lld`, and
+  `libclang_rt.ios.a` — enough to link real Mach-O arm64-apple-ios
+  binaries, including Foundation/UIKit/SwiftUI.
+- `cmake` and `ninja` (plain upstream releases — **not** the Xcode
+  generator. Xcode's own build system does per-file compile scheduling
+  that `cmake --build --parallel 1` can't constrain; see the CMake
+  generator note in `HANDOFF.md`'s third-t640-freeze entry for why that
+  distinction mattered there).
 
-## Recipe (what was actually run)
+Recipe:
 
-1. Clone FreeRDP from GitHub directly (not from t640's mirror), checkout
-   the pinned SHA `d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3`.
-2. Apply `scripts/t640/freerdp-patches/0001-ios-integration.patch`, then
-   `freerdp-linux-overrides.patch` on top.
-3. `cmake -S client/iOS -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=ios-linux-cross.cmake -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=17.0 -DCMAKE_BUILD_TYPE=Debug -DWITH_FFMPEG=OFF -DWITH_VIDEO_FFMPEG=OFF -DWITH_OPENH264=OFF -DWITH_CJSON=OFF -DWITH_OPUS=OFF -DWITH_PNG=OFF -DWITH_WEBP=OFF -DWITH_JPEG=OFF -DWITH_URIPARSER=OFF`
-4. `cmake --build build` — builds OpenSSL, then FreeRDP/winpr, then the
-   `iFreeRDP` app target itself, fully single-threaded by nature of using
-   plain `make`/`ninja` with real dependency tracking (no explicit `-j1`
-   needed in the way t640's Xcode-generator path required).
-5. `fixup_bundle`'s CMake step (`FixupBundle.cmake`) does not support
-   `.app` bundles for non-Xcode generators ("*NOT* handled - .app
-   directory case"); it's an Xcode-build-phase replacement that isn't
-   finished for this path. Worked around by hand: copy the needed
-   `.dylib`s from `build/deps/Frameworks` into `build/iFreeRDP.app/Frameworks`,
-   then run `fix_install_names.py` on each (app executable +
-   freerdp3/freerdp-client3/winpr3/ssl/crypto) to rewrite absolute-path
-   dependency/ID load commands to `@rpath/...`.
-6. Copy every `.xib` out, `ibtool --compile` each on any Mac, copy the
-   resulting `.nib` files back into the bundle (alongside the raw `.xib`s
-   — harmless to leave both, `NSBundle` only looks for the compiled one).
-7. `xtool install path/to/iFreeRDP.app` — signs (via xtool's own Apple
-   Developer Services auth), provisions, and installs over USB.
-8. `xtool launch com.freerdp.ifreerdp` hung on a debugserver attach step
-   every time; launching by tapping the icon on the device worked fine.
+```bash
+git clone https://github.com/FreeRDP/FreeRDP.git ~/freerdp-ios-spike-linux/FreeRDP
+cd ~/freerdp-ios-spike-linux/FreeRDP
+git checkout --detach d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3
+git apply /path/to/modebi/scripts/t640/freerdp-patches/0001-ios-integration.patch
+git apply /path/to/modebi/scripts/linux-cross/freerdp-linux-overrides.patch
+cmake -S client/iOS -B build -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=/path/to/modebi/scripts/linux-cross/ios-linux-cross.cmake \
+  -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=17.0 -DCMAKE_BUILD_TYPE=Debug \
+  -DWITH_FFMPEG=OFF -DWITH_VIDEO_FFMPEG=OFF -DWITH_OPENH264=OFF \
+  -DWITH_CJSON=OFF -DWITH_OPUS=OFF -DWITH_PNG=OFF -DWITH_WEBP=OFF \
+  -DWITH_JPEG=OFF -DWITH_URIPARSER=OFF
+cmake --build build
+```
 
-## What this does NOT prove
+This builds OpenSSL, then FreeRDP/winpr, then the `iFreeRDP` demo app target
+itself — fully single-threaded by nature of using plain `make`/`ninja` with
+real dependency tracking (no explicit `-j1` needed the way t640's
+Xcode-generator path required). Produces `build/deps/Frameworks/*.dylib`
+(freerdp3/freerdp-client3/winpr3/ssl/crypto) and `build/deps/include/`
+(freerdp3, winpr3, openssl headers) — that's what `ModebiLinuxApp`'s
+`Package.swift` actually consumes.
 
-- Nothing about Modebi's own app, `ModebiCore`/`ModebiUI`, or the Modebi
-  bridge (`ModebiFreeRDPLauncher`/`ModebiFreeRDPDiagnosticSessionViewController`)
-  was built this way. Modebi's bridge also loads `RDPSessionView.xib` via
-  nib the same way the demo app's `BookmarkListView.xib` was loaded, so
-  the ibtool step would be needed there too, but the rest of the Modebi
-  app target (XcodeGen project, ModebiCore/ModebiUI SwiftPM packages, the
-  ObjC bridge files under `apps/ios/Modebi/RDP/Bridge/`) has not been
-  attempted through this pipeline.
+`freerdp-linux-overrides.patch` (this directory) is **not yet merged** into
+the official `0001-ios-integration.patch` — it's host-gated
+(`CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"`) so it's inert on macOS, meaning
+folding it in should be safe, but doing so needs a stable-enough t640
+session to regenerate+verify the combined patch's byte-identical `git diff`
+self-check (see `HANDOFF.md`'s patch-fix entry for why that check is
+sensitive to the git version/object count on whatever machine produces it).
+
+`FixupBundle.cmake`'s `fixup_bundle` call doesn't support `.app` bundles for
+non-Xcode generators ("*NOT* handled - .app directory case") — it's an
+Xcode-build-phase replacement that isn't finished for this path. Doesn't
+matter for our purposes: `ModebiLinuxApp` only needs the dylibs/headers
+from `build/deps/`, not `build/iFreeRDP.app` itself (except for its
+compiled `.nib` files, see below).
+
+**ibtool (needs a real Mac, but cheap):** `.xib` files need `ibtool
+--compile` to become runtime-loadable `.nib`s — there's no Linux/
+open-source equivalent for the modern Interface Builder 3 format Xcode
+normally handles as an automatic build step. This is near-instant on a
+handful of small XIBs, nothing like a sustained build, so it doesn't carry
+the freeze risk documented elsewhere for actual compilation on t640. Any
+machine with Xcode command line tools works. Modebi only needs
+`RDPSessionView.xib` and `RDPConnectingView.xib`
+(`client/iOS/Resources/*.xib` in the FreeRDP checkout); compile those two
+and keep the resulting `.nib`s somewhere `assemble-modebi-app.sh` can find
+(it defaults to looking in `build/iFreeRDP.app/`, which already has them if
+you built the demo app target, since both demo app and Modebi load the
+same FreeRDP session nib).
+
+### 2. `apps/ios/ModebiLinuxApp` (in this repo)
+
+```bash
+export MODEBI_FREERDP_LINUX_ROOT=~/freerdp-ios-spike-linux/FreeRDP  # or omit, that's the default
+scripts/linux-cross/assemble-modebi-app.sh
+xtool install apps/ios/ModebiLinuxApp/xtool/ModebiLinuxApp.app
+```
+
+`assemble-modebi-app.sh` runs `xtool dev build`, then does what
+`FixupBundle.cmake` doesn't: copies the 5 dylibs into the app's
+`Frameworks/`, rewrites their absolute-path dependency/ID load commands to
+`@rpath/...` (there's no `install_name_tool` on Linux — `fix_install_names.py`
+is a from-scratch Mach-O load-command patcher; use its `--auto-rpath` mode,
+which detects whatever absolute path is actually embedded rather than
+assuming it matches your current `$MODEBI_FREERDP_LINUX_ROOT`, since that
+breaks the moment you rebuild FreeRDP somewhere else or move an existing
+checkout), and copies in the two compiled `.nib`s.
+
+**Structure, and why it looks like vendoring:**
+- `Sources/ModebiLinuxApp/` — `ModebiApp.swift` + `ModebiFreeRDPSessionLauncher.swift`,
+  copies of the real ones in `apps/ios/Modebi/App/` and `apps/ios/Modebi/RDP/`,
+  adapted to `import ModebiRDPBridge` instead of relying on a bridging
+  header (SwiftPM doesn't have per-target bridging headers the way Xcode
+  does; a C target's public headers become directly importable instead).
+- `Sources/ModebiRDPBridge/` — Modebi's own two bridge files
+  (`ModebiFreeRDPLauncher.m`, `ModebiFreeRDPDiagnosticSessionViewController.m`,
+  copied unchanged from `apps/ios/Modebi/RDP/Bridge/`) **plus** copies of
+  the FreeRDP vendor Objective-C classes Modebi's `project.yml` compiles
+  directly into the app target (not into libfreerdp3/libwinpr3): the
+  `Additions`/`FreeRDP`/`Misc`/`Models`/`Views` directories plus
+  `Controllers/RDPSessionViewController.m` and
+  `Controllers/EncryptionController.m`, renamed `.mm` (so clang treats them
+  as Objective-C++ without needing Xcode's per-file `-x objective-c++`
+  override, matching `project.yml`'s `compilerFlags` for those files).
+- `Sources/ModebiRDPBridge/include/` — flat copies of every header those
+  files need (both Modebi's own and FreeRDP's), because SwiftPM's module
+  dependency scanner (triggered by Swift's `import ModebiRDPBridge`) only
+  resolves includes via the target's own public `include/` directory — it
+  does **not** honor the target's private `cSettings` unsafe `-I` flags the
+  way compiling the target's own sources does. Quote-includes
+  (`#import "RDPSessionViewController.h"`) resolve relative to the
+  including file's own directory first, so a flat copy satisfies them
+  without needing those extra search paths at all; angle-includes
+  (`#include <freerdp/freerdp.h>`) needed the real `freerdp/` and `winpr/`
+  subdirectories copied in from `build/deps/include/`.
+
+**These are real copies, not symlinks, and will drift** if
+`scripts/t640/freerdp-patches/0001-ios-integration.patch` changes, or if
+Modebi's own bridge files in `apps/ios/Modebi/RDP/Bridge/` change. There is
+no sync script yet. Treat this the way you'd treat any vendored dependency:
+check both places when touching bridge/vendor code, until this gets a
+proper regeneration script.
+
+## What this does and doesn't prove
+
+- Both apps actually launch on a physical iPhone. Neither has been used to
+  make a real RDP connection through this pipeline — `xtool launch`
+  (programmatic launch) hangs on a debugserver-attach step every time;
+  tapping the icon on the device works fine, but testing an actual RDP
+  session needs interacting with the live app.
 - `ld64.lld` explicitly warns it doesn't fully support linking for
-  platform iOS ("Proceed at your own risk"). It worked for this binary;
-  that is not a guarantee it handles every linking scenario (e.g. bitcode,
-  more exotic Objective-C runtime metadata, Swift).
-- The certificate/signing identity used here is whatever `xtool auth`
-  already had configured (an ASC API key), not Modebi's own team/bundle
-  ID/provisioning setup.
+  platform iOS ("Proceed at your own risk"). It has worked for everything
+  tried so far; that's not a guarantee for every linking scenario.
+- Signing uses whatever `xtool auth` already had configured (an ASC API
+  key), not Modebi's own Apple team/bundle ID/provisioning setup from
+  `apps/ios/project.yml`.
+- The official Task 0.2 patch/build still targets t640's Xcode/XcodeGen
+  flow; this doesn't replace it, and the two paths' FreeRDP patch sets have
+  not been unified yet (see the overlay-patch note above).

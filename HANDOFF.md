@@ -11,6 +11,58 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-14 Applied the Linux cross-build to the real Modebi app, not just FreeRDP's demo
+
+Follow-up to the entry below. Extended the proven FreeRDP-demo-app pipeline to
+build **the actual Modebi app** — `ModebiCore` + `ModebiUI` + the real bridge
+(`ModebiFreeRDPLauncher`/`ModebiFreeRDPDiagnosticSessionViewController`) +
+the FreeRDP vendor Objective-C classes those depend on
+(`RDPSession`/`ComputerBookmark`/`RDPSessionViewController`/etc., which
+`project.yml` compiles directly into the app target, not into
+libfreerdp3/libwinpr3). Committed as a second real build path at
+`apps/ios/ModebiLinuxApp/` (a SwiftPM package xtool builds directly),
+alongside — not replacing — the official XcodeGen/Xcode path. **Installed
+and launched successfully on the physical iPhone three times**, including
+the final run from the exact committed repo state with nothing left in
+`/tmp` scratch paths.
+
+Two SwiftPM-specific snags, both resolved and documented in
+`scripts/linux-cross/README.md`:
+- Swift's module-dependency scanner (triggered by `import ModebiRDPBridge`)
+  doesn't honor a C target's private `cSettings` unsafe `-I` flags the way
+  compiling the target's own sources does — only its public `include/`
+  directory. Fixed by flat-copying every header the bridge needs (Modebi's
+  own plus FreeRDP's vendor headers) into that directory; quote-includes
+  resolve relative to the including file regardless, and angle-includes
+  needed the real `freerdp/`/`winpr/` subdirectory structure copied in.
+- The linker needed the FreeRDP vendor `.m` files (`Additions`/`FreeRDP`/
+  `Misc`/`Models`/`Views` + two `Controllers` files) added to the bridge
+  target too, renamed `.mm` so clang treats them as Objective-C++ without
+  Xcode's per-file flag override — `project.yml` compiles these straight
+  into the app target, they aren't part of the C libraries.
+
+Made `fix_install_names.py` (the from-scratch Mach-O patcher, since there's
+no `install_name_tool` on Linux) more robust along the way: added an
+`--auto-rpath` mode that detects whatever absolute path is actually
+embedded in a dylib rather than assuming it matches the current
+`$MODEBI_FREERDP_LINUX_ROOT` — the exact-string mode silently did nothing
+when I moved a prebuilt FreeRDP checkout to its documented location
+(`~/freerdp-ios-spike-linux/FreeRDP`) after building it elsewhere, which
+would have shipped an app bundle with stale absolute-path dependencies.
+
+**What this still doesn't prove:** no actual RDP connection has been made
+through this pipeline — only that the app launches and presumably shows its
+Home/Desktop/Settings tabs (not separately confirmed by screenshot).
+`xtool launch` (programmatic) hangs on a debugserver-attach step every
+time; only tapping the icon on the device was verified. Signing uses
+whatever Apple ID `xtool auth` has configured, not Modebi's own team/bundle
+provisioning. The vendor source/header copies under
+`apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/` are real copies, not
+generated or symlinked — they will drift if the official FreeRDP patch or
+Modebi's own bridge files change, and there's no sync script yet. The
+official t640/XcodeGen path and this one still have unmerged FreeRDP patch
+sets (see the overlay-patch note in the entry below).
+
 ### 2026-10-14 Proved a Linux-native cross-build for FreeRDP's iOS client, while t640 kept dropping off the network
 
 Separate from (and not a replacement for) Task 0.2's t640/Xcode pipeline: while

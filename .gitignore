@@ -13,6 +13,7 @@ apps/ios/Modebi.xcodeproj/
 .build/
 .bsp/
 Package.resolved
+xtool/
 
 # Secrets / local env
 .env
