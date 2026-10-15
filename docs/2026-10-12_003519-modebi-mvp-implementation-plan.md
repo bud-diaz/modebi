@@ -2,6 +2,23 @@
 
 > **For Hermes:** Use subagent-driven-development skill to implement this plan task-by-task.
 
+> **2026-10-14 build-system update:** This plan assumes t640 (Xcode/XcodeGen) is
+> the only way to build/install the iOS app. That's no longer true. There is
+> now a proven, documented Linux-native alternative at
+> `apps/ios/ModebiLinuxApp/` (a SwiftPM package built directly via `xtool`,
+> no Xcode/macOS needed for compiling or linking) — see
+> `scripts/linux-cross/README.md` for the full recipe and
+> `HANDOFF.md`'s 2026-10-14 entries for how it was proven (FreeRDP's own
+> demo app first, then the real Modebi app, including a full working RDP
+> session: connect, render, click/select, keyboard, disconnect). t640 is
+> still needed for exactly one step — compiling `.xib` files to `.nib` via
+> `ibtool`, which has no Linux/open-source equivalent — but that's a
+> near-instant operation on any Mac, not a sustained build, so it doesn't
+> carry the freeze/network-instability risk t640 has shown repeatedly for
+> actual compilation (see HANDOFF.md). Tasks 0.2, 5.2, and 5.3 below are
+> annotated accordingly; treat the Linux path as the lower-risk default for
+> anything that isn't signing with Modebi's own App Store team identity.
+
 **Goal:** Build a v0.1 Modebi MVP that proves an iPhone can connect to one Ubuntu host, use a mobile-first native shell, launch host apps through an optional companion, and fall back to full RDP desktop reliably.
 
 **Architecture:** Start with three thin, separable surfaces: a native SwiftUI iOS client, a Rust `modebid` Ubuntu companion, and an RDP adapter boundary that can run with or without the companion. The first implementation should validate RDP integration and mobile usability before investing in richer native app views.
@@ -153,6 +170,15 @@ Expected: README and docs exist with the MVP boundaries.
 **Objective:** Decide whether to use a plain Xcode project, XcodeGen, or Tuist before creating app files.
 
 **Recommendation:** Use **XcodeGen** if already installed on t640; otherwise start with a standard checked-in Xcode project to reduce setup risk. The MVP should not depend on build-system cleverness.
+
+**2026-10-14 update:** XcodeGen/`project.yml` is what actually got built (see
+`apps/ios/project.yml`), and remains the official path. A second, proven
+build path now exists alongside it for when t640 is unavailable or
+unstable: `apps/ios/ModebiLinuxApp/`, a plain SwiftPM package built via
+`xtool` on Linux, with no Xcode project generation step at all. The two
+aren't unified — `ModebiLinuxApp` vendors copies of the FreeRDP bridge/
+headers rather than sharing XcodeGen's source list — see
+`scripts/linux-cross/README.md`.
 
 **Files:**
 - Create one of:
@@ -738,6 +764,16 @@ Expected: service runs and `/v1/health` responds.
 
 **Objective:** Make device builds repeatable with the Hackintosh constraints already learned.
 
+**2026-10-14 update:** For builds that don't need Modebi's own App Store
+signing team, prefer `scripts/linux-cross/assemble-modebi-app.sh` instead —
+it runs entirely on Linux via `xtool`, sidestepping every t640
+reachability/freeze risk documented below except one: `.xib` files still
+need `ibtool --compile` on an actual Mac (any Mac, not necessarily t640;
+near-instant, not a sustained build). See `scripts/linux-cross/README.md`
+for the full recipe; this t640 runbook remains the path for builds that do
+need Modebi's real team/provisioning rather than `xtool`'s own Apple ID
+auth.
+
 **Files:**
 - Create: `/home/bud/modebi/scripts/t640/stage-ios-build-runbook.py`
 - Create: `/home/bud/modebi/scripts/t640/sync-to-t640.sh`
@@ -779,6 +815,13 @@ If using a workspace/project, include the correct `-workspace` or `-project` fla
 ### Task 5.3: Add device install/launch script
 
 **Objective:** Install the built app on iPhone after console build succeeds.
+
+**2026-10-14 update:** For a `ModebiLinuxApp` build, install/launch is just
+`xtool install path/to/ModebiLinuxApp.app` — `xtool` handles signing,
+provisioning, and installation itself over USB from Linux, no `devicectl`
+or t640 console needed. `xtool launch <bundle-id>` reliably hangs on a
+debugserver-attach step; tap the icon on the device instead. The
+`devicectl` script below is still what the t640/XcodeGen path uses.
 
 **Files:**
 - Create: `/home/bud/modebi/scripts/t640/install-launch-ios.sh`
