@@ -81,6 +81,16 @@ struct DesktopView: View {
       }
       .buttonStyle(.borderedProminent)
       .disabled(host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+      if appState.connectionCoordinator.retryExhausted {
+        Button {
+          retryNow()
+        } label: {
+          Label("Retry connection", systemImage: "arrow.clockwise")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+      }
     }
     .padding(14)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -109,6 +119,12 @@ struct DesktopView: View {
 
     Task {
       await appState.connectionCoordinator.connect(profile, password: password)
+    }
+  }
+
+  private func retryNow() {
+    Task {
+      await appState.connectionCoordinator.retryNow()
     }
   }
 

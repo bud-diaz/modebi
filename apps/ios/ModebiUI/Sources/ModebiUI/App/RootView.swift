@@ -4,6 +4,7 @@ import SwiftUI
 
 public struct RootView: View {
   @Environment(ModebiAppState.self) private var appState
+  @Environment(\.scenePhase) private var scenePhase
 
   public init() {}
 
@@ -23,6 +24,9 @@ public struct RootView: View {
     }
     .task {
       await runRDPAutolaunchSpikeIfRequested()
+    }
+    .onChange(of: scenePhase) { _, newPhase in
+      Task { await appState.connectionCoordinator.handleScenePhase(newPhase.modebiLifecyclePhase) }
     }
   }
 
@@ -56,5 +60,16 @@ public struct RootView: View {
       get: { appState.selectedTab },
       set: { appState.selectedTab = $0 }
     )
+  }
+}
+
+private extension ScenePhase {
+  var modebiLifecyclePhase: AppLifecyclePhase {
+    switch self {
+    case .active: .active
+    case .inactive: .inactive
+    case .background: .background
+    @unknown default: .inactive
+    }
   }
 }
