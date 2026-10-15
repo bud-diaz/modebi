@@ -42,6 +42,24 @@ MVP pairing flow:
 - First use should warn that Modebi can control the host shell.
 - No generic unauthenticated command execution endpoint.
 
+## RDP certificate stop gate (2026-10-14)
+
+Do not call Phases 0–2 secure or complete yet. The existing app composition root
+chooses `allowUnverifiedForLocalSpikeOnly`, and the embedded iFreeRDP verifier
+(`client/iOS/FreeRDP/ios_freerdp_ui.m` in the pinned checkout) checks a global
+`security.accept_certificates` UserDefaults switch before displaying any prompt.
+The callback also puts `subject` into the `fingerprint` prompt parameter instead
+of the actual fingerprint. A changed certificate currently goes through the same
+unknown-certificate prompt without distinguishing the changed identity. The
+host-scope predicate now parses private IPv4 ranges and the `100.64/10` CGNAT
+range used by Tailscale, but membership in that range alone does **not** prove
+a VPN is active or that the resolved endpoint stays in scope; the network path
+must be checked before calling the LAN/VPN restriction enforced. Remove
+certificate bypasses, show the real fingerprint and changed-certificate warning,
+and verify reject/accept/change on a physical device before closing this gate. The
+Linux unit tests and a successful LAN RDP spike do not establish certificate
+safety. A saved password is not permission to expose raw RDP publicly.
+
 ## Open security questions
 
 - Whether `modebid` should run as a user service or system service for the MVP.

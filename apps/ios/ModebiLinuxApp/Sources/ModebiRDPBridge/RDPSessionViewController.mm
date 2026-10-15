@@ -40,6 +40,17 @@
 - (BOOL)isKeyboardActive;
 @end
 
+// Protect completion with the worker's condition to prevent lost wakeups.
+static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictionary *params, BOOL accepted)
+{
+	NSCondition *condition = [session uiRequestCompleted];
+	[condition lock];
+	[params setObject:[NSNumber numberWithBool:accepted] forKey:@"result"];
+	[params setObject:@YES forKey:@"completed"];
+	[condition signal];
+	[condition unlock];
+}
+
 @implementation RDPSessionViewController
 
 #pragma mark class methods
@@ -593,34 +604,41 @@
 
 - (void)session:(RDPSession *)session verifyCertificateWithParams:(NSMutableDictionary *)params
 {
-	NSString *message = [NSString
-	    stringWithFormat:@"%@\n\n%@ %@",
-	                     NSLocalizedString(@"The identity of the remote computer cannot be "
-	                                       @"verified. Do you want to connect anyway?",
-	                                       @"Verify certificate view message"),
-	                     NSLocalizedString(@"Issuer:", @"Verify certificate view issuer label"),
-	                     [params valueForKey:@"issuer"]];
+	// No visible presenter means no way to obtain consent; unblock the worker with refusal.
+	if (!self.view.window) {
+		[params setObject:@YES forKey:@"promptUnavailable"];
+		return;
+	}
+	BOOL changed = [[params objectForKey:@"changed"] boolValue];
+	NSString *host = [params objectForKey:@"host"] ?: @"";
+	NSString *fingerprint = [params objectForKey:@"fingerprint"] ?: @"";
+	NSString *warning = changed
+	    ? @"The saved certificate for this computer has changed. This could indicate an impersonation attempt. Compare BOTH fingerprints with your computer before trusting the replacement."
+	    : @"This computer's identity has not been verified. Compare the fingerprint with your computer before trusting it.";
+	NSString *message = changed
+	    ? [NSString stringWithFormat:@"%@\n\nHost: %@:%@\nPrevious fingerprint: %@\nNew fingerprint: %@\nIssuer: %@",
+	       warning, host, [params objectForKey:@"port"], [params objectForKey:@"oldFingerprint"],
+	       fingerprint, [params objectForKey:@"issuer"]]
+	    : [NSString stringWithFormat:@"%@\n\nHost: %@:%@\nFingerprint: %@\nIssuer: %@",
+	       warning, host, [params objectForKey:@"port"], fingerprint, [params objectForKey:@"issuer"]];
+	if ([[params objectForKey:@"nameMismatch"] boolValue])
+		message = [message stringByAppendingString:@"\n\nWarning: The certificate hostname does not match this computer."];
 	UIAlertController *alert =
-	    [UIAlertController alertControllerWithTitle:nil
+	    [UIAlertController alertControllerWithTitle:changed ? @"Certificate changed" : @"Unknown certificate"
 	                                        message:message
 	                                 preferredStyle:UIAlertControllerStyleAlert];
 
-	[alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"No", @"No Button")
+	[alert addAction:[UIAlertAction actionWithTitle:@"Refuse connection"
 	                                          style:UIAlertActionStyleCancel
 	                                        handler:^(UIAlertAction *action) {
-		                                        [params setValue:[NSNumber numberWithBool:NO]
-		                                                  forKey:@"result"];
-		                                        [[session uiRequestCompleted] signal];
-	                                        }]];
-
-	[alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Yes", @"Yes Button")
-	                                          style:UIAlertActionStyleDefault
+		                                        ModebiCompleteCertificatePrompt(session, params, NO);
+		                                        }]];
+	[alert addAction:[UIAlertAction actionWithTitle:changed ? @"Trust replacement" : @"Trust certificate"
+	                                          style:UIAlertActionStyleDestructive
 	                                        handler:^(UIAlertAction *action) {
-		                                        [params setValue:[NSNumber numberWithBool:YES]
-		                                                  forKey:@"result"];
-		                                        [[session uiRequestCompleted] signal];
-	                                        }]];
-
+		                                        ModebiCompleteCertificatePrompt(session, params, YES);
+		                                        }]];
+	// Refusal is the default, not a preselected trust action.
 	[self presentViewController:alert animated:YES completion:nil];
 }
 

@@ -92,38 +92,73 @@ BOOL ios_ui_authenticate_ex(freerdp *instance, char **username, char **password,
 	return TRUE;
 }
 
-DWORD ios_ui_verify_certificate_ex(freerdp *instance, const char *host, UINT16 port,
-                                   const char *common_name, const char *subject, const char *issuer,
-                                   const char *fingerprint, DWORD flags)
+// Only explicit confirmation can store a host-specific FreeRDP certificate. Reject when
+// no UI can answer (rather than waiting forever on uiRequestCompleted).
+static DWORD ios_ui_prompt_certificate(freerdp *instance, const char *host, UINT16 port,
+                                       const char *subject, const char *issuer,
+                                       const char *fingerprint, const char *old_fingerprint,
+                                       DWORD flags, BOOL changed)
 {
-	// check whether we accept all certificates
-	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"security.accept_certificates"] == YES)
-		return 2;
-
 	mfInfo *mfi = MFI_FROM_INSTANCE(instance);
-	NSMutableDictionary *params = [NSMutableDictionary
-	    dictionaryWithObjectsAndKeys:(subject) ? [NSString stringWithUTF8String:subject] : @"",
-	                                 @"subject",
-	                                 (issuer) ? [NSString stringWithUTF8String:issuer] : @"",
-	                                 @"issuer",
-	                                 (fingerprint) ? [NSString stringWithUTF8String:subject] : @"",
-	                                 @"fingerprint", nil];
-	// request certificate verification UI
-	[mfi->session performSelectorOnMainThread:@selector(sessionVerifyCertificateWithParams:)
-	                               withObject:params
-	                            waitUntilDone:YES];
-	// wait for UI request to be completed
-	[[mfi->session uiRequestCompleted] lock];
-	[[mfi->session uiRequestCompleted] wait];
-	[[mfi->session uiRequestCompleted] unlock];
-
-	if (![[params valueForKey:@"result"] boolValue])
+	if (!mfi || !mfi->session) return 0;
+	RDPSession *session = mfi->session;
+	id<RDPSessionDelegate> delegate = [session delegate];
+	// UIKit needs the main thread to process the alert. Never block that thread.
+	if ([NSThread isMainThread] ||
+	    ![delegate respondsToSelector:@selector(session:verifyCertificateWithParams:)] ||
+	    ![session uiRequestCompleted] || !fingerprint || !*fingerprint ||
+	    (changed && (!old_fingerprint || !*old_fingerprint)) ||
+	    (flags & VERIFY_CERT_FLAG_FP_IS_PEM))
 	{
 		mfi->unwanted = YES;
 		return 0;
 	}
 
-	return 1;
+	NSMutableDictionary *params = [NSMutableDictionary dictionaryWithObjectsAndKeys:
+	    subject ? [NSString stringWithUTF8String:subject] : @"", @"subject",
+	    issuer ? [NSString stringWithUTF8String:issuer] : @"", @"issuer",
+	    [NSString stringWithUTF8String:fingerprint], @"fingerprint",
+	    host ? [NSString stringWithUTF8String:host] : @"", @"host",
+	    [NSNumber numberWithUnsignedShort:port], @"port",
+	    [NSNumber numberWithBool:changed], @"changed",
+	    [NSNumber numberWithBool:(flags & VERIFY_CERT_FLAG_MISMATCH) != 0], @"nameMismatch",
+	    nil];
+	if (changed)
+		[params setObject:[NSString stringWithUTF8String:old_fingerprint] forKey:@"oldFingerprint"];
+	// A missing/dismissed prompt must never imply consent.
+	[params setObject:[NSNumber numberWithBool:NO] forKey:@"result"];
+	// Recheck on main: the assign delegate can disappear between the worker check
+	// and presentation. Calling the session forwarder after that would wait forever.
+	dispatch_sync(dispatch_get_main_queue(), ^{
+		id<RDPSessionDelegate> current = [session delegate];
+		if ([current respondsToSelector:@selector(session:verifyCertificateWithParams:)])
+			[current session:session verifyCertificateWithParams:params];
+		else
+			[params setObject:@YES forKey:@"promptUnavailable"];
+	});
+	if ([[params objectForKey:@"promptUnavailable"] boolValue])
+	{
+		mfi->unwanted = YES;
+		return 0;
+	}
+	[[session uiRequestCompleted] lock];
+	while (![[params objectForKey:@"completed"] boolValue])
+		[[session uiRequestCompleted] wait];
+	[[session uiRequestCompleted] unlock];
+	if (![[params objectForKey:@"result"] boolValue])
+	{
+		mfi->unwanted = YES;
+		return 0;
+	}
+	return 1; // FreeRDP stores this host's certificate; never global/session-wide acceptance.
+}
+
+DWORD ios_ui_verify_certificate_ex(freerdp *instance, const char *host, UINT16 port,
+                                   const char *common_name, const char *subject, const char *issuer,
+                                   const char *fingerprint, DWORD flags)
+{
+	return ios_ui_prompt_certificate(instance, host, port, subject, issuer, fingerprint,
+	                                 NULL, flags, NO);
 }
 
 DWORD ios_ui_verify_changed_certificate_ex(freerdp *instance, const char *host, UINT16 port,
@@ -132,8 +167,8 @@ DWORD ios_ui_verify_changed_certificate_ex(freerdp *instance, const char *host, 
                                            const char *old_subject, const char *old_issuer,
                                            const char *old_fingerprint, DWORD flags)
 {
-	return ios_ui_verify_certificate_ex(instance, host, port, common_name, subject, issuer,
-	                                    fingerprint, flags);
+	return ios_ui_prompt_certificate(instance, host, port, subject, issuer, fingerprint,
+	                                 old_fingerprint, flags, YES);
 }
 
 #pragma mark -

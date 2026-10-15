@@ -33,6 +33,8 @@ targets:
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Additions
         compilerFlags: "-fno-objc-arc -x objective-c++"
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/FreeRDP
+        excludes:
+          - ios_freerdp_ui.m
         compilerFlags: "-fno-objc-arc -x objective-c++"
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Misc
         compilerFlags: "-fno-objc-arc -x objective-c++"
@@ -40,8 +42,8 @@ targets:
         compilerFlags: "-fno-objc-arc -x objective-c++"
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Views
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Controllers/RDPSessionViewController.m
-        compilerFlags: "-fno-objc-arc -x objective-c++"
+      # RDPSessionViewController.mm lives in Modebi/RDP/Bridge so the native and
+      # Linux-cross targets compile the same certificate prompt implementation.
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Controllers/EncryptionController.m
         compilerFlags: "-fno-objc-arc -x objective-c++"
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-bounded/client/iOS/Resources/RDPSessionView.xib
