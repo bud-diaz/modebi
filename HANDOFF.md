@@ -11,6 +11,33 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-14 Real RDP session confirmed working through the Linux-built Modebi app
+
+Follow-up to the entry below. Bud tried an actual RDP session launch in the
+just-installed Linux-built Modebi app and it crashed instantly. Pulled the
+device's crash report directly over USB (no t640 needed — downloaded
+`libimobiledevice-utils`/`idevicecrashreport`/`idevicesyslog` as plain `.deb`s
+via `apt-get download` + `dpkg -x`, no root needed) and, since the `.ips`
+report didn't include the NSException's text, ran `idevicesyslog` live while
+Bud retried to catch it: `-[__NSDictionaryM mutableDeepCopy]: unrecognized
+selector sent to instance`.
+
+`mutableDeepCopy` is a category FreeRDP's `TSXAdditions.m` adds to
+`NSDictionary`. Classic missing-`-ObjC`-linker-flag issue: `-Xlinker
+-dead_strip` was dropping `TSXAdditions.o` from `ModebiRDPBridge`'s static
+archive because nothing else referenced any externally-visible symbol in
+it — the category method silently never registered, which only shows up as
+a runtime crash the first time something calls it, not a link error. Added
+`-Xlinker -ObjC` to `ModebiRDPBridge`'s linker flags in `Package.swift`
+(forces the linker to pull in every object file from the target's archive
+regardless of cross-references), rebuilt, reinstalled.
+
+**After the fix, the full RDP session path was exercised and confirmed
+working**: real connect, render, pointer click/select, keyboard input, and
+a clean disconnect via the End button, all on the physical iPhone through
+`apps/ios/ModebiLinuxApp`. This supersedes the "no actual RDP connection
+proven" caveat in the entry below — that gap is now closed.
+
 ### 2026-10-14 Applied the Linux cross-build to the real Modebi app, not just FreeRDP's demo
 
 Follow-up to the entry below. Extended the proven FreeRDP-demo-app pipeline to

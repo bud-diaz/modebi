@@ -41,6 +41,14 @@ let package = Package(
         .unsafeFlags([
           "-L", depsFrameworks,
           "-lfreerdp3", "-lfreerdp-client3", "-lwinpr3",
+          // Forces the linker to load every object file from this target's
+          // static archive, not just ones with externally-referenced
+          // symbols. Without it, Objective-C categories with no other
+          // referenced symbols in their .o (e.g. TSXAdditions.m's
+          // NSDictionary(mutableDeepCopy) category) get dead-stripped,
+          // and the category's methods silently never register --
+          // "unrecognized selector" at runtime, not a link error.
+          "-Xlinker", "-ObjC",
         ]),
         .linkedFramework("Metal"),
         .linkedFramework("QuartzCore"),

@@ -137,6 +137,17 @@ checkout), and copies in the two compiled `.nib`s.
   (`#include <freerdp/freerdp.h>`) needed the real `freerdp/` and `winpr/`
   subdirectories copied in from `build/deps/include/`.
 
+**Needs `-Xlinker -ObjC`** (already in `Package.swift`'s linker flags):
+without it, `-Xlinker -dead_strip` drops object files whose only content is
+an Objective-C category with no other externally-referenced symbol —
+`TSXAdditions.m`'s `NSDictionary(mutableDeepCopy)` category hit exactly
+this. The category's method never registers, and the crash is a runtime
+"unrecognized selector," not a link error, so it only shows up when
+something actually calls the dropped method (in this case, opening a real
+RDP session). `-ObjC` forces the linker to pull in every object file from
+the target's static archive regardless of whether anything else references
+it.
+
 **These are real copies, not symlinks, and will drift** if
 `scripts/t640/freerdp-patches/0001-ios-integration.patch` changes, or if
 Modebi's own bridge files in `apps/ios/Modebi/RDP/Bridge/` change. There is
@@ -146,11 +157,13 @@ proper regeneration script.
 
 ## What this does and doesn't prove
 
-- Both apps actually launch on a physical iPhone. Neither has been used to
-  make a real RDP connection through this pipeline — `xtool launch`
-  (programmatic launch) hangs on a debugserver-attach step every time;
-  tapping the icon on the device works fine, but testing an actual RDP
-  session needs interacting with the live app.
+- Both apps launch on a physical iPhone, and **Modebi's RDP session path
+  was fully exercised end to end**: real connect, render, pointer
+  click/select, keyboard input, and a clean disconnect via the End button
+  all confirmed working on-device (the first crash attempt surfaced the
+  `-ObjC` issue above; after that fix, the session worked completely).
+  `xtool launch` (programmatic launch) hangs on a debugserver-attach step
+  every time; tapping the icon on the device works fine.
 - `ld64.lld` explicitly warns it doesn't fully support linking for
   platform iOS ("Proceed at your own risk"). It has worked for everything
   tried so far; that's not a guarantee for every linking scenario.
