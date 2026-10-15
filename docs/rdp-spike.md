@@ -28,6 +28,30 @@ Do not treat the MVP as feasible until a real iPhone can render and control an U
 
 ## Results log
 
+### 2026-10-14 — Linux patch-only recheck (not a new build)
+
+On Linux, a temporary detached checkout at
+`d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3` cloned from the existing
+external FreeRDP repository passed the pinned 12-path guard (`PATCH_OK`,
+SHA-256 `a3ac6ce878b114a2ce680590c9641448cd7cf066bbd90a97f1a756ebc4e783e3`),
+then `git apply --index --check` and `git apply --index` of the Linux-only
+overlay (SHA-256 `6f708ea7d6661589ff7a98e764067f3bda1da91d9d94910b032d68076ed12917`).
+Reverse check and `git diff --cached --check` passed; combined staged changes
+cover 13 paths. This temporary clone was discarded after verification; the
+pre-existing built external checkout was not reset or rebuilt.
+
+The first fresh-clone guard run **failed** its byte-for-byte `git diff`
+postcheck: this Git rendered longer blob abbreviations and different hunk
+headers despite `git apply --index` succeeding. The guard now verifies staged
+pre/post Git blob identities and worktree equality instead of Git's presentation
+format. A regression test forces different diff settings. Linux recipe now
+pins both patch digests, bounds Ninja with `--parallel 1`, and gives explicit
+Mac `ibtool` commands for the two NIBs. The separate Linux build and actual
+phone session are historical evidence in `scripts/linux-cross/README.md` and
+`HANDOFF.md`, **not rerun in this check**. t640 Makefiles framework build and
+XcodeGen/unsigned Modebi build remain open; the current runbook clone name and
+`project.yml` framework paths differ, and the output layout is unverified.
+
 ### 2026-10-14 — Task 0.2 pinned integration inventory and clean reproduction
 
 Upstream `FreeRDP/FreeRDP` at full commit

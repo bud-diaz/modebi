@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -51,8 +52,21 @@ def apply_patch(checkout: Path, patch: Path, expected_sha: str, expected_digest:
     # --index verifies BOTH the pinned index blobs and worktree preimages; no fuzzy application.
     git(checkout, "apply", "--index", "--check", str(patch))
     git(checkout, "apply", "--index", str(patch))
-    if git(checkout, "diff", "--cached", "--binary") + "\n" != patch.read_text():
-        raise ValueError("postimage mismatch: patch applied but staged diff differs; do not build")
+    # Diff rendering is Git/config dependent (abbreviation width, hunk context,
+    # function headers). Compare the index's actual blob identities instead.
+    headers = re.findall(
+        r"^diff --git a/(.+) b/(.+)\nindex ([0-9a-f]+)\.\.([0-9a-f]+) [0-7]{6}$",
+        patch.read_text(), re.MULTILINE,
+    )
+    if len(headers) != len(paths) or sorted(git(checkout, "diff", "--cached", "--name-only").splitlines()) != sorted(paths):
+        raise ValueError("postimage mismatch: staged paths differ from reviewed patch; do not build")
+    for source, dest, before, after in headers:
+        if source != dest or dest not in paths:
+            raise ValueError("postimage mismatch: patch header path differs; do not build")
+        if not git(checkout, "rev-parse", f"HEAD:{source}").startswith(before) or not git(checkout, "rev-parse", f":{dest}").startswith(after):
+            raise ValueError(f"postimage mismatch: blob identities differ for {dest}; do not build")
+    if git(checkout, "diff", "--name-only"):
+        raise ValueError("postimage mismatch: worktree differs from staged patch; do not build")
     print(f"PATCH_OK upstream={actual} files={len(paths)} patch_sha256={expected_digest}")
 
 

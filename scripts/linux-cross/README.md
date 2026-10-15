@@ -37,27 +37,34 @@ Needs:
   generator note in `HANDOFF.md`'s third-t640-freeze entry for why that
   distinction mattered there).
 
-Recipe:
+Recipe (new, unused destination; fail immediately on any error):
 
 ```bash
+set -euo pipefail
 git clone https://github.com/FreeRDP/FreeRDP.git ~/freerdp-ios-spike-linux/FreeRDP
 cd ~/freerdp-ios-spike-linux/FreeRDP
 git checkout --detach d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3
-git apply /path/to/modebi/scripts/t640/freerdp-patches/0001-ios-integration.patch
-git apply /path/to/modebi/scripts/linux-cross/freerdp-linux-overrides.patch
+MODEBI=/path/to/modebi  # absolute path to this checkout
+python3 "$MODEBI/scripts/t640/apply-freerdp-patch.py" "$PWD"
+OVERLAY="$MODEBI/scripts/linux-cross/freerdp-linux-overrides.patch"
+test "$(sha256sum "$OVERLAY" | cut -d' ' -f1)" = \
+  6f708ea7d6661589ff7a98e764067f3bda1da91d9d94910b032d68076ed12917 \
+  || { echo 'Linux overlay hash mismatch; stop' >&2; exit 1; }
+git apply --index --check "$OVERLAY" && git apply --index "$OVERLAY"
+git diff --cached --check
 cmake -S client/iOS -B build -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE=/path/to/modebi/scripts/linux-cross/ios-linux-cross.cmake \
+  -DCMAKE_TOOLCHAIN_FILE="$MODEBI/scripts/linux-cross/ios-linux-cross.cmake" \
   -DPLATFORM=OS64 -DDEPLOYMENT_TARGET=17.0 -DCMAKE_BUILD_TYPE=Debug \
   -DWITH_FFMPEG=OFF -DWITH_VIDEO_FFMPEG=OFF -DWITH_OPENH264=OFF \
   -DWITH_CJSON=OFF -DWITH_OPUS=OFF -DWITH_PNG=OFF -DWITH_WEBP=OFF \
   -DWITH_JPEG=OFF -DWITH_URIPARSER=OFF
-cmake --build build
+cmake --build build --parallel 1
 ```
 
 This builds OpenSSL, then FreeRDP/winpr, then the `iFreeRDP` demo app target
-itself — fully single-threaded by nature of using plain `make`/`ninja` with
-real dependency tracking (no explicit `-j1` needed the way t640's
-Xcode-generator path required). Produces `build/deps/Frameworks/*.dylib`
+itself. **Keep `--parallel 1`** for resource-bounded reproduction: Ninja's
+default is parallel, not single-threaded. The pinned upstream patch also
+restricts OpenSSL's nested `make` to `-j1`. Produces `build/deps/Frameworks/*.dylib`
 (freerdp3/freerdp-client3/winpr3/ssl/crypto) and `build/deps/include/`
 (freerdp3, winpr3, openssl headers) — that's what `ModebiLinuxApp`'s
 `Package.swift` actually consumes.
@@ -81,15 +88,24 @@ compiled `.nib` files, see below).
 --compile` to become runtime-loadable `.nib`s — there's no Linux/
 open-source equivalent for the modern Interface Builder 3 format Xcode
 normally handles as an automatic build step. This is near-instant on a
-handful of small XIBs, nothing like a sustained build, so it doesn't carry
-the freeze risk documented elsewhere for actual compilation on t640. Any
-machine with Xcode command line tools works. Modebi only needs
+handful of small XIBs, nothing like a sustained build. Use a Mac with Xcode
+and `xcrun ibtool` available. Modebi only needs
 `RDPSessionView.xib` and `RDPConnectingView.xib`
 (`client/iOS/Resources/*.xib` in the FreeRDP checkout); compile those two
 and keep the resulting `.nib`s somewhere `assemble-modebi-app.sh` can find
-(it defaults to looking in `build/iFreeRDP.app/`, which already has them if
-you built the demo app target, since both demo app and Modebi load the
-same FreeRDP session nib).
+(it defaults to looking in `build/iFreeRDP.app/`). On the Mac, with the
+matching pinned/patched FreeRDP `client/iOS/Resources` staged locally, run:
+
+```bash
+mkdir -p compiled-nibs
+xcrun ibtool --compile compiled-nibs/RDPSessionView.nib client/iOS/Resources/RDPSessionView.xib
+xcrun ibtool --compile compiled-nibs/RDPConnectingView.nib client/iOS/Resources/RDPConnectingView.xib
+```
+
+Transfer both output `.nib`s to a directory on Linux, then invoke
+`scripts/linux-cross/assemble-modebi-app.sh /absolute/path/to/compiled-nibs`.
+Do not assume CMake/Ninja generated these resources: the demo app target's
+bundle fixup is incomplete on Linux, so verify both files before assembly.
 
 ### 2. `apps/ios/ModebiLinuxApp` (in this repo)
 
@@ -154,6 +170,14 @@ Modebi's own bridge files in `apps/ios/Modebi/RDP/Bridge/` change. There is
 no sync script yet. Treat this the way you'd treat any vendored dependency:
 check both places when touching bridge/vendor code, until this gets a
 proper regeneration script.
+
+**Licenses / distribution:** FreeRDP's repository-level `LICENSE` is
+Apache-2.0; the legacy upstream iOS Objective-C `.m` sources copied under
+`ModebiRDPBridge` carry file-level MPL-2.0 headers. Keep those headers and
+provide the corresponding source and required notices with distributions;
+review licenses of linked OpenSSL and other dependencies separately before
+release. Applying the pinned patch and Linux overlay does not replace that
+notice obligation.
 
 ## What this does and doesn't prove
 

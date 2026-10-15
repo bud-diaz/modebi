@@ -2,20 +2,27 @@
 
 ## Pinned FreeRDP integration (Task 0.2)
 
-Use `python3 scripts/t640/stage-freerdp-ios-spike-runbook.py` for the complete
-fresh-checkout → verified patch → unsigned framework → XcodeGen → unsigned app
-sequence. It requires macOS 15.7.9, Xcode 26.3, CMake 4.4.4 at
+Use `python3 scripts/t640/stage-freerdp-ios-spike-runbook.py` to print the
+fresh-checkout → verified patch → unsigned framework **attempt** on t640.
+It stops after inspecting the generated framework layout; XcodeGen and the
+Modebi unsigned app build have **not** been reproduced with that layout.
+It requires macOS 15.7.9, Xcode 26.3, CMake 4.4.4 at
 `~/.local/opt/cmake-4.4.4-macos-universal/CMake.app/Contents/bin/cmake`,
 pkgconf 3.0.8 (`~/.local/bin/pkg-config`), and XcodeGen 2.46.0
 (`~/.local/bin/xcodegen`). OpenSSL is built as an external dependency;
-do not disable it. There is no Linux-native iOS build gate.
+do not disable it. The separate, exercised Linux/xtool iOS build path is at
+`scripts/linux-cross/README.md`; it does not prove t640/XcodeGen reproduction.
 
-`apps/ios/project.yml` intentionally resolves `../../../freerdp-ios-spike/FreeRDP-task02-bounded`
+`apps/ios/project.yml` currently resolves `../../../freerdp-ios-spike/FreeRDP-task02-bounded`
 from `~/modebi-task02/apps/ios` (or any Modebi directory directly under the
-same `$HOME`). This bounded clone has **not** been created or built yet; the
+same `$HOME`). **This does not match the current t640 runbook's separate
+`FreeRDP-task02-makefiles` clone. Do not run XcodeGen against the manifest
+until all its source/header/framework entries have been updated together to
+the verified framework layout and actual clone location.** The bounded clone
+has **not** been created or built yet; the
 prior `FreeRDP-task02-clean` build was stopped after its nested OpenSSL `make -j`
-spawned excessive compiler processes. The revised patch uses `make -j1`; the
-runbook fails closed if the generated OpenSSL script is not bounded. Do not
+spawned excessive compiler processes. The revised patch uses `make -j1`;
+the runbook checks that source for the bound before configuration. Do not
 start another heavy t640 run without Bud's approval. Sources, generated
 headers, and five unsigned frameworks must
 all come from that *same* clean clone. This is a relative layout assumption,
@@ -45,9 +52,11 @@ Use this after the iOS scaffold is synced to the t640 Hackintosh.
 - iPhone device install requires USB connection and unlocked phone.
 - If `xcrun devicectl` hangs, use `/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl` directly.
 
-## Build command to run in Terminal.app on t640
+## Legacy signed build command (only after project dependencies are fixed)
 
-From the console session:
+**Do not run yet** with the current `project.yml` dependency paths. Once the
+framework path/layout issue above is resolved and unsigned build succeeds,
+run from the console session:
 
 ```bash
 cd "$HOME/modebi/apps/ios"
@@ -77,7 +86,11 @@ DEVICETL="/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl"
 
 ## Current limitation
 
-This Linux workstation cannot run `xcodebuild`, `xcodegen`, or Swift compilation. Local validation is structural only:
+Linux cannot run XcodeGen/Xcode signing here, but `ModebiCore` runs native
+Swift tests and `ModebiLinuxApp` cross-builds with `xtool` using the separate
+FreeRDP Linux artifacts. See `scripts/linux-cross/README.md` for prerequisites,
+patch sequence, NIB compilation on a Mac, assembly and limitations. Local
+structural validation remains available:
 
 ```bash
 cd /home/bud/modebi

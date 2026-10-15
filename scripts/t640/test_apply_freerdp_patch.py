@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -64,6 +65,13 @@ class PatchGuardTests(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "new\n")
         self.assertEqual(git(self.repo, "diff", "--cached", "--name-only"), "client/iOS/example.m")
 
+    def test_git_diff_format_settings_do_not_reject_identical_postimage(self):
+        # Patch bytes are pinned; diff rendering is not (abbrev/hunk context).
+        git(self.repo, "config", "core.abbrev", "12")
+        git(self.repo, "config", "diff.context", "0")
+        self.apply()
+        self.assertEqual(self.file.read_text(), "new\n")
+
     def test_rejects_wrong_commit_before_writing(self):
         with self.assertRaisesRegex(ValueError, "SHA mismatch"):
             self.apply(sha="0" * 40)
@@ -80,6 +88,13 @@ class PatchGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "patch SHA-256 mismatch"):
             self.apply()
         self.assertEqual(self.file.read_text(), "old\n")
+
+    def test_rejects_incorrect_reviewed_postimage_blob(self):
+        patch = self.patch.read_text()
+        patch = re.sub(r"(index [0-9a-f]+\.\.)[0-9a-f]+", r"\g<1>0000000", patch, count=1)
+        self.patch.write_text(patch)
+        with self.assertRaisesRegex(ValueError, "postimage mismatch: blob identities"):
+            self.apply(digest=hashlib.sha256(self.patch.read_bytes()).hexdigest())
 
     def test_rejects_unexpected_patch_paths(self):
         with self.assertRaisesRegex(ValueError, "patch paths mismatch"):
