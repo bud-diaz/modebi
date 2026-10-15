@@ -16,6 +16,16 @@ static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActive
 	[[ModebiActiveSessions anyObject] modebiEndActiveSession];
 }
 
++ (void)toggleKeyboardOnActiveSession
+{
+	[[ModebiActiveSessions anyObject] modebiToggleKeyboardFromToolbar];
+}
+
++ (void)sendShortcutOnActiveSession:(ModebiRDPKeyboardShortcut)shortcut
+{
+	[[ModebiActiveSessions anyObject] modebiSendShortcut:shortcut];
+}
+
 + (BOOL)presentFromViewController:(UIViewController *)presentingViewController
                       displayName:(NSString *)displayName
                               host:(NSString *)host

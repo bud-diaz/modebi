@@ -50,6 +50,20 @@ enum ModebiFreeRDPSessionLauncher {
       throw ModebiFreeRDPSessionLauncherError.launchFailed(error.localizedDescription)
     }
   }
+
+  static func objcShortcut(for shortcut: RDPKeyboardShortcut) -> ModebiRDPKeyboardShortcut? {
+    switch shortcut {
+    case .escape: .escape
+    case .tab: .tab
+    case .enter: .enter
+    case .arrowUp: .arrowUp
+    case .arrowDown: .arrowDown
+    case .arrowLeft: .arrowLeft
+    case .arrowRight: .arrowRight
+    case .ctrlAltDelete: .ctrlAltDelete
+    case .custom: nil
+    }
+  }
 }
 
 private extension UIApplication {

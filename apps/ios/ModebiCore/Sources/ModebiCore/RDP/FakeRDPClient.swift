@@ -14,6 +14,7 @@ public final class FakeRDPClient: RDPClient {
   public private(set) var state: RDPConnectionState = .disconnected
   public private(set) var sentShortcuts: [RDPKeyboardShortcut] = []
   public private(set) var requestedSize: (width: Int, height: Int)?
+  public private(set) var keyboardToggleCount = 0
   public var failNextConnect = false
 
   public init() {}
@@ -32,11 +33,18 @@ public final class FakeRDPClient: RDPClient {
     state = .disconnected
   }
 
+  public func toggleKeyboard() async {
+    guard state == .connected else { return }
+    keyboardToggleCount += 1
+  }
+
   public func sendKeyboardShortcut(_ shortcut: RDPKeyboardShortcut) async {
+    guard state == .connected else { return }
     sentShortcuts.append(shortcut)
   }
 
   public func resize(width: Int, height: Int) async {
+    guard state == .connected else { return }
     requestedSize = (width, height)
   }
 }

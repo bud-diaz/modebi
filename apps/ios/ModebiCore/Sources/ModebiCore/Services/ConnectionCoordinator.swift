@@ -42,6 +42,10 @@ public final class ConnectionCoordinator {
     }
   }
 
+  public func toggleKeyboard() async {
+    await client.toggleKeyboard()
+  }
+
   public func forceDisconnect() async {
     userWantsConnection = false
     lastPassword = nil

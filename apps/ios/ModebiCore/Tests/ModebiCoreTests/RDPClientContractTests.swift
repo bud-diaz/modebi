@@ -20,8 +20,10 @@ struct RDPClientContractTests {
     #expect(client.state == .disconnected)
   }
 
-  @Test func fakeClientRecordsKeyboardShortcutsAndResizeRequests() async {
+  @Test func fakeClientRecordsKeyboardShortcutsAndResizeRequests() async throws {
     let client = FakeRDPClient()
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
 
     await client.sendKeyboardShortcut(.escape)
     await client.resize(width: 1179, height: 2556)
@@ -87,6 +89,56 @@ struct RDPClientContractTests {
     #expect(dismissals == 1)
     sink?(.connected)
     #expect(client.state == .disconnected)
+  }
+
+  @Test func keyboardToggleAndShortcutsOnlyReachActiveSessionWhileConnected() async throws {
+    var toggles = 0
+    var shortcuts: [RDPKeyboardShortcut] = []
+    var sink: FreeRDPAdapter.SessionEventSink?
+    let client = FreeRDPAdapter(
+      launchSession: { _, callback in sink = callback },
+      toggleKeyboard: { toggles += 1 },
+      sendShortcut: { shortcuts.append($0) }
+    )
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+
+    // Before connecting: dropped, not queued.
+    await client.toggleKeyboard()
+    await client.sendKeyboardShortcut(.escape)
+    #expect(toggles == 0)
+    #expect(shortcuts.isEmpty)
+
+    try await client.connect(profile, password: "secret")
+    sink?(.connected)
+
+    await client.toggleKeyboard()
+    await client.sendKeyboardShortcut(.tab)
+    #expect(toggles == 1)
+    #expect(shortcuts == [.tab])
+
+    await client.disconnect()
+
+    // After disconnecting: dropped again, not queued for a future unrelated connection.
+    await client.toggleKeyboard()
+    await client.sendKeyboardShortcut(.enter)
+    #expect(toggles == 1)
+    #expect(shortcuts == [.tab])
+  }
+
+  @Test func customShortcutIsNotYetTransported() async throws {
+    var shortcuts: [RDPKeyboardShortcut] = []
+    var sink: FreeRDPAdapter.SessionEventSink?
+    let client = FreeRDPAdapter(
+      launchSession: { _, callback in sink = callback },
+      sendShortcut: { shortcuts.append($0) }
+    )
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
+    sink?(.connected)
+
+    await client.sendKeyboardShortcut(.custom(["ctrl", "shift", "t"]))
+
+    #expect(shortcuts.isEmpty)
   }
 
   @Test func freeRDPAdapterFailsClosedWhenEngineIsNotLinked() async {

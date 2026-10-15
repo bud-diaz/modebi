@@ -1,4 +1,5 @@
 import ModebiCore
+import ModebiRDPBridge
 import ModebiUI
 import SwiftUI
 
@@ -9,6 +10,12 @@ struct ModebiApp: App {
       certificatePolicy: .prompt,
       launchSession: { draft, sink in
         try await ModebiFreeRDPSessionLauncher.present(draft, eventSink: sink)
+      },
+      dismissSession: { ModebiFreeRDPLauncher.dismissActiveSession() },
+      toggleKeyboard: { ModebiFreeRDPLauncher.toggleKeyboardOnActiveSession() },
+      sendShortcut: { shortcut in
+        guard let objcShortcut = ModebiFreeRDPSessionLauncher.objcShortcut(for: shortcut) else { return }
+        ModebiFreeRDPLauncher.sendShortcut(onActiveSession: objcShortcut)
       }
     )
   )

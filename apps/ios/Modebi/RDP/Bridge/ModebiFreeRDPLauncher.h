@@ -10,9 +10,22 @@ typedef NS_ENUM(NSInteger, ModebiRDPSessionEvent) {
 };
 typedef void (^ModebiRDPSessionEventHandler)(ModebiRDPSessionEvent event, NSString * _Nullable message);
 
+typedef NS_ENUM(NSInteger, ModebiRDPKeyboardShortcut) {
+    ModebiRDPKeyboardShortcutEscape,
+    ModebiRDPKeyboardShortcutTab,
+    ModebiRDPKeyboardShortcutEnter,
+    ModebiRDPKeyboardShortcutArrowUp,
+    ModebiRDPKeyboardShortcutArrowDown,
+    ModebiRDPKeyboardShortcutArrowLeft,
+    ModebiRDPKeyboardShortcutArrowRight,
+    ModebiRDPKeyboardShortcutCtrlAltDelete,
+};
+
 @interface ModebiFreeRDPLauncher : NSObject
 
 + (void)dismissActiveSession;
++ (void)toggleKeyboardOnActiveSession;
++ (void)sendShortcutOnActiveSession:(ModebiRDPKeyboardShortcut)shortcut;
 
 + (BOOL)presentFromViewController:(UIViewController *)presentingViewController
                       displayName:(NSString *)displayName

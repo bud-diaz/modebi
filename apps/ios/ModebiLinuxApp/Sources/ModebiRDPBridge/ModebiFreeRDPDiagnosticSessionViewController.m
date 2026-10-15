@@ -1,6 +1,7 @@
 #import "ModebiFreeRDPDiagnosticSessionViewController.h"
 
 #import "RDPSession.h"
+#import "RDPKeyboard.h"
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
@@ -8,6 +9,7 @@
 #import <objc/runtime.h>
 #import <freerdp/freerdp.h>
 #import <freerdp/settings.h>
+#import <winpr/input.h>
 
 @interface RDPSessionViewController (ModebiControls)
 - (IBAction)toggleKeyboard:(id)sender;
@@ -157,6 +159,58 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	if (_modebiTerminal) return;
 	[self disconnectSession:nil];
 	[self modebiEmitEvent:ModebiRDPSessionEventDisconnected message:nil];
+}
+
+- (void)modebiToggleKeyboardFromToolbar
+{
+	if (![NSThread isMainThread]) {
+		dispatch_async(dispatch_get_main_queue(), ^{ [self modebiToggleKeyboardFromToolbar]; });
+		return;
+	}
+	[self toggleKeyboard:nil];
+}
+
+- (void)modebiSendShortcut:(ModebiRDPKeyboardShortcut)shortcut
+{
+	if (![NSThread isMainThread]) {
+		dispatch_async(dispatch_get_main_queue(), ^{ [self modebiSendShortcut:shortcut]; });
+		return;
+	}
+	RDPKeyboard *keyboard = [RDPKeyboard getSharedRDPKeyboard];
+	switch (shortcut)
+	{
+		case ModebiRDPKeyboardShortcutEscape:
+			[keyboard sendEscapeKeyStroke];
+			break;
+		case ModebiRDPKeyboardShortcutTab:
+			[keyboard sendVirtualKeyCode:VK_TAB];
+			break;
+		case ModebiRDPKeyboardShortcutEnter:
+			[keyboard sendEnterKeyStroke];
+			break;
+		case ModebiRDPKeyboardShortcutArrowUp:
+			[keyboard sendVirtualKeyCode:(VK_UP | KBDEXT)];
+			break;
+		case ModebiRDPKeyboardShortcutArrowDown:
+			[keyboard sendVirtualKeyCode:(VK_DOWN | KBDEXT)];
+			break;
+		case ModebiRDPKeyboardShortcutArrowLeft:
+			[keyboard sendVirtualKeyCode:(VK_LEFT | KBDEXT)];
+			break;
+		case ModebiRDPKeyboardShortcutArrowRight:
+			[keyboard sendVirtualKeyCode:(VK_RIGHT | KBDEXT)];
+			break;
+		case ModebiRDPKeyboardShortcutCtrlAltDelete:
+			// No dedicated secure-attention-sequence API exists in the vendored headers;
+			// this sends a literal Ctrl+Alt+Delete keystroke using the same toggle calls
+			// the overlay's own Ctrl/Alt IBActions already use.
+			[keyboard toggleCtrlKey];
+			[keyboard toggleAltKey];
+			[keyboard sendVirtualKeyCode:(VK_DELETE | KBDEXT)];
+			[keyboard toggleAltKey];
+			[keyboard toggleCtrlKey];
+			break;
+	}
 }
 
 - (UIButton *)modebiOverlayButtonWithTitle:(NSString *)title action:(SEL)action

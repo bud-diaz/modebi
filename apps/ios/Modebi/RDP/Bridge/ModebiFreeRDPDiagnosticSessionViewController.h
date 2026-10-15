@@ -6,6 +6,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface ModebiFreeRDPDiagnosticSessionViewController : RDPSessionViewController
 @property (nonatomic, copy) ModebiRDPSessionEventHandler eventHandler;
 - (void)modebiEndActiveSession;
+- (void)modebiToggleKeyboardFromToolbar;
+- (void)modebiSendShortcut:(ModebiRDPKeyboardShortcut)shortcut;
 @end
 
 NS_ASSUME_NONNULL_END

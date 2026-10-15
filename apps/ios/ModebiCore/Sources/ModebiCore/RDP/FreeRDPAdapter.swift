@@ -24,10 +24,14 @@ public final class FreeRDPAdapter: RDPClient {
   public typealias SessionEventSink = @MainActor (SessionEvent) -> Void
   public typealias SessionLauncher = @MainActor (FreeRDPBookmarkDraft, @escaping SessionEventSink) async throws -> Void
 
+  public typealias ShortcutSink = @MainActor (RDPKeyboardShortcut) -> Void
+
   private var generation = 0
   private let certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy
   private let launchSession: SessionLauncher?
   private let dismissSession: (@MainActor () -> Void)?
+  private let toggleKeyboardHandler: (@MainActor () -> Void)?
+  private let sendShortcut: ShortcutSink?
 
   public private(set) var state: RDPConnectionState = .disconnected {
     didSet { onStateChange?(state) }
@@ -35,16 +39,19 @@ public final class FreeRDPAdapter: RDPClient {
   public var onStateChange: (@MainActor (RDPConnectionState) -> Void)?
   public private(set) var lastBookmarkDraft: FreeRDPBookmarkDraft?
   public private(set) var requestedSize: (width: Int, height: Int)?
-  public private(set) var pendingShortcuts: [RDPKeyboardShortcut] = []
 
   public init(
     certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy = .prompt,
     launchSession: SessionLauncher? = nil,
-    dismissSession: (@MainActor () -> Void)? = nil
+    dismissSession: (@MainActor () -> Void)? = nil,
+    toggleKeyboard: (@MainActor () -> Void)? = nil,
+    sendShortcut: ShortcutSink? = nil
   ) {
     self.certificatePolicy = certificatePolicy
     self.launchSession = launchSession
     self.dismissSession = dismissSession
+    self.toggleKeyboardHandler = toggleKeyboard
+    self.sendShortcut = sendShortcut
   }
 
   public func connect(_ profile: RDPConnectionProfile, password: String) async throws {
@@ -89,10 +96,19 @@ public final class FreeRDPAdapter: RDPClient {
   public func disconnect() async {
     generation += 1
     state = .disconnected
+    dismissSession?()
+  }
+
+  public func toggleKeyboard() async {
+    guard state == .connected else { return }
+    toggleKeyboardHandler?()
   }
 
   public func sendKeyboardShortcut(_ shortcut: RDPKeyboardShortcut) async {
-    pendingShortcuts.append(shortcut)
+    guard state == .connected else { return }
+    // .custom(_:) has no defined transport yet; reserved for Task 2.5's shortcut composer.
+    if case .custom = shortcut { return }
+    sendShortcut?(shortcut)
   }
 
   public func resize(width: Int, height: Int) async {

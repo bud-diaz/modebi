@@ -113,7 +113,9 @@ struct DesktopView: View {
   }
 
   private func showKeyboard() {
-    // The embedded iFreeRDP view owns keyboard presentation while a real session is active.
+    Task {
+      await appState.connectionCoordinator.toggleKeyboard()
+    }
   }
 
   private func disconnect() {
