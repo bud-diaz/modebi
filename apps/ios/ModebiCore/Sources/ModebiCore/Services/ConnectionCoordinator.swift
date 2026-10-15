@@ -103,6 +103,10 @@ public final class ConnectionCoordinator {
     await client.toggleKeyboard()
   }
 
+  public func sendKeyboardShortcut(_ shortcut: RDPKeyboardShortcut) async {
+    await client.sendKeyboardShortcut(shortcut)
+  }
+
   /// User-visible manual retry after bounded auto-retry gives up.
   public func retryNow() async {
     reconnectAttempt = 0

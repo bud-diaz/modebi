@@ -11,6 +11,56 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-15 Track A (iOS shell): onboarding, real Home grid, keyboard/trackpad toolbar
+
+Per `docs/2026-10-15_103530-modebi-parallel-completion-plan.md`'s Track A, on branch
+`track-a-ios-shell`, closing out the rest of Phase 2 (Tasks 2.2/2.3/2.4) while a separate
+Track B works the Rust companion (Phase 3) in parallel.
+
+- **Task 2.2** (onboarding): `ModebiAppState` now owns `HostProfileStore`/
+  `KeychainCredentialStore`, loads any saved profile at init, and exposes
+  `completeOnboarding(profile:password:)`. Added `OnboardingView` → `HostSetupView` →
+  `ConnectionTestView`. `RootView` now shows `OnboardingView` instead of the `TabView`
+  while `hostProfile == nil`. `HostSetupView`'s "Test connection" is a format check only
+  (non-empty host, port 1-65535) -- there is no companion bridge client yet (Task 4.1) to
+  actually probe reachability, so it never claims more than that.
+- **Task 2.3** (Home grid): added `HostApp` to ModebiCore (mirrors `host/modebid/src/
+  apps.rs`'s `DesktopApp` JSON shape field-for-field, for Task 4.3 to decode directly
+  later -- not wired to a live companion yet). `ModebiAppState` gained `isCompanionPaired`
+  (always `false` for now) and `hostApps` (always empty for now). Split the old 61-line
+  `HomeView` stub into `HomeDockView` (host name + live connection-state strip),
+  `AppGridView` (Desktop/Terminal/Files/Pair-Host + discovered host apps, Terminal/Files/
+  host-apps disabled with a "Pair Modebi Host to unlock" message until paired), and
+  `ModebiAppIcon` (shared icon button, replacing the old private `HomeShortcut`).
+- **Task 2.4** (keyboard/trackpad): added `ConnectionCoordinator.sendKeyboardShortcut`
+  passthrough (mirrors the existing `toggleKeyboard` passthrough) with a new coordinator
+  test. `KeyboardToolbar` only wires shortcuts the ObjC bridge already implements --
+  `ModebiFreeRDPSessionLauncher.objcShortcut` only maps `.escape/.tab/.enter/.arrow*/
+  .ctrlAltDelete`, so standalone Ctrl/Alt/Super modifier buttons are deliberately not
+  included; adding them needs new `RDPKeyboardShortcut` cases and matching ObjC bridge
+  entries together, not a Swift-only toolbar button that would silently no-op. A
+  dedicated toolbar right-click button was skipped for the same reason -- direct touch
+  already gets a real right-click via `RDPSessionViewController.mm`'s own long-press
+  gesture recognizer (`PTR_FLAGS_BUTTON2`), confirmed by reading that file, so there's
+  nothing to add there either. `VirtualTrackpadView` is a visual-only drag surface shown
+  by `DesktopSurfacePlaceholder` when `InputMode.trackpad` is selected; it reports drag
+  deltas on-screen but does not forward them anywhere -- there's no pointer-delta
+  transport in `RDPClient` yet, matching the existing honesty precedent set by
+  `FreeRDPAdapter.resize` (informational-only, documented as such).
+
+**What this does NOT prove:** no Swift toolchain (`swift`/`xcodebuild`/`xcodegen`/
+`xtool`'s SDK bundle) was available in this session/sandbox, unlike the toolchain
+`swiftly`-provisioned in earlier sessions per the entries below -- every file here was
+written and manually re-checked (brace/paren balance, call-site signatures, the banned
+`fatalError(`/`try!` patterns) but **not compiled, not unit-tested, not run on
+simulator or device.** `scripts/validate_structure.py` passes (new needle coverage added
+for every new/changed file) but that is a substring/structural check, not a build.
+Do not mark Tasks 2.2/2.3/2.4 done until `swift test` runs green for the new
+`ConnectionCoordinatorTests.coordinatorForwardsKeyboardShortcutToClient` case and a real
+device/simulator pass exercises onboarding, the Home grid, and the keyboard/trackpad
+toolbar. Track B (Rust companion, Phase 3) and Phase 4 integration are unaffected and
+untouched by this entry.
+
 ### 2026-10-14 Real RDP session confirmed working through the Linux-built Modebi app
 
 Follow-up to the entry below. Bud tried an actual RDP session launch in the

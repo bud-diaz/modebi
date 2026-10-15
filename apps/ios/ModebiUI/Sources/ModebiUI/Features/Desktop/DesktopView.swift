@@ -24,6 +24,11 @@ struct DesktopView: View {
             .padding(.top)
 
           Spacer()
+          KeyboardToolbar(
+            onSendShortcut: sendShortcut,
+            onToggleKeyboard: showKeyboard
+          )
+          .padding(.horizontal)
           DesktopToolbar(
             inputMode: inputModeBinding,
             onKeyboard: showKeyboard,
@@ -137,6 +142,12 @@ struct DesktopView: View {
     }
   }
 
+  private func sendShortcut(_ shortcut: RDPKeyboardShortcut) {
+    Task {
+      await appState.connectionCoordinator.sendKeyboardShortcut(shortcut)
+    }
+  }
+
   private func disconnect() {
     Task {
       await appState.connectionCoordinator.forceDisconnect()
@@ -152,16 +163,22 @@ struct DesktopSurfacePlaceholder: View {
     Rectangle()
       .fill(.black.gradient)
       .overlay {
-        VStack(spacing: 12) {
+        VStack(spacing: 16) {
           Image(systemName: "display")
             .font(.system(size: 48))
           Text(statusText)
             .font(.headline)
           Text("Input: \(inputMode.title)")
             .font(.callout.weight(.medium))
-          Text("The next launch mounts iFreeRDP's session view over this screen.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+
+          if inputMode == .trackpad {
+            VirtualTrackpadView()
+              .padding(.horizontal, 24)
+          } else {
+            Text("The next launch mounts iFreeRDP's session view over this screen.")
+              .font(.callout)
+              .foregroundStyle(.secondary)
+          }
         }
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)

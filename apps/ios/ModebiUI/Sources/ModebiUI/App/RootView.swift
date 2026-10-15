@@ -9,18 +9,24 @@ public struct RootView: View {
   public init() {}
 
   public var body: some View {
-    TabView(selection: selectedTabBinding) {
-      HomeView()
-        .tabItem { Label("Home", systemImage: "square.grid.2x2") }
-        .tag(ModebiTab.home)
+    Group {
+      if appState.hostProfile == nil {
+        OnboardingView()
+      } else {
+        TabView(selection: selectedTabBinding) {
+          HomeView()
+            .tabItem { Label("Home", systemImage: "square.grid.2x2") }
+            .tag(ModebiTab.home)
 
-      DesktopView()
-        .tabItem { Label("Desktop", systemImage: "display") }
-        .tag(ModebiTab.desktop)
+          DesktopView()
+            .tabItem { Label("Desktop", systemImage: "display") }
+            .tag(ModebiTab.desktop)
 
-      SettingsView()
-        .tabItem { Label("Settings", systemImage: "gearshape") }
-        .tag(ModebiTab.settings)
+          SettingsView()
+            .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tag(ModebiTab.settings)
+        }
+      }
     }
     .task {
       await runRDPAutolaunchSpikeIfRequested()

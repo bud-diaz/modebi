@@ -194,4 +194,16 @@ struct ConnectionCoordinatorTests {
     await coordinator.toggleKeyboard()
     #expect(client.keyboardToggleCount == 1)
   }
+
+  @Test func coordinatorForwardsKeyboardShortcutToClient() async {
+    let client = FakeRDPClient()
+    let coordinator = ConnectionCoordinator(client: client)
+
+    await coordinator.sendKeyboardShortcut(.escape)
+    #expect(client.sentShortcuts.isEmpty)
+
+    await coordinator.connect(profile, password: "secret")
+    await coordinator.sendKeyboardShortcut(.escape)
+    #expect(client.sentShortcuts == [.escape])
+  }
 }
