@@ -16,25 +16,41 @@ public enum FreeRDPAdapterError: LocalizedError, Equatable {
 
 @MainActor
 public final class FreeRDPAdapter: RDPClient {
-  public typealias SessionLauncher = @MainActor (FreeRDPBookmarkDraft) async throws -> Void
+  public enum SessionEvent: Equatable {
+    case connected
+    case failed(message: String)
+    case disconnected
+  }
+  public typealias SessionEventSink = @MainActor (SessionEvent) -> Void
+  public typealias SessionLauncher = @MainActor (FreeRDPBookmarkDraft, @escaping SessionEventSink) async throws -> Void
 
+  private var generation = 0
   private let certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy
   private let launchSession: SessionLauncher?
+  private let dismissSession: (@MainActor () -> Void)?
 
-  public private(set) var state: RDPConnectionState = .disconnected
+  public private(set) var state: RDPConnectionState = .disconnected {
+    didSet { onStateChange?(state) }
+  }
+  public var onStateChange: (@MainActor (RDPConnectionState) -> Void)?
   public private(set) var lastBookmarkDraft: FreeRDPBookmarkDraft?
   public private(set) var requestedSize: (width: Int, height: Int)?
   public private(set) var pendingShortcuts: [RDPKeyboardShortcut] = []
 
   public init(
     certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy = .prompt,
-    launchSession: SessionLauncher? = nil
+    launchSession: SessionLauncher? = nil,
+    dismissSession: (@MainActor () -> Void)? = nil
   ) {
     self.certificatePolicy = certificatePolicy
     self.launchSession = launchSession
+    self.dismissSession = dismissSession
   }
 
   public func connect(_ profile: RDPConnectionProfile, password: String) async throws {
+    guard state != .connecting && state != .connected else { return }
+    generation += 1
+    let attempt = generation
     let draft = FreeRDPBookmarkDraft(
       profile: profile,
       password: password,
@@ -55,11 +71,23 @@ public final class FreeRDPAdapter: RDPClient {
       throw error
     }
 
-    try await launchSession(draft)
-    state = .connected
+    do {
+      try await launchSession(draft) { [weak self] event in
+        guard let self, self.generation == attempt else { return }
+        switch event {
+        case .connected: self.state = .connected
+        case .failed(let message): self.state = .failed(message: message)
+        case .disconnected: self.state = .disconnected
+        }
+      }
+    } catch {
+      if generation == attempt { state = .failed(message: error.localizedDescription) }
+      throw error
+    }
   }
 
   public func disconnect() async {
+    generation += 1
     state = .disconnected
   }
 

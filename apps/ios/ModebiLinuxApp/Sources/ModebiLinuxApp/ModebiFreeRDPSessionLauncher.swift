@@ -19,7 +19,7 @@ enum ModebiFreeRDPSessionLauncherError: LocalizedError {
 
 @MainActor
 enum ModebiFreeRDPSessionLauncher {
-  static func present(_ draft: FreeRDPBookmarkDraft) async throws {
+  static func present(_ draft: FreeRDPBookmarkDraft, eventSink: @escaping FreeRDPAdapter.SessionEventSink) async throws {
     NSLog("[ModebiRDPSpike] Swift launcher presenting iFreeRDP session host=%@ port=%ld", draft.host, draft.port)
 
     guard let presenter = UIApplication.shared.modebiTopMostViewController else {
@@ -36,7 +36,16 @@ enum ModebiFreeRDPSessionLauncher {
         password: draft.password,
         width: draft.width,
         height: draft.height,
-        security: draft.security.rawValue
+        security: draft.security.rawValue,
+        eventHandler: { event, message in
+          // The Objective-C bridge serializes callbacks onto the main queue.
+          switch event {
+          case .connected: eventSink(.connected)
+          case .failed: eventSink(.failed(message: message ?? "RDP connection failed"))
+          case .disconnected: eventSink(.disconnected)
+          @unknown default: eventSink(.failed(message: "Unknown RDP session event"))
+          }
+        }
       )
     } catch {
       throw ModebiFreeRDPSessionLauncherError.launchFailed(error.localizedDescription)

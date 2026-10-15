@@ -12,6 +12,9 @@ public final class ConnectionCoordinator {
 
   public init(client: RDPClient) {
     self.client = client
+    if let adapter = client as? FreeRDPAdapter {
+      adapter.onStateChange = { [weak self] state in self?.state = state }
+    }
   }
 
   public func connect(_ profile: RDPConnectionProfile, password: String) async {
@@ -48,10 +51,8 @@ public final class ConnectionCoordinator {
 
   private func reconnectIfNeeded() async {
     guard userWantsConnection else { return }
-    guard case .connected = state else {
-      await reconnect()
-      return
-    }
+    guard state != .connected && state != .connecting && state != .reconnecting else { return }
+    await reconnect()
   }
 
   private func reconnect() async {

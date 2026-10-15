@@ -47,4 +47,22 @@ struct ConnectionCoordinatorTests {
     #expect(!coordinator.userWantsConnection)
     #expect(coordinator.state == .disconnected)
   }
+
+  @Test func coordinatorObservesSessionEventsWithoutDuplicateForegroundLaunch() async {
+    var sinks: [FreeRDPAdapter.SessionEventSink] = []
+    let client = FreeRDPAdapter(launchSession: { _, sink in sinks.append(sink) })
+    let coordinator = ConnectionCoordinator(client: client)
+    await coordinator.connect(profile, password: "secret")
+    #expect(coordinator.state == .connecting)
+    await coordinator.handleScenePhase(.active)
+    #expect(sinks.count == 1)
+    sinks[0](.connected)
+    #expect(coordinator.state == .connected)
+    sinks[0](.disconnected)
+    #expect(coordinator.state == .disconnected)
+    await coordinator.handleScenePhase(.active)
+    #expect(sinks.count == 2)
+    sinks[1](.failed(message: "bad password"))
+    #expect(coordinator.state == .failed(message: "bad password"))
+  }
 }

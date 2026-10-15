@@ -6,8 +6,15 @@
 #import "ModebiFreeRDPDiagnosticSessionViewController.h"
 
 static NSString *const ModebiFreeRDPLauncherErrorDomain = @"systems.paperweight.modebi.freerdp-launcher";
+// Weak references: the presented navigation controller owns the session controller.
+static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActiveSessions;
 
 @implementation ModebiFreeRDPLauncher
+
++ (void)dismissActiveSession
+{
+	[[ModebiActiveSessions anyObject] modebiEndActiveSession];
+}
 
 + (BOOL)presentFromViewController:(UIViewController *)presentingViewController
                       displayName:(NSString *)displayName
@@ -18,8 +25,20 @@ static NSString *const ModebiFreeRDPLauncherErrorDomain = @"systems.paperweight.
                              width:(NSInteger)width
                             height:(NSInteger)height
                           security:(NSInteger)security
+                      eventHandler:(ModebiRDPSessionEventHandler)eventHandler
                              error:(NSError **)error
 {
+	NSAssert([NSThread isMainThread], @"RDP presentation must be on the main thread");
+	if (!ModebiActiveSessions)
+		ModebiActiveSessions = [[NSHashTable weakObjectsHashTable] retain];
+	if ([ModebiActiveSessions anyObject])
+	{
+		if (error)
+			*error = [NSError errorWithDomain:ModebiFreeRDPLauncherErrorDomain code:4
+			                       userInfo:@{NSLocalizedDescriptionKey: @"An RDP session is already presented"}];
+		return NO;
+	}
+
 	if (host.length == 0)
 	{
 		if (error)
@@ -102,6 +121,8 @@ static NSString *const ModebiFreeRDPLauncherErrorDomain = @"systems.paperweight.
 		return NO;
 	}
 
+	[sessionViewController setEventHandler:eventHandler];
+	[ModebiActiveSessions addObject:sessionViewController];
 	UINavigationController *navigationController =
 	    [[UINavigationController alloc] initWithRootViewController:sessionViewController];
 	[sessionViewController release];

@@ -7,8 +7,8 @@ struct ModebiApp: App {
   @State private var appState = ModebiAppState(
     client: FreeRDPAdapter(
       certificatePolicy: .allowUnverifiedForLocalSpikeOnly,
-      launchSession: { draft in
-        try await ModebiFreeRDPSessionLauncher.present(draft)
+      launchSession: { draft, sink in
+        try await ModebiFreeRDPSessionLauncher.present(draft, eventSink: sink)
       }
     )
   )

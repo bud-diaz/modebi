@@ -20,7 +20,9 @@
 	UIButton *_modebiKeyboardButton;
 	UIButton *_modebiCloseButton;
 	NSMutableString *_modebiDiagnosticText;
+	BOOL _modebiTerminal;
 }
+- (void)modebiEmitEvent:(ModebiRDPSessionEvent)event message:(NSString *)message;
 @end
 
 static NSString *ModebiRDPDebugLogPath(void)
@@ -133,6 +135,30 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 
 @implementation ModebiFreeRDPDiagnosticSessionViewController
 
+@synthesize eventHandler = _eventHandler;
+
+- (void)modebiEmitEvent:(ModebiRDPSessionEvent)event message:(NSString *)message
+{
+	// FreeRDP delegate callbacks can arrive off-main. Serialize state and UIKit teardown.
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (_modebiTerminal) return;
+		if (event != ModebiRDPSessionEventConnected) _modebiTerminal = YES;
+		if (_eventHandler) _eventHandler(event, message);
+		if (_modebiTerminal) [self dismissViewControllerAnimated:YES completion:nil];
+	});
+}
+
+- (void)modebiEndActiveSession
+{
+	if (![NSThread isMainThread]) {
+		dispatch_async(dispatch_get_main_queue(), ^{ [self modebiEndActiveSession]; });
+		return;
+	}
+	if (_modebiTerminal) return;
+	[self disconnectSession:nil];
+	[self modebiEmitEvent:ModebiRDPSessionEventDisconnected message:nil];
+}
+
 - (UIButton *)modebiOverlayButtonWithTitle:(NSString *)title action:(SEL)action
 {
 	UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -206,6 +232,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiKeyboardButton release];
 	[_modebiCloseButton release];
 	[_modebiDiagnosticText release];
+	[_eventHandler release];
 	[super dealloc];
 }
 
@@ -218,8 +245,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 - (void)modebiEndSession:(id)sender
 {
 	[self modebiRecord:@"[ModebiRDPDebug] overlayEndButtonTapped"];
-	[self disconnectSession:sender];
-	[self dismissViewControllerAnimated:YES completion:nil];
+	[self modebiEndActiveSession];
 }
 
 - (void)modebiRecord:(NSString *)line
@@ -251,6 +277,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self modebiRecord:@"[ModebiRDPDebug] sessionDidConnect"];
 	[self modebiRecord:ModebiSessionGeometryLine(@"didConnect", session)];
 	[super sessionDidConnect:session];
+	[self modebiEmitEvent:ModebiRDPSessionEventConnected message:nil];
 }
 
 - (void)sessionBitmapContextWillChange:(RDPSession *)session
@@ -317,6 +344,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self modebiRecord:ModebiSessionGeometryLine(@"didFailToConnect", session)];
 	[self modebiShowConnectionFailureMessage:message];
 	[super session:session didFailToConnect:reason];
+	[self modebiEmitEvent:ModebiRDPSessionEventFailed message:message];
 }
 
 - (void)sessionDidDisconnect:(RDPSession *)session
@@ -324,6 +352,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self modebiRecord:@"[ModebiRDPDebug] sessionDidDisconnect"];
 	[self modebiRecord:ModebiSessionGeometryLine(@"didDisconnect", session)];
 	[super sessionDidDisconnect:session];
+	[self modebiEmitEvent:ModebiRDPSessionEventDisconnected message:nil];
 }
 
 @end

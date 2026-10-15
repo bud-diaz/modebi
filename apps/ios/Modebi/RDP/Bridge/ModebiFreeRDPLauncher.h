@@ -3,7 +3,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, ModebiRDPSessionEvent) {
+    ModebiRDPSessionEventConnected,
+    ModebiRDPSessionEventFailed,
+    ModebiRDPSessionEventDisconnected
+};
+typedef void (^ModebiRDPSessionEventHandler)(ModebiRDPSessionEvent event, NSString * _Nullable message);
+
 @interface ModebiFreeRDPLauncher : NSObject
+
++ (void)dismissActiveSession;
 
 + (BOOL)presentFromViewController:(UIViewController *)presentingViewController
                       displayName:(NSString *)displayName
@@ -14,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
                              width:(NSInteger)width
                             height:(NSInteger)height
                           security:(NSInteger)security
+                      eventHandler:(ModebiRDPSessionEventHandler)eventHandler
                              error:(NSError * _Nullable * _Nullable)error;
 
 @end

@@ -33,7 +33,7 @@ struct RDPClientContractTests {
 
   @Test func freeRDPAdapterBuildsBookmarkDraftBeforeLaunch() async throws {
     var launchedDraft: FreeRDPBookmarkDraft?
-    let client = FreeRDPAdapter(launchSession: { draft in
+    let client = FreeRDPAdapter(launchSession: { draft, _ in
       launchedDraft = draft
     })
     let profile = RDPConnectionProfile(
@@ -47,11 +47,46 @@ struct RDPClientContractTests {
 
     try await client.connect(profile, password: "secret")
 
-    #expect(client.state == .connected)
+    #expect(client.state == .connecting)
     #expect(launchedDraft?.endpoint == "192.168.77.10:3390")
     #expect(launchedDraft?.username == "bud")
     #expect(launchedDraft?.width == 1280)
     #expect(launchedDraft?.height == 720)
+  }
+
+  @Test func realSessionEventsControlStateAndPermitRetry() async throws {
+    var sinks: [FreeRDPAdapter.SessionEventSink] = []
+    let client = FreeRDPAdapter(launchSession: { _, sink in sinks.append(sink) })
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
+    #expect(client.state == .connecting)
+    try await client.connect(profile, password: "secret")
+    #expect(sinks.count == 1)
+    sinks[0](.connected)
+    #expect(client.state == .connected)
+    sinks[0](.disconnected)
+    #expect(client.state == .disconnected)
+    try await client.connect(profile, password: "secret")
+    #expect(sinks.count == 2)
+    sinks[0](.connected)
+    #expect(client.state == .connecting)
+    sinks[1](.failed(message: "login rejected"))
+    #expect(client.state == .failed(message: "login rejected"))
+  }
+
+  @Test func explicitDisconnectDismissesAndIgnoresLateEvents() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    var dismissals = 0
+    let client = FreeRDPAdapter(
+      launchSession: { _, callback in sink = callback },
+      dismissSession: { dismissals += 1 }
+    )
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
+    await client.disconnect()
+    #expect(dismissals == 1)
+    sink?(.connected)
+    #expect(client.state == .disconnected)
   }
 
   @Test func freeRDPAdapterFailsClosedWhenEngineIsNotLinked() async {
