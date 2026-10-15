@@ -12,6 +12,7 @@ import SwiftUI
 /// once a session is connected -- do not wire this view's output anywhere
 /// until an equivalent hook exists for trackpad-relative input.
 struct VirtualTrackpadView: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dotOffset: CGSize = .zero
   @State private var isDragging = false
 
@@ -43,7 +44,10 @@ struct VirtualTrackpadView: View {
               dotOffset = clamped(value.translation, in: proxy.size)
             }
             .onEnded { _ in
-              withAnimation(.spring(response: 0.4, dampingFraction: 1.0)) {
+              let settleAnimation: Animation = reduceMotion
+                ? .easeOut(duration: 0.15)
+                : .spring(response: 0.4, dampingFraction: 1.0)
+              withAnimation(settleAnimation) {
                 isDragging = false
                 dotOffset = .zero
               }

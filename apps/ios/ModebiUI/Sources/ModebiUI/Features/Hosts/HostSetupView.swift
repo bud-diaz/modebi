@@ -17,6 +17,8 @@ struct HostSetupView: View {
   @State private var security: RDPConnectionSecurity = .nla
   @State private var testResult: ConnectionTestResult = .idle
   @State private var saveError: String?
+  @State private var saveSuccessTick = 0
+  @State private var saveErrorTick = 0
 
   var body: some View {
     Form {
@@ -68,6 +70,8 @@ struct HostSetupView: View {
       }
     }
     .navigationTitle("Add Ubuntu host")
+    .sensoryFeedback(.success, trigger: saveSuccessTick)
+    .sensoryFeedback(.error, trigger: saveErrorTick)
   }
 
   private func makeProfile() -> HostProfile {
@@ -98,6 +102,7 @@ struct HostSetupView: View {
     saveError = nil
     do {
       try appState.completeOnboarding(profile: makeProfile(), password: password)
+      saveSuccessTick += 1
     } catch let error as HostProfileStoreError {
       switch error {
       case .invalidHost:
@@ -107,8 +112,10 @@ struct HostSetupView: View {
       case .corruptData:
         saveError = "Couldn't read the previously saved host profile."
       }
+      saveErrorTick += 1
     } catch {
       saveError = "Couldn't save the host password. Try again."
+      saveErrorTick += 1
     }
   }
 }

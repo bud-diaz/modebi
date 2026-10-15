@@ -97,7 +97,7 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiUI/Sources/ModebiUI/App/ModebiAppState.swift": ["@Observable", "final class ModebiAppState", "inputMode", "connectionCoordinator", "completeOnboarding", "isCompanionPaired", "hostApps", "HostProfileStore", "KeychainCredentialStore"],
         "apps/ios/ModebiUI/Sources/ModebiUI/App/RootView.swift": ["TabView", "ModebiTab", "DesktopView", "OnboardingView", "hostProfile == nil", "MODEBI_RDP_AUTOLAUNCH_HOST", "onChange(of: scenePhase)", "handleScenePhase"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Onboarding/OnboardingView.swift": ["struct OnboardingView", "HostSetupView"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/HostSetupView.swift": ["struct HostSetupView", "completeOnboarding", "ConnectionTestView", "HostProfileStoreError"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/HostSetupView.swift": ["struct HostSetupView", "completeOnboarding", "ConnectionTestView", "HostProfileStoreError", "sensoryFeedback"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/ConnectionTestView.swift": ["enum ConnectionTestResult", "case idle", "case valid", "case invalid"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/HomeView.swift": ["struct HomeView", "HomeDockView", "AppGridView"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/AppGridView.swift": ["struct AppGridView", "isCompanionPaired", "hostApps", "Pair Modebi Host to unlock"],
@@ -106,8 +106,9 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode", "KeyboardToolbar", "VirtualTrackpadView", "sendShortcut"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "InputMode", "onDisconnect"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/InputMode.swift": ["enum InputMode", "directTouch", "trackpad"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/KeyboardToolbar.swift": ["struct KeyboardToolbar", "onSendShortcut", "ctrlAltDelete"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/VirtualTrackpadView.swift": ["struct VirtualTrackpadView", "DragGesture", "visual-only", "dampingFraction"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/KeyboardToolbar.swift": ["struct KeyboardToolbar", "onSendShortcut", "ctrlAltDelete", "sensoryFeedback"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/VirtualTrackpadView.swift": ["struct VirtualTrackpadView", "DragGesture", "visual-only", "dampingFraction", "accessibilityReduceMotion"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Shared/PressScaleButtonStyle.swift": ["struct PressScaleButtonStyle", "accessibilityReduceMotion"],
         "apps/ios/ModebiTests/AppTargetPackageWiringTests.swift": ["@Test", "appTargetWiresModebiCoreAndUI"],
     }
     for rel, needles in checks.items():

@@ -14,6 +14,8 @@ struct KeyboardToolbar: View {
   var onSendShortcut: (RDPKeyboardShortcut) -> Void
   var onToggleKeyboard: () -> Void
 
+  @State private var ctrlAltDeleteTick = 0
+
   var body: some View {
     HStack(spacing: 16) {
       VStack(spacing: 8) {
@@ -24,6 +26,7 @@ struct KeyboardToolbar: View {
         }
         Button {
           onSendShortcut(.ctrlAltDelete)
+          ctrlAltDeleteTick += 1
         } label: {
           Text("Ctrl+Alt+Del")
             .font(.caption.weight(.semibold))
@@ -42,6 +45,7 @@ struct KeyboardToolbar: View {
     }
     .padding(12)
     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .sensoryFeedback(.impact(weight: .medium), trigger: ctrlAltDeleteTick)
   }
 
   private var arrowCluster: some View {
