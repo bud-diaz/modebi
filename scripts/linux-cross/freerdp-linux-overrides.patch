@@ -1,0 +1,69 @@
+diff --git a/client/iOS/cmake/ExternalOpenSSL.cmake b/client/iOS/cmake/ExternalOpenSSL.cmake
+index 74634bc..0000000 100644
+--- a/client/iOS/cmake/ExternalOpenSSL.cmake
++++ b/client/iOS/cmake/ExternalOpenSSL.cmake
+@@ -17,16 +17,31 @@ else()
+   set(_ossl_cc_extra "-miphoneos-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+ endif()
+ 
+-execute_process(COMMAND xcode-select -print-path OUTPUT_VARIABLE _xcode_dev OUTPUT_STRIP_TRAILING_WHITESPACE)
+-execute_process(
+-  COMMAND xcrun --sdk ${_ossl_sdk} --show-sdk-version OUTPUT_VARIABLE _ossl_sdk_ver OUTPUT_STRIP_TRAILING_WHITESPACE
+-)
+-
+-set(_ossl_cross_top "${_xcode_dev}/Platforms/${_ossl_platform}.platform/Developer")
+-set(_ossl_cross_sdk "${_ossl_platform}${_ossl_sdk_ver}.sdk")
+-set(_ossl_cc "${_xcode_dev}/usr/bin/gcc -arch ${_ossl_arch} ${_ossl_cc_extra}")
+-
+-set(_ossl_env "CROSS_TOP=${_ossl_cross_top}" "CROSS_SDK=${_ossl_cross_sdk}" "CC=${_ossl_cc}")
++if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
++  # Linux cross-build experiment: there is no Xcode/xcrun. Derive the same
++  # CROSS_TOP/CROSS_SDK layout from the extracted Darwin SDK artifact bundle
++  # instead, and point CC at the Linux-hosted clang directly (bypassing the
++  # usual "${xcode}/usr/bin/gcc" convention, which doesn't exist here).
++  get_filename_component(_ossl_sdk_dir "${CMAKE_OSX_SYSROOT}" DIRECTORY)
++  get_filename_component(_ossl_cross_top "${_ossl_sdk_dir}" DIRECTORY)
++  get_filename_component(_ossl_cross_sdk "${CMAKE_OSX_SYSROOT}" NAME)
++  set(_ossl_cc
++      "${CMAKE_C_COMPILER} --target=${_ossl_arch}-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET} -isysroot ${CMAKE_OSX_SYSROOT} ${_ossl_cc_extra}"
++  )
++  set(_ossl_env "CROSS_TOP=${_ossl_cross_top}" "CROSS_SDK=${_ossl_cross_sdk}" "CC=${_ossl_cc}"
++      "LDFLAGS=${CMAKE_SHARED_LINKER_FLAGS}"
++  )
++else()
++  execute_process(COMMAND xcode-select -print-path OUTPUT_VARIABLE _xcode_dev OUTPUT_STRIP_TRAILING_WHITESPACE)
++  execute_process(
++    COMMAND xcrun --sdk ${_ossl_sdk} --show-sdk-version OUTPUT_VARIABLE _ossl_sdk_ver
++            OUTPUT_STRIP_TRAILING_WHITESPACE
++  )
++  set(_ossl_cross_top "${_xcode_dev}/Platforms/${_ossl_platform}.platform/Developer")
++  set(_ossl_cross_sdk "${_ossl_platform}${_ossl_sdk_ver}.sdk")
++  set(_ossl_cc "${_xcode_dev}/usr/bin/gcc -arch ${_ossl_arch} ${_ossl_cc_extra}")
++  set(_ossl_env "CROSS_TOP=${_ossl_cross_top}" "CROSS_SDK=${_ossl_cross_sdk}" "CC=${_ossl_cc}")
++endif()
+ 
+ if(BUILD_SHARED_LIBS)
+   set(ARGS shared)
+diff --git a/client/iOS/cmake/ExternalFreeRDP.cmake b/client/iOS/cmake/ExternalFreeRDP.cmake
+--- a/client/iOS/cmake/ExternalFreeRDP.cmake
++++ b/client/iOS/cmake/ExternalFreeRDP.cmake
+@@ -8,6 +8,19 @@ if(WITH_OPENSSL)
+   endif()
+ endif()
+ 
++if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND WITH_OPENSSL)
++  # Linux cross-build experiment: find_library's CMAKE_FIND_ROOT_PATH-prefixed
++  # search only tries "<root>/usr/lib"-style suffixes, but our OpenSSL install
++  # puts libcrypto/libssl directly in Frameworks/ (flat). Give explicit hints
++  # instead of relying on the generic root-path search.
++  list(APPEND SSL_ARGS
++       -DOPENSSL_ROOT_DIR:PATH=${DEPS_INSTALL_DIR}
++       -DOPENSSL_CRYPTO_LIBRARY:FILEPATH=${DEPS_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}/libcrypto.dylib
++       -DOPENSSL_SSL_LIBRARY:FILEPATH=${DEPS_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}/libssl.dylib
++       -DOPENSSL_INCLUDE_DIR:PATH=${DEPS_INSTALL_DIR}/${CMAKE_INSTALL_INCLUDEDIR}
++  )
++endif()
++
+ if(WITH_CJSON)
+   list(APPEND SSL_ARGS -DWITH_CJSON_REQUIRED=ON)
+ else()

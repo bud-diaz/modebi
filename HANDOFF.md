@@ -11,6 +11,73 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-14 Proved a Linux-native cross-build for FreeRDP's iOS client, while t640 kept dropping off the network
+
+Separate from (and not a replacement for) Task 0.2's t640/Xcode pipeline: while
+t640 cycled through repeated freezes/network drops this session (see entries
+below — a hardware/driver issue, not something these build attempts caused),
+investigated whether FreeRDP's `client/iOS` demo app could be built entirely
+on this Linux machine instead, using the Swift toolchain + Darwin SDK bundle
+already provisioned for `xtool`. It worked, end to end:
+
+- Cross-compiled FreeRDP + OpenSSL + every Objective-C bridge file for
+  arm64-apple-ios using a custom CMake toolchain (clang + `ld64.lld` +
+  `libclang_rt.ios.a` for the `__isPlatformVersionAtLeast` builtin clang
+  emits for `@available(...)` checks — not present in the SDK's own `.tbd`
+  stubs). Needed two small Linux-gated CMake overrides (`CMAKE_HOST_SYSTEM_NAME
+  STREQUAL "Linux"`) since FreeRDP's own `ExternalOpenSSL.cmake`/
+  `ExternalFreeRDP.cmake` assume `xcrun`/Xcode-specific paths and CMake's
+  generic `CMAKE_FIND_ROOT_PATH`-prefixed `find_library` search (which only
+  tries `<root>/usr/lib`-style suffixes, not the flat `Frameworks/` layout
+  our OpenSSL install actually uses).
+- `FixupBundle.cmake`'s `fixup_bundle` call doesn't support `.app` bundles
+  outside the Xcode generator ("*NOT* handled - .app directory case");
+  worked around by hand-copying the needed dylibs into the bundle and
+  writing a from-scratch Mach-O load-command patcher (`fix_install_names.py`,
+  since there's no `install_name_tool` on Linux) to rewrite absolute
+  build-path dependency/ID strings to `@rpath/...`.
+- The resulting signed `.app` (via `xtool install`, which handles signing
+  itself using its own Apple Developer Services auth — not Modebi's
+  team/provisioning) installed and crashed instantly on launch:
+  `NSInternalInconsistencyException`, `'Could not load NIB in bundle: ...
+  with name 'BookmarkListView''`. Root cause: raw `.xib` files were being
+  copied into the bundle uncompiled — Xcode normally runs `ibtool --compile`
+  as an automatic build-phase step that this plain Ninja/CMake build never
+  replicated. Compiled the five `.xib` files to `.nib` on t640 directly via
+  `ibtool` (a few seconds, not a build — low risk, see the freeze entries
+  below for why that distinction mattered), copied them back, reinstalled.
+  **The app launched successfully** on the physical iPhone.
+- Everything reusable from this (toolchain file, the install-name patcher,
+  and the FreeRDP CMake overrides as a separate not-yet-merged overlay
+  patch) is committed under `scripts/linux-cross/`; see its `README.md` for
+  the full recipe and — importantly — what this does **not** prove (nothing
+  about Modebi's own app/bridge was built this way; `ld64.lld` itself warns
+  it doesn't fully support iOS linking, and this is one binary's worth of
+  evidence, not a guarantee).
+- The CMake overrides are host-gated no-ops on macOS, so folding them into
+  the official `0001-ios-integration.patch` should be safe, but wasn't done
+  yet — regenerating that combined patch needs the same byte-identical
+  `git diff` dance documented in the patch-fix entry below, which needs
+  t640 stable long enough to do it, which it wasn't this session.
+
+t640 itself kept dropping during this same window, independent of the Linux
+work above: a **fourth** freeze (idle, shortly after a successful Makefiles
+configure — likely Spotlight re-indexing the freshly-cloned FreeRDP tree,
+mitigated afterward with `.metadata_never_index` markers; see the
+third-freeze entry below), a **fifth** freeze (during the actual bounded
+`make -j1` build itself, this time with the Spotlight mitigation already in
+place, so that wasn't sufficient either), and a **sixth** full network drop
+mid-`git clone` while idle-ish (regenerating the official patch on t640,
+below). Bud confirmed this network-drop pattern predates Modebi entirely and
+matches `~/t640-hackintosh/STATUS.md`'s documented "native compilation
+destabilizes the Realtek NIC under CPU load" finding, plus a separately
+noted "network drops unpredictably, independent of load" pattern in that
+project's own `HANDOFF.md`. Given this, **do not keep attempting the t640
+Makefiles build as the main path without the user present to physically
+power-cycle between attempts** — it is a known, pre-existing hardware/driver
+instability, not something fixable from the Modebi repo, and the Linux path
+above is the more productive place to invest further effort for now.
+
 ### 2026-10-14 Third t640 freeze during Task 0.2 framework build; switched to Makefiles generator
 
 With t640 back up, staged a fresh Modebi snapshot at `~/modebi-task02` and launched the
