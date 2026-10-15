@@ -146,12 +146,32 @@ def check_host_companion_scaffold() -> None:
     checks = {
         "host/Cargo.toml": ["[workspace]", "modebid", "modebi-cli", "axum", "tokio", "uuid"],
         "host/modebid/Cargo.toml": ["name = \"modebid\"", "tower-http", "tempfile"],
-        "host/modebid/src/main.rs": ["/v1/health", "/v1/capabilities", "/v1/apps", "MODEBID_BIND", "MODEBI_DEV_TOKEN", "require_bearer"],
-        "host/modebid/src/auth.rs": ["missing_token", "invalid_token", "Bearer ", "subtle_constant_time_eq"],
+        # main.rs is now just process wiring (control socket + HTTP server); the
+        # router/endpoints/state live in lib.rs so they're testable from
+        # host/modebid/tests/*.rs without a running process (Task 3.3 replaced
+        # the MODEBI_DEV_TOKEN stub with real pairing.rs-backed tokens).
+        "host/modebid/src/main.rs": ["MODEBID_BIND", "bind_control_socket", "PairingManager", "router"],
+        "host/modebid/src/lib.rs": [
+            "/v1/health", "/v1/capabilities", "/v1/apps", "/v1/pair",
+            "/v1/apps/:id/launch", "/v1/files", "/v1/terminal/sessions",
+            "require_bearer", "struct AppState",
+        ],
+        "host/modebid/src/auth.rs": ["missing_token", "invalid_token", "Bearer ", "require_bearer", "PairingManager"],
         "host/modebid/src/apps.rs": ["DesktopApp", "parse_desktop_entry", "NoDisplay", "Terminal", "/usr/share/applications"],
+        "host/modebid/src/pairing.rs": ["PairingManager", "CREATE_PAIRING_CODE", "verify_token", "expires_in_seconds"],
+        "host/modebid/src/launch.rs": ["LaunchService", "GtkLaunchBackend", "gtk-launch"],
+        "host/modebid/src/files.rs": ["FileService", "DirectoryListing", "TextFile"],
+        "host/modebid/src/terminal.rs": ["TerminalManager", "TerminalSession"],
+        "host/modebid/tests/pairing.rs": ["expired_pairing_code_is_rejected", "pairing_code_is_single_use_and_token_authenticates"],
+        "host/modebid/tests/launch.rs": ["launches_only_an_exact_discovered_desktop_id", "rejects_unsafe_and_non_launchable_discovered_entries"],
+        "host/modebid/tests/files.rs": ["rejects_traversal_hidden_paths_and_symlink_escape", "lists_visible_entries_and_reads_bounded_text"],
+        "host/modebid/tests/terminal.rs": ["terminal_manager_enforces_one_attachment_and_releases_cleanly", "websocket_runs_commands_and_releases_session_after_exit"],
         "host/modebi-cli/Cargo.toml": ["name = \"modebi-cli\"", "name = \"modebi\""],
-        "host/modebi-cli/src/main.rs": ["modebi pair", "MODEBI_DEV_TOKEN", "host_url=http://127.0.0.1:8765"],
-        "shared/api/modebi-openapi.yaml": ["/v1/health", "/v1/capabilities", "/v1/apps", "bearerAuth"],
+        "host/modebi-cli/src/main.rs": ["modebi pair", "CREATE_PAIRING_CODE", "host_url="],
+        "shared/api/modebi-openapi.yaml": [
+            "/v1/health", "/v1/capabilities", "/v1/apps", "/v1/pair",
+            "/v1/apps/{id}/launch", "/v1/files", "/v1/terminal/sessions", "bearerAuth",
+        ],
     }
     for rel, needles in checks.items():
         path = ROOT / rel
