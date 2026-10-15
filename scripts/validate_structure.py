@@ -107,7 +107,7 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "InputMode", "onDisconnect"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/InputMode.swift": ["enum InputMode", "directTouch", "trackpad"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/KeyboardToolbar.swift": ["struct KeyboardToolbar", "onSendShortcut", "ctrlAltDelete"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/VirtualTrackpadView.swift": ["struct VirtualTrackpadView", "DragGesture", "visual only"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/VirtualTrackpadView.swift": ["struct VirtualTrackpadView", "DragGesture", "visual-only", "dampingFraction"],
         "apps/ios/ModebiTests/AppTargetPackageWiringTests.swift": ["@Test", "appTargetWiresModebiCoreAndUI"],
     }
     for rel, needles in checks.items():
