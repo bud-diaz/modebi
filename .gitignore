@@ -29,3 +29,6 @@ __pycache__/
 
 # Rust
 /host/target/
+
+# Packaging artifacts
+*.deb

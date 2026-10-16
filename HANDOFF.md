@@ -2,12 +2,21 @@
 
 ## Current status
 
-Modebi is in early MVP implementation. The product plan lives in:
+As of 2026-10-16, all six MVP phases in the implementation plan have been
+built and closed out with real device evidence (see the dated entries below
+and in `docs/host-compatibility-matrix.md`). Two known open bugs remain:
+background/foreground does not auto-reconnect (regression, see the
+2026-10-16 Phase 6 entry), and clipboard does not work. The product plan
+lives in:
 
 - `Modebi_Product_ Concept.md`
-- `.hermes/plans/2026-10-12_003519-modebi-mvp-implementation-plan.md`
+- `docs/2026-10-12_003519-modebi-mvp-implementation-plan.md`
 
-The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still `/home/bud/modebi`, and it gets rsynced to the t640 for builds.
+The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is
+`/home/bud/modebi` on potna itself (this agent runs directly on potna, no
+SSH hop needed) -- it also used to get rsynced to the t640 for iOS builds
+before the Linux-cross (`xtool`) path existed; see
+`scripts/linux-cross/README.md`.
 
 ## Completed
 
@@ -1388,27 +1397,93 @@ For future iOS build/signing, sync to the t640 Hackintosh and run build commands
 - `/home/bud/t640-hackintosh/HANDOFF.md`
 - `/home/bud/t640-hackintosh/paper-holster-release-build.md`
 
-## Next work
+## Next work and Open blockers (superseded)
 
-1. Run `cd host && cargo test` on a machine with Rust/Cargo installed; fix any compile issues before wiring iOS to the API.
-2. Replace the temporary `MODEBI_DEV_TOKEN` path with real expiring one-time pairing codes:
-   - `modebi pair` creates/prints a short code;
-   - iOS submits the code;
-   - `modebid` returns a long bearer token;
-   - used/expired codes fail clearly.
-3. Add `POST /v1/apps/{id}/launch` using a safe allowlist from discovered `.desktop` IDs, preferably `gtk-launch <desktop-id>` first.
-4. Sync the companion scaffold to the Ubuntu host and manually verify:
-   - `GET /v1/health` without auth;
-   - protected endpoints reject missing auth;
-   - protected endpoints accept the dev token;
-   - `/v1/apps` returns recognizable GNOME apps.
-5. After host API validation, start iOS `ModebiBridgeClient` against the OpenAPI contract and feed fake/real host apps into the native Home grid.
-6. Only begin files/terminal/session APIs after pairing and app launch boundaries are validated.
+Everything in this section as originally written (Rust companion not started,
+dev-token pairing, no `.deb`, "cargo not installed") describes the state as of
+roughly 2026-10-12/13, before Phase 3 (Rust companion), Phase 4 (iOS
+integration), and Phase 5 (`.deb` packaging) were all built and verified. See
+`docs/host-compatibility-matrix.md` for the dated evidence trail and the
+2026-10-16 entries below for the current state. Left unedited above for
+historical continuity; do not treat it as current.
 
-## Open blockers
+## 2026-10-16 — Phase 5 closed: real `.deb` install on potna
 
-- Rust compile/test validation has not run in this Linux environment because `cargo` is not installed.
-- The companion currently has a developer-token flow, not the real five-minute one-time pairing-code flow.
-- App launching is intentionally not implemented yet; `/v1/apps` only discovers launchable app metadata.
-- Companion host behavior has not been manually tested on the Ubuntu desktop/RDP session yet.
-- No Rust companion package/service work has started.
+This agent is running directly on potna (confirmed via `hostname`). Audited
+the repo against `docs/2026-10-12_003519-modebi-mvp-implementation-plan.md`
+end to end first; found Phases 0-4 solidly done and device-verified, Phase 5
+one step short (`.deb` built/inspected but never actually `apt install`ed —
+the running `modebid` was a hand-rolled `systemctl --user` dev unit), Phase 6
+essentially unstarted (`scripts/ubuntu/verify-rdp.sh` never written, no
+consolidated Task 6.2 journey record, no Task 6.3 dogfood doc).
+
+Closed Phase 5 Task 5.1 with Bud:
+- Built `modebi-host_0.1.0_amd64.deb` from `host/packaging/debian/*` (same
+  recipe as `scripts/ubuntu/setup-test-host.sh`), staged
+  `~/Desktop/install-modebi-host.sh` for Bud to run the one privileged step
+  himself (`sudo apt-get install`).
+- Bud ran it. `dpkg -s modebi-host` → installed; `systemctl --global
+  is-enabled modebid` → enabled.
+- Found and fixed two real bugs in the dev→real transition (full account in
+  `docs/host-compatibility-matrix.md`'s matching 2026-10-16 entry): the
+  leftover dev unit file at `~/.config/systemd/user/modebid.service` shadowed
+  the packaged `/usr/lib/systemd/user/modebid.service` (systemd resolves user
+  units from `~/.config` before `/usr/lib`, regardless of `--global enable`);
+  and the `MODEBID_BIND`/`MODEBID_PUBLIC_URL` env override only lived in a
+  `/run`-based (tmpfs, non-persistent) drop-in, not a persistent
+  `~/.config/systemd/user/modebid.service.d/` one.
+- After fixing both and restarting: real `/usr/bin/modebid` running, listening
+  on `0.0.0.0:8765`, health check OK, `modebi pair` (now resolving to
+  `/usr/bin/modebi` after removing the superseded `~/.local/bin` dev copies)
+  issuing real one-time codes. Phase 5 is closed.
+
+Moving on to Phase 6 next (see further entries below as they land).
+
+## 2026-10-16 — Phase 6 closed: verify-rdp.sh, full live journey, dogfood verdict
+
+Full account in `docs/host-compatibility-matrix.md`'s matching 2026-10-16
+entries and `docs/mvp-dogfood-results.md`. Summary:
+
+- **Task 6.1**: wrote `scripts/ubuntu/verify-rdp.sh`. Found and fixed two bugs
+  in the script itself before trusting it (`pgrep -x` silently failing on a
+  >15-char process name; `loginctl` session lookup matching the wrong
+  session). Confirmed GRD's actually-negotiated port is `3390`, not the
+  `3389` `grdctl status` reports as configured -- a second GRD instance
+  (uid 980, unrelated) already holds `3389`.
+- **Task 6.2**: ran the full 15-step journey live, Bud on his physical
+  iPhone, this agent watching potna-side logs after each step. 13 of 15
+  steps verified for real in one continuous pass. **Found a real
+  regression**: backgrounding the app for 30s and then 60s produced no
+  disconnect/reconnect at all (no `"Network or intentional disconnect"` log
+  line either time), contradicting the 2026-10-15 matrix entry's claim.
+  Ruled out a stale build (reinstalled earlier the same day). The explicit
+  Disconnect button, which calls the same underlying `client.disconnect()`,
+  worked correctly and produced the expected log line -- so the bug is
+  specifically in the `scenePhase == .background` → `handleScenePhase` →
+  `suspendForBackground()` path, not RDP disconnect in general. Not
+  root-caused yet; needs a follow-up session with time to instrument
+  `ConnectionCoordinator`/`RootView`'s scenePhase wiring directly. Also
+  resolved two long-standing `TBD` matrix cells with real negative/positive
+  results: clipboard confirmed **not working** (phone→remote paste failed
+  despite the CLIPRDR channel negotiating at connect time), session type
+  confirmed **mirrored** (potna's physical monitor showed the same content
+  as the phone).
+- **Task 6.3**: immediately after, Bud connected RDM (a generic RDP client)
+  to the same potna host and repeated three core tasks through the full
+  remote-desktop UI. Result: Modebi took ~1 tap per task (launch an app,
+  open Terminal, open Files) vs. RDM's 5-8 taps, with RDM's remote-rendered
+  terminal/file-manager text small enough that Bud needed to zoom to read
+  it. Decision-gate verdict in `docs/mvp-dogfood-results.md`: **yes,
+  obviously easier** for the app-launch and terminal/files workflows the
+  gate is about -- proceed, but fix the background-reconnect regression and
+  clipboard first.
+
+**Next work**: root-cause the background-reconnect regression (most likely
+candidate: instrument whether `RootView`'s `.onChange(of: scenePhase)` Task
+is actually completing before the app suspends, vs. getting cancelled
+partway through `client.disconnect()`); investigate clipboard (the CLIPRDR
+channel negotiates but nothing is forwarded -- check whether `FreeRDPAdapter`
+wires `RDPGFX`/`CLIPRDR` callbacks to `UIPasteboard` at all, since this may
+simply never have been implemented rather than regressed); 24.04 LTS rows in
+the compatibility matrix are still untested, only 26.04 (potna) has real
+evidence.

@@ -34,7 +34,7 @@ python3 -m unittest discover -s tests -p 'test_validate_freerdp_spike.py' -v
 python3 scripts/validate_freerdp_spike.py
 ```
 
-Still untested: rotation/dynamic resize, background/foreground reconnect, clipboard and host-app launch visibility. Keep steps 6, 8, 11–12, 15 below open; test on-device and capture dated evidence before marking them passed. The potna Ubuntu 26.04 GRD row in `docs/host-compatibility-matrix.md` is partial; GRD-served display server and mirrored/independent session type remain unknown. The 24.04 planned rows remain untested.
+**2026-10-16 update — superseded by a real consolidated run.** The paragraph above describes the state before Task 6.2 was actually run end to end; see `docs/host-compatibility-matrix.md`'s 2026-10-16 entries for the full account. Current status of the steps below: 1-4, 6-7, 9-14 verified live on potna with a real iPhone in one continuous pass. Step 5 (background/foreground reconnect) is **not** passing -- a real regression was found (no disconnect/reconnect on backgrounding, despite the 2026-10-15 entry's claim; explicit disconnect in step 15 still works correctly). Step 15 (disconnect/reconnect) passes for the *explicit* disconnect button; the implicit background-triggered path is the step-5 regression. Clipboard is confirmed **not working** (was previously untested, not merely unconfirmed). Session type is confirmed **mirrored**. The 24.04 planned rows in the compatibility matrix remain untested -- everything verified so far is on potna's 26.04 LTS.
 
 ## MVP end-to-end journey
 
