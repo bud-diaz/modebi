@@ -25,10 +25,22 @@ public final class FakeModebiBridgeClient: ModebiBridgeClient {
   public var launchAppResult: Result<LaunchResponse, Error> = .success(
     LaunchResponse(status: "launched", appId: "fake.app")
   )
+  public var listFilesResult: Result<DirectoryListing, Error> = .success(
+    DirectoryListing(path: "/home/bud", entries: [])
+  )
+  public var readFileResult: Result<TextFileResponse, Error> = .success(
+    TextFileResponse(path: "/home/bud/fake.txt", content: "fake contents", size: 13)
+  )
+  public var createTerminalSessionResult: Result<TerminalSession, Error> = .success(
+    TerminalSession(id: UUID(), streamPath: "/v1/terminal/sessions/fake/stream")
+  )
 
   public private(set) var pairedCodes: [String] = []
   public private(set) var launchedAppIDs: [String] = []
   public private(set) var capturedTokens: [String] = []
+  public private(set) var listedPaths: [String?] = []
+  public private(set) var readPaths: [String] = []
+  public private(set) var terminalAcknowledgements: [Bool] = []
 
   public init() {}
 
@@ -55,5 +67,25 @@ public final class FakeModebiBridgeClient: ModebiBridgeClient {
     capturedTokens.append(token)
     launchedAppIDs.append(id)
     return try launchAppResult.get()
+  }
+
+  public func listFiles(baseURL: URL, token: String, path: String?) async throws -> DirectoryListing {
+    capturedTokens.append(token)
+    listedPaths.append(path)
+    return try listFilesResult.get()
+  }
+
+  public func readFile(baseURL: URL, token: String, path: String) async throws -> TextFileResponse {
+    capturedTokens.append(token)
+    readPaths.append(path)
+    return try readFileResult.get()
+  }
+
+  public func createTerminalSession(
+    baseURL: URL, token: String, acknowledgeHostControl: Bool
+  ) async throws -> TerminalSession {
+    capturedTokens.append(token)
+    terminalAcknowledgements.append(acknowledgeHostControl)
+    return try createTerminalSessionResult.get()
   }
 }

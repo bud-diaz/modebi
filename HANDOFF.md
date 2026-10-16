@@ -11,6 +11,130 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-16 Terminal/Files companion UI: built, real bug found and fixed, verified live on-device
+
+Closes the real blocker flagged at the end of Phase 5/6 scoping: Task 6.2's
+full user journey needs native Terminal (`pwd`/`uname -a`) and Files
+(browse home dir) on the iOS side, which didn't exist. `host/modebid`'s
+`terminal.rs`/`files.rs` were already real and tested (Phase 3); nothing
+on the iOS side ever called them. Scope confirmed with Bud first:
+minimal terminal (raw scrolling output + one command line, no ANSI/VT100
+parsing -- matches the original plan's own "no terminal multiplexing UI
+yet" note) and a "can't preview" placeholder for non-text files, both
+picked over the fancier alternatives.
+
+**ModebiCore additions:**
+- `Bridge/ModebiBridgeModels.swift`: `FileEntry`/`DirectoryListing`/
+  `TextFileResponse`/`ReadFileRequest`/`CreateTerminalRequest`/
+  `TerminalSession`, mirroring `files.rs`/`terminal.rs`'s wire shapes.
+- `ModebiBridgeClient` (protocol + real + fake): `listFiles`/`readFile`/
+  `createTerminalSession` added alongside the existing methods.
+- New `Terminal/` directory: `TerminalTransport` protocol (separate from
+  `ModebiBridgeClient` since it's a persistent WebSocket connection, not
+  request/response -- mirrors why `RDPClient` is its own protocol),
+  `URLSessionTerminalTransport` (real), `FakeTerminalTransport` (test
+  double, same shape as `FakeRDPClient`).
+- `Services/TerminalCoordinator.swift` and `Services/FilesCoordinator.swift`,
+  parallel to `CompanionCoordinator`. Files is stateless beyond
+  `lastError` (view owns its own navigation path); Terminal owns real
+  connection-state (`idle`/`connecting`/`connected`/`failed`) and an
+  `output` string.
+- `ModebiBridgeError` gained a shared `static func wrapping(_:)`, replacing
+  three near-identical private copies across `CompanionCoordinator`/
+  `FilesCoordinator`/`TerminalCoordinator`.
+
+**ModebiUI additions:** `Features/Terminal/TerminalView.swift`
+(host-control warning gate, then scrolling output + command field),
+`Features/Files/FilesBrowserView.swift` (+ `FilePreviewView`, recursive
+`NavigationLink` for subdirectories). `AppGridView`'s Terminal/Files icons
+(disabled placeholders since Track A) now actually wire to these.
+
+**Real bug found while verifying on-device, fixed before the feature
+could be tested:** this agent's own `modebi pair`/curl testing throughout
+the session kept replacing the one active companion token `modebid` keeps
+(see `docs/security.md`), silently invalidating the phone's stored token.
+The app showed "Host Paired" from a dead, restored token with no error
+anywhere and no way back into `PairHostView` (its icon disables itself
+once `isPaired` is true). Fixed in `CompanionCoordinator`: auto-clears
+pairing state on any `.unauthorized` response instead of failing silently
+forever, plus an explicit "Unpair" button in `SettingsView` as a manual
+escape hatch. 3 new tests cover both the auto-recovery and manual path.
+
+**Verified for real on-device** (full account in `docs/host-compatibility-
+matrix.md`'s matching 2026-10-16 entry): re-paired after the fix, host
+apps populated correctly. Terminal showed a genuine `bud@potna:~$` shell
+prompt through the real WebSocket PTY -- the only verification
+`URLSessionTerminalTransport` has ever gotten, since WebSocket tasks
+don't actually work on Linux's `swift-corelibs-foundation` at all
+(confirmed directly: `NSURLErrorUnsupportedURL` regardless of scheme),
+so this couldn't be tested any other way. Files showed potna's real home
+directory and opened a real file preview. `ModebiCore` test suite: 80/80
+green (3 new for the unpair/auto-recovery fix), real iOS SDK cross-compile
+still clean.
+
+### 2026-10-16 DesktopView: real keyboard-dismiss fix shipped; portrait-clipping bug investigated at length, tabled unresolved
+
+On-device follow-up to the 2026-10-15 entries below, driven entirely by
+screenshots from Bud's physical iPhone 14 since this agent has no way to
+see the screen directly.
+
+**Fixed and confirmed working on-device:** `DesktopView`'s RDP connection
+form had no way to dismiss the keyboard -- no `Done` button, no tap-outside
+handling -- which also blocked switching tabs while a field was focused,
+since nothing in that layout provides keyboard avoidance either. Added
+`@FocusState` with a `Field` enum covering all five fields and a
+`ToolbarItemGroup(placement: .keyboard)` "Done" button that clears focus.
+Bud confirmed this fixed it after a fresh install.
+
+**Not fixed, tabled for later:** `connectionCard`'s content renders wider
+than the actual screen in portrait specifically (fine in landscape), with
+text clipped on both edges. Spent eight device round-trips on this with
+real empirical measurement, not guessing after the first two misses:
+
+- Added `GeometryReader`-based debug overlays reporting actual measured
+  sizes at each level of the view hierarchy, confirmed via screenshots:
+  `TabView` content and `HomeView`'s content both correctly measure
+  `390x*` (matching `UIScreen.main.bounds` exactly, also confirmed
+  directly via `UIScreen`/`UIWindowScene`/key-window inspection -- all
+  correctly report `390x844`). `DesktopView`'s `connectionCard`
+  consistently measured `442x*`, and its parent `ZStack` `474x*`
+  (`442 + 2*16pt` padding, exactly) -- so the window/UIKit layer is
+  provably fine; the inflation is specific to `DesktopView`'s own SwiftUI
+  view tree, and specifically inside `connectionCard`, not elsewhere in
+  the app (`HomeView`, also wrapped in its own `NavigationStack`, measures
+  correctly).
+- Switched from numeric overlays to `.border()` outlining every row,
+  which visually confirmed: the outer container (white border) matches
+  the real screen bounds exactly; `connectionCard` (red border) overflows
+  past it on both sides regardless.
+- **Tested and ruled out, each confirmed ineffective on-device:**
+  constraining the Port/Display-name `HStack`'s two `TextField`s to
+  `.frame(maxWidth: .infinity)` each (zero visible change); switching the
+  four-option `Picker` from `.pickerStyle(.segmented)` to `.pickerStyle(.menu)`
+  (picker itself became visibly compact, card overflow unchanged);
+  explicitly constraining every `Text`/`TextField`/`SecureField` row to
+  `.frame(maxWidth: .infinity, alignment: .leading)` individually rather
+  than relying on the VStack to cascade a width down (no change). All
+  three of these individually-reasonable fixes are still in the code
+  (harmless, arguably more correct regardless) except the picker style,
+  which was reverted back to `.segmented` since changing it didn't help
+  and wasn't an approved design change -- just a debug experiment.
+- **Still unknown:** what specifically inside `connectionCard` has a
+  non-shrinkable minimum width of ~442pt. Every obvious candidate (the
+  two-field row, the segmented picker, unconstrained `Text` wrapping) has
+  been tested in isolation and ruled out. Next person picking this up
+  should bisect further by deleting half of `connectionCard`'s content at
+  a time (binary search) rather than guessing at individual elements --
+  that wasn't tried here due to session time, not because it's a bad next
+  step.
+- Debug instrumentation (all `GeometryReader`/`.border()` additions) has
+  been fully removed; only the genuine keyboard fix and the
+  (non-load-bearing but harmless) explicit frame constraints remain.
+
+Bud's call: tabled rather than continuing to burn device round-trips.
+Terminal/Files verification (Task 4.1+'s new UI, built but not yet
+device-tested) is next.
+
 ### 2026-10-15 Real end-to-end device verification -- closes the long-standing app-launch-visibility gap
 
 Direct continuation of the entry below, now with Bud's physical iPhone 14

@@ -205,4 +205,108 @@ struct ModebiBridgeClientTests {
       try await makeClient().launchApp(baseURL: baseURL, token: "tok-123", id: "some-app")
     }
   }
+
+  @Test func listFilesWithNoPathOmitsTheQueryString() async throws {
+    let baseURL = URL(string: "http://files-root.invalid")!
+    let url = URL(string: "http://files-root.invalid/v1/files")!
+    StubURLProtocol.stub(
+      "GET", url, status: 200,
+      body: Data("{\"path\":\"/home/bud\",\"entries\":[]}".utf8)
+    )
+
+    let listing = try await makeClient().listFiles(baseURL: baseURL, token: "tok-123", path: nil)
+
+    #expect(listing.path == "/home/bud")
+    #expect(listing.entries.isEmpty)
+  }
+
+  @Test func listFilesWithPathEncodesItAsAQueryItem() async throws {
+    let baseURL = URL(string: "http://files-subdir.invalid")!
+    var components = URLComponents(string: "http://files-subdir.invalid/v1/files")!
+    components.queryItems = [URLQueryItem(name: "path", value: "/home/bud/Desktop")]
+    let url = components.url!
+    StubURLProtocol.stub(
+      "GET", url, status: 200,
+      body: Data(
+        """
+        {"path":"/home/bud/Desktop","entries":[{"name":"notes.txt","path":"/home/bud/Desktop/notes.txt","kind":"file","size":12}]}
+        """.utf8
+      )
+    )
+
+    let listing = try await makeClient().listFiles(baseURL: baseURL, token: "tok-123", path: "/home/bud/Desktop")
+
+    #expect(listing.entries.count == 1)
+    #expect(listing.entries[0].kind == "file")
+    #expect(listing.entries[0].size == 12)
+  }
+
+  @Test func readFileSendsPathInBodyAndDecodesContent() async throws {
+    let baseURL = URL(string: "http://files-read.invalid")!
+    let url = URL(string: "http://files-read.invalid/v1/files/read")!
+    StubURLProtocol.stub(
+      "POST", url, status: 200,
+      body: Data("{\"path\":\"/home/bud/notes.txt\",\"content\":\"hello\",\"size\":5}".utf8)
+    )
+
+    let file = try await makeClient().readFile(baseURL: baseURL, token: "tok-123", path: "/home/bud/notes.txt")
+
+    #expect(file.content == "hello")
+    let sent = StubURLProtocol.requestsMade("POST", url)
+    let body = try JSONDecoder().decode(ReadFileRequest.self, from: sent.first?.httpBody ?? Data())
+    #expect(body.path == "/home/bud/notes.txt")
+  }
+
+  @Test func readFileUnsupportedTypeSurfacesTheServerError() async throws {
+    let baseURL = URL(string: "http://files-read-binary.invalid")!
+    let url = URL(string: "http://files-read-binary.invalid/v1/files/read")!
+    StubURLProtocol.stub(
+      "POST", url, status: 415,
+      body: Data("{\"error\":\"not_utf8\",\"message\":\"Not a text file.\"}".utf8)
+    )
+
+    await #expect(throws: ModebiBridgeError.server(
+      status: 415, error: "not_utf8", message: "Not a text file."
+    )) {
+      try await makeClient().readFile(baseURL: baseURL, token: "tok-123", path: "/home/bud/photo.jpg")
+    }
+  }
+
+  @Test func createTerminalSessionSendsAcknowledgementAndDecodesSession() async throws {
+    let baseURL = URL(string: "http://terminal-create.invalid")!
+    let url = URL(string: "http://terminal-create.invalid/v1/terminal/sessions")!
+    let sessionID = UUID()
+    StubURLProtocol.stub(
+      "POST", url, status: 201,
+      body: Data(
+        """
+        {"id":"\(sessionID.uuidString)","streamPath":"/v1/terminal/sessions/\(sessionID.uuidString)/stream"}
+        """.utf8
+      )
+    )
+
+    let session = try await makeClient().createTerminalSession(
+      baseURL: baseURL, token: "tok-123", acknowledgeHostControl: true
+    )
+
+    #expect(session.id == sessionID)
+    let sent = StubURLProtocol.requestsMade("POST", url)
+    let body = try JSONDecoder().decode(CreateTerminalRequest.self, from: sent.first?.httpBody ?? Data())
+    #expect(body.acknowledgeHostControl)
+  }
+
+  @Test func createTerminalSessionBusySurfacesTheServerError() async throws {
+    let baseURL = URL(string: "http://terminal-busy.invalid")!
+    let url = URL(string: "http://terminal-busy.invalid/v1/terminal/sessions")!
+    StubURLProtocol.stub(
+      "POST", url, status: 409,
+      body: Data("{\"error\":\"terminal_busy\",\"message\":\"A terminal session already exists.\"}".utf8)
+    )
+
+    await #expect(throws: ModebiBridgeError.server(
+      status: 409, error: "terminal_busy", message: "A terminal session already exists."
+    )) {
+      try await makeClient().createTerminalSession(baseURL: baseURL, token: "tok-123", acknowledgeHostControl: true)
+    }
+  }
 }

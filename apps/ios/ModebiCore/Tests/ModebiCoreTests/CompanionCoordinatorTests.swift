@@ -90,4 +90,56 @@ struct CompanionCoordinatorTests {
     #expect(coordinator.isPaired)
     #expect(coordinator.lastError == .server(status: 503, error: "app_launch_unsupported", message: "no DISPLAY"))
   }
+
+  /// modebid keeps only one active token (docs/security.md); a pairing
+  /// from elsewhere silently invalidates this device's. The coordinator
+  /// should self-heal back to unpaired rather than staying stuck "paired"
+  /// but permanently failing with no way back into PairHostView.
+  @Test func unauthorizedLaunchFailureClearsPairing() async {
+    let client = FakeModebiBridgeClient()
+    let tokenStore = CompanionTokenStore(access: FakeKeychainAccess())
+    let coordinator = CompanionCoordinator(client: client, tokenStore: tokenStore)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.launchAppResult = .failure(ModebiBridgeError.unauthorized)
+
+    let launched = await coordinator.launchApp(HostApp(id: "org.gnome.Nautilus.desktop", name: "Files"), host: profile)
+
+    #expect(!launched)
+    #expect(!coordinator.isPaired)
+    #expect(coordinator.lastError == .unauthorized)
+    #expect(throws: CompanionTokenStoreError.missingToken) {
+      try tokenStore.readToken(for: profile.id)
+    }
+  }
+
+  @Test func unauthorizedRefreshAppsFailureClearsPairing() async {
+    let client = FakeModebiBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.capabilitiesResult = .failure(ModebiBridgeError.unauthorized)
+
+    await coordinator.refreshApps(for: profile)
+
+    #expect(!coordinator.isPaired)
+    #expect(coordinator.lastError == .unauthorized)
+  }
+
+  @Test func unpairClearsStoredTokenAndDiscoveredState() async {
+    let client = FakeModebiBridgeClient()
+    client.listAppsResult = .success([HostApp(id: "org.gnome.Nautilus.desktop", name: "Files")])
+    let tokenStore = CompanionTokenStore(access: FakeKeychainAccess())
+    let coordinator = CompanionCoordinator(client: client, tokenStore: tokenStore)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    #expect(coordinator.isPaired)
+    #expect(!coordinator.hostApps.isEmpty)
+
+    coordinator.unpair(for: profile)
+
+    #expect(!coordinator.isPaired)
+    #expect(coordinator.hostApps.isEmpty)
+    #expect(coordinator.capabilities == nil)
+    #expect(throws: CompanionTokenStoreError.missingToken) {
+      try tokenStore.readToken(for: profile.id)
+    }
+  }
 }

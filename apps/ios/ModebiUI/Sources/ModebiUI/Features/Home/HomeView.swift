@@ -4,6 +4,8 @@ import SwiftUI
 struct HomeView: View {
   @Environment(ModebiAppState.self) private var appState
   @State private var isPresentingPairHost = false
+  @State private var isPresentingTerminal = false
+  @State private var isPresentingFiles = false
   @State private var searchText = ""
   @State private var launchErrorMessage: String?
 
@@ -40,7 +42,9 @@ struct HomeView: View {
             hostApps: filteredHostApps,
             onSelectDesktop: { appState.selectedTab = .desktop },
             onPairHost: { isPresentingPairHost = true },
-            onSelectHostApp: { launch($0) }
+            onSelectHostApp: { launch($0) },
+            onSelectTerminal: { isPresentingTerminal = true },
+            onSelectFiles: { isPresentingFiles = true }
           )
         }
         .padding(20)
@@ -49,6 +53,14 @@ struct HomeView: View {
       .searchable(text: $searchText, prompt: "Search host apps")
       .sheet(isPresented: $isPresentingPairHost) {
         PairHostView()
+      }
+      .sheet(isPresented: $isPresentingTerminal) {
+        TerminalView()
+      }
+      .sheet(isPresented: $isPresentingFiles) {
+        NavigationStack {
+          FilesBrowserView(path: nil)
+        }
       }
     }
   }

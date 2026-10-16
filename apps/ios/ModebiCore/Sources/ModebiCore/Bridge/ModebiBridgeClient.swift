@@ -12,4 +12,9 @@ public protocol ModebiBridgeClient: AnyObject {
   func capabilities(baseURL: URL, token: String) async throws -> CapabilitiesResponse
   func listApps(baseURL: URL, token: String) async throws -> [HostApp]
   func launchApp(baseURL: URL, token: String, id: String) async throws -> LaunchResponse
+  func listFiles(baseURL: URL, token: String, path: String?) async throws -> DirectoryListing
+  func readFile(baseURL: URL, token: String, path: String) async throws -> TextFileResponse
+  func createTerminalSession(
+    baseURL: URL, token: String, acknowledgeHostControl: Bool
+  ) async throws -> TerminalSession
 }

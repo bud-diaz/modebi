@@ -19,6 +19,11 @@ struct SettingsView: View {
               Text("Paired. Capabilities haven't loaded yet.")
                 .foregroundStyle(.secondary)
             }
+            Button("Unpair", role: .destructive) {
+              if let profile = appState.hostProfile {
+                appState.companionCoordinator.unpair(for: profile)
+              }
+            }
           }
         }
 

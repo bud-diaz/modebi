@@ -16,6 +16,8 @@ public final class ModebiAppState {
   public var hostProfile: HostProfile?
   public let connectionCoordinator: ConnectionCoordinator
   public let companionCoordinator: CompanionCoordinator
+  public let filesCoordinator: FilesCoordinator
+  public let terminalCoordinator: TerminalCoordinator
 
   @ObservationIgnored private let hostProfileStore: HostProfileStore
   @ObservationIgnored private let credentialStore: KeychainCredentialStore
@@ -27,10 +29,21 @@ public final class ModebiAppState {
     companionCoordinator: CompanionCoordinator = CompanionCoordinator(
       client: URLSessionModebiBridgeClient(),
       tokenStore: CompanionTokenStore(access: SecurityKeychainAccess())
+    ),
+    filesCoordinator: FilesCoordinator = FilesCoordinator(
+      client: URLSessionModebiBridgeClient(),
+      tokenStore: CompanionTokenStore(access: SecurityKeychainAccess())
+    ),
+    terminalCoordinator: TerminalCoordinator = TerminalCoordinator(
+      client: URLSessionModebiBridgeClient(),
+      transport: URLSessionTerminalTransport(),
+      tokenStore: CompanionTokenStore(access: SecurityKeychainAccess())
     )
   ) {
     self.connectionCoordinator = ConnectionCoordinator(client: client)
     self.companionCoordinator = companionCoordinator
+    self.filesCoordinator = filesCoordinator
+    self.terminalCoordinator = terminalCoordinator
     self.hostProfileStore = hostProfileStore
     self.credentialStore = credentialStore
     self.hostProfile = try? hostProfileStore.load()

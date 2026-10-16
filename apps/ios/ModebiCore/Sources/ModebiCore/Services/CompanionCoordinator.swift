@@ -42,7 +42,7 @@ public final class CompanionCoordinator {
       await refreshApps(for: profile)
     } catch {
       isPaired = false
-      lastError = Self.bridgeError(error)
+      lastError = ModebiBridgeError.wrapping(error)
     }
   }
 
@@ -54,7 +54,7 @@ public final class CompanionCoordinator {
       capabilities = try await client.capabilities(baseURL: baseURL, token: token)
       hostApps = try await client.listApps(baseURL: baseURL, token: token)
     } catch {
-      lastError = Self.bridgeError(error)
+      handleFailure(error, for: profile)
     }
   }
 
@@ -70,12 +70,34 @@ public final class CompanionCoordinator {
       _ = try await client.launchApp(baseURL: baseURL, token: token, id: app.id)
       return true
     } catch {
-      lastError = Self.bridgeError(error)
+      handleFailure(error, for: profile)
       return false
     }
   }
 
-  private static func bridgeError(_ error: Error) -> ModebiBridgeError {
-    (error as? ModebiBridgeError) ?? .network(error.localizedDescription)
+  /// Explicit "forget this companion pairing," surfaced in Settings --
+  /// also the self-healing path `handleFailure` reaches for automatically:
+  /// `modebid` keeps only one active token (see docs/security.md), so a
+  /// pairing from elsewhere silently invalidates this device's token, and
+  /// the previous behavior left the app stuck "paired" but permanently
+  /// failing with no way back into PairHostView (its icon disables itself
+  /// once isPaired is true).
+  public func unpair(for profile: HostProfile) {
+    clearPairing(for: profile)
+  }
+
+  private func handleFailure(_ error: Error, for profile: HostProfile) {
+    let wrapped = ModebiBridgeError.wrapping(error)
+    lastError = wrapped
+    if wrapped == .unauthorized {
+      clearPairing(for: profile)
+    }
+  }
+
+  private func clearPairing(for profile: HostProfile) {
+    try? tokenStore.deleteToken(for: profile.id)
+    isPaired = false
+    hostApps = []
+    capabilities = nil
   }
 }

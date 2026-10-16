@@ -25,4 +25,12 @@ extension ModebiBridgeError {
       message
     }
   }
+
+  /// Shared by every coordinator (`CompanionCoordinator`, `FilesCoordinator`,
+  /// `TerminalCoordinator`) that surfaces `lastError` from a thrown `Error`:
+  /// pass a `ModebiBridgeError` through unchanged, wrap anything else
+  /// (transport failures, decoding, etc.) as `.network`.
+  public static func wrapping(_ error: Error) -> ModebiBridgeError {
+    (error as? ModebiBridgeError) ?? .network(error.localizedDescription)
+  }
 }

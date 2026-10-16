@@ -38,6 +38,35 @@ public final class URLSessionModebiBridgeClient: ModebiBridgeClient {
     )
   }
 
+  public func listFiles(baseURL: URL, token: String, path: String?) async throws -> DirectoryListing {
+    let listingURL = URL(string: "/v1/files", relativeTo: baseURL) ?? baseURL
+    var components = URLComponents(url: listingURL, resolvingAgainstBaseURL: true)
+    if let path {
+      components?.queryItems = [URLQueryItem(name: "path", value: path)]
+    }
+    guard let url = components?.url else {
+      throw ModebiBridgeError.network("Could not build the files request URL.")
+    }
+    var request = URLRequest(url: url)
+    request.httpMethod = "GET"
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    return try await decode(request)
+  }
+
+  public func readFile(baseURL: URL, token: String, path: String) async throws -> TextFileResponse {
+    var request = makeRequest(baseURL: baseURL, path: "/v1/files/read", method: "POST", token: token)
+    request.httpBody = try JSONEncoder().encode(ReadFileRequest(path: path))
+    return try await decode(request)
+  }
+
+  public func createTerminalSession(
+    baseURL: URL, token: String, acknowledgeHostControl: Bool
+  ) async throws -> TerminalSession {
+    var request = makeRequest(baseURL: baseURL, path: "/v1/terminal/sessions", method: "POST", token: token)
+    request.httpBody = try JSONEncoder().encode(CreateTerminalRequest(acknowledgeHostControl: acknowledgeHostControl))
+    return try await decode(request)
+  }
+
   private func makeRequest(baseURL: URL, path: String, method: String, token: String?) -> URLRequest {
     let url = URL(string: path, relativeTo: baseURL) ?? baseURL
     var request = URLRequest(url: url)

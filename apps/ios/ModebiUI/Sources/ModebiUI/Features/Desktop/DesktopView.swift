@@ -2,6 +2,10 @@ import ModebiCore
 import SwiftUI
 
 struct DesktopView: View {
+  private enum Field: Hashable {
+    case host, port, username, password, displayName
+  }
+
   @Environment(ModebiAppState.self) private var appState
   @State private var host = ""
   @State private var port = "3389"
@@ -9,6 +13,7 @@ struct DesktopView: View {
   @State private var password = ""
   @State private var displayName = "Ubuntu RDP"
   @State private var security: RDPConnectionSecurity = .automatic
+  @FocusState private var focusedField: Field?
 
   var body: some View {
     NavigationStack {
@@ -37,9 +42,16 @@ struct DesktopView: View {
           )
           .padding()
         }
+        .frame(maxWidth: .infinity)
       }
       .navigationTitle("Desktop")
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { focusedField = nil }
+        }
+      }
     }
   }
 
@@ -50,24 +62,35 @@ struct DesktopView: View {
       Text("Enter a LAN/VPN Ubuntu RDP target. Modebi will hand this off to the embedded iFreeRDP session view.")
         .font(.caption)
         .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
 
       TextField("Host or IP", text: $host)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .textFieldStyle(.roundedBorder)
+        .focused($focusedField, equals: .host)
+        .frame(maxWidth: .infinity, alignment: .leading)
       HStack {
         TextField("Port", text: $port)
           .keyboardType(.numberPad)
           .textFieldStyle(.roundedBorder)
+          .focused($focusedField, equals: .port)
+          .frame(maxWidth: .infinity)
         TextField("Display name", text: $displayName)
           .textFieldStyle(.roundedBorder)
+          .focused($focusedField, equals: .displayName)
+          .frame(maxWidth: .infinity)
       }
       TextField("Username", text: $username)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .textFieldStyle(.roundedBorder)
+        .focused($focusedField, equals: .username)
+        .frame(maxWidth: .infinity, alignment: .leading)
       SecureField("Password", text: $password)
         .textFieldStyle(.roundedBorder)
+        .focused($focusedField, equals: .password)
+        .frame(maxWidth: .infinity, alignment: .leading)
 
       Picker("Security", selection: $security) {
         ForEach(RDPConnectionSecurity.allCases) { option in
@@ -78,9 +101,11 @@ struct DesktopView: View {
       Text("For GNOME Remote Desktop, use NLA first; Automatic is the fallback. TLS/RDP modes are rejected by GRD.")
         .font(.caption2)
         .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
       Text("Rotating during a session scales the display to fit; it does not request a new resolution from the host.")
         .font(.caption2)
         .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
 
       Button {
         connect()
@@ -101,6 +126,7 @@ struct DesktopView: View {
         .buttonStyle(.bordered)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .padding(14)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
   }

@@ -3,14 +3,15 @@ import SwiftUI
 
 /// Home's app grid: core shortcuts that always work (Desktop, Pair Host),
 /// companion-only shortcuts that stay disabled until paired (Terminal,
-/// Files -- Tasks 3.6/3.7 aren't built yet either), and discovered host
-/// apps once a companion is paired.
+/// Files), and discovered host apps once a companion is paired.
 struct AppGridView: View {
   var isCompanionPaired: Bool
   var hostApps: [HostApp]
   var onSelectDesktop: () -> Void
   var onPairHost: () -> Void
   var onSelectHostApp: (HostApp) -> Void
+  var onSelectTerminal: () -> Void
+  var onSelectFiles: () -> Void
 
   private let columns = [GridItem(.adaptive(minimum: 96), spacing: 16)]
 
@@ -18,8 +19,8 @@ struct AppGridView: View {
     VStack(alignment: .leading, spacing: 20) {
       LazyVGrid(columns: columns, spacing: 16) {
         ModebiAppIcon(title: "Desktop", systemImage: "display", action: onSelectDesktop)
-        ModebiAppIcon(title: "Terminal", systemImage: "terminal", isEnabled: isCompanionPaired) {}
-        ModebiAppIcon(title: "Files", systemImage: "folder", isEnabled: isCompanionPaired) {}
+        ModebiAppIcon(title: "Terminal", systemImage: "terminal", isEnabled: isCompanionPaired, action: onSelectTerminal)
+        ModebiAppIcon(title: "Files", systemImage: "folder", isEnabled: isCompanionPaired, action: onSelectFiles)
         ModebiAppIcon(
           title: isCompanionPaired ? "Host Paired" : "Pair Host",
           systemImage: "link",
