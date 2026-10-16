@@ -11,6 +11,56 @@ The repo is now on GitHub at `bud-diaz/modebi`. The local working copy is still 
 
 ## Completed
 
+### 2026-10-15 Real end-to-end device verification -- closes the long-standing app-launch-visibility gap
+
+Direct continuation of the entry below, now with Bud's physical iPhone 14
+plugged into potna. Full narrative (three real bugs found and fixed, in
+order) in `docs/host-compatibility-matrix.md`'s matching 2026-10-15 entry
+-- summary here:
+
+- Rebuilt `apps/ios/ModebiLinuxApp` with today's actual Phase 4 code (the
+  previous on-device install predated all of it) via `scripts/linux-cross/
+  assemble-modebi-app.sh`, reinstalled via `xtool install`.
+- **Bug 1 (red herring, ruled out):** first pairing attempt failed
+  "couldn't reach host." Chased `ufw`/bind-address theories for a round --
+  `ufw` turned out `inactive` the whole time (Bud confirmed via `sudo ufw
+  status verbose`), and `tailscale ping` proved the mesh path was fine.
+  Neither was the real cause.
+- **Bug 2 (actual root cause): iOS App Transport Security.** `modebid` is
+  plain HTTP by design; `ModebiLinuxApp`'s `Info-overrides.plist` had no
+  `NSAppTransportSecurity` exception, so `URLSession` rejected the request
+  client-side before any packet left the phone -- explaining why
+  `modebid`'s journal showed zero connection attempts no matter what the
+  bind address was. Fixed with `NSAllowsArbitraryLoads` after confirming
+  the choice with Bud (a narrower per-IP `NSExceptionDomains` exception
+  was considered and rejected as too brittle against potna's IP changing).
+- Pairing then worked for real: `PairHostView`'s code-entry flow, a real
+  `/v1/pair` exchange, a real token in the device's own Keychain.
+- **Bug 3: companion app launch worked, but nothing appeared on the
+  phone.** Tapping Calculator in the Home grid genuinely launched
+  `gnome-calculator` on potna (confirmed server-side), but the Desktop tab
+  just showed the manual RDP connect form -- Task 4.3's "switch to Desktop
+  on launch success" never actually established a connection, it assumed
+  one already existed. Fixed with a new `ModebiAppState.
+  connectToSavedHostIfNeeded()` (reads the saved `HostProfile` + Keychain
+  password, calls `ConnectionCoordinator.connect` if not already
+  connected), called from `HomeView.launch(_:)` right before the tab
+  switch. `scripts/validate_structure.py` needles updated for both changed
+  files.
+- **Confirmed working end to end** after rebuilding/reinstalling once
+  more -- Bud's own words: "it worked, desktop tab shows calculator now."
+  Real pairing -> real companion-side launch -> real auto-connected RDP
+  session -> real app visibly rendered in the Desktop tab. First time this
+  specific gap (every earlier entry flagged "RDP visibility unconfirmed"
+  for companion-launched apps) has actually closed.
+
+**Still not covered:** clipboard, dynamic resize negotiation, and RDP
+session-type classification (mirrored vs. independent) remain exactly as
+unproven as every earlier entry says. No Terminal/Files UI exists on the
+iOS side (confirmed out of scope for Phase 4 earlier this session). Task
+4.4's `503` session-terminate response was verified via `curl` only, not
+from the device itself.
+
 ### 2026-10-15 Real potna verification of Phases 4+5's companion side
 
 Turned out this agent's session was running directly on potna the whole

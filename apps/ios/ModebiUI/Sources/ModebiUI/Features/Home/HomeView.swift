@@ -62,6 +62,7 @@ struct HomeView: View {
     Task {
       let launched = await appState.companionCoordinator.launchApp(app, host: profile)
       if launched {
+        await appState.connectToSavedHostIfNeeded()
         appState.selectedTab = .desktop
       } else {
         launchErrorMessage = appState.companionCoordinator.lastError?.userMessage ?? "Couldn't launch \(app.name)."

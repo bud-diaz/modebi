@@ -49,4 +49,25 @@ public final class ModebiAppState {
     try credentialStore.replaceProfile(oldID: previousID, newID: profile.id, password: password)
     hostProfile = profile
   }
+
+  /// Launching a host app switches to the Desktop tab (Task 4.3), but that
+  /// tab only shows anything live if RDP is already connected -- otherwise
+  /// it's just the manual connect form, discovered by testing the real
+  /// flow on a device rather than assumed. Silently does nothing if
+  /// already connected/connecting, or if there's no saved password to
+  /// connect with.
+  public func connectToSavedHostIfNeeded() async {
+    guard let hostProfile else { return }
+    let state = connectionCoordinator.state
+    guard state != .connected, state != .connecting else { return }
+    guard let password = try? credentialStore.readPassword(for: hostProfile.id) else { return }
+    let profile = RDPConnectionProfile(
+      host: hostProfile.host,
+      port: hostProfile.rdpPort,
+      username: hostProfile.username,
+      displayName: hostProfile.displayName,
+      security: hostProfile.security
+    )
+    await connectionCoordinator.connect(profile, password: password)
+  }
 }
