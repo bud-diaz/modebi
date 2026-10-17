@@ -6,6 +6,7 @@ struct HomeView: View {
   @State private var isPresentingPairHost = false
   @State private var isPresentingTerminal = false
   @State private var isPresentingFiles = false
+  @State private var isPresentingAddDesktop = false
   @State private var searchText = ""
   @State private var launchErrorMessage: String?
 
@@ -31,6 +32,14 @@ struct HomeView: View {
             hostProfile: appState.hostProfile,
             connectionState: appState.connectionCoordinator.state,
             onTap: { appState.selectedTab = .desktop }
+          )
+
+          SavedDesktopsView(
+            profiles: appState.savedProfiles,
+            activeProfileID: appState.hostProfile?.id,
+            onSelect: { selectAndConnect($0) },
+            onDelete: { profile in Task { await appState.deleteProfile(profile) } },
+            onAddDesktop: { isPresentingAddDesktop = true }
           )
 
           if let launchErrorMessage {
@@ -62,6 +71,23 @@ struct HomeView: View {
           FilesBrowserView(path: nil)
         }
       }
+      .sheet(isPresented: $isPresentingAddDesktop) {
+        NavigationStack {
+          HostSetupView()
+        }
+      }
+    }
+  }
+
+  /// Switching profiles ends any current session first (see
+  /// `ModebiAppState.selectProfile`), so this always reconnects with that
+  /// profile's own saved credentials rather than reusing whatever was
+  /// already live.
+  private func selectAndConnect(_ profile: HostProfile) {
+    Task {
+      await appState.selectProfile(profile)
+      await appState.connectToSavedHostIfNeeded()
+      appState.selectedTab = .desktop
     }
   }
 

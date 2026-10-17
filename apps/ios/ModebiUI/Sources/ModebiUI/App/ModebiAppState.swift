@@ -14,6 +14,7 @@ public final class ModebiAppState {
   public var rdpState: RDPConnectionState = .disconnected
   public var inputMode: InputMode = .directTouch
   public var hostProfile: HostProfile?
+  public private(set) var savedProfiles: [HostProfile] = []
   public let connectionCoordinator: ConnectionCoordinator
   public let companionCoordinator: CompanionCoordinator
   public let filesCoordinator: FilesCoordinator
@@ -35,7 +36,7 @@ public final class ModebiAppState {
   public func setPhoneDisplayEnabled(_ enabled: Bool) throws {
     guard phoneDisplayAvailable, var profile = hostProfile else { return }
     profile.phoneDisplayEnabled = enabled
-    try hostProfileStore.save(profile)
+    try persist(updating: profile, asActive: true)
     hostProfile = profile
   }
 
@@ -93,21 +94,86 @@ public final class ModebiAppState {
     self.terminalCoordinator = terminalCoordinator
     self.hostProfileStore = hostProfileStore
     self.credentialStore = credentialStore
-    self.hostProfile = try? hostProfileStore.load()
+    let snapshot = (try? hostProfileStore.load()) ?? HostProfileStore.Snapshot()
+    self.savedProfiles = snapshot.profiles
+    self.hostProfile = snapshot.activeProfileID.flatMap { id in snapshot.profiles.first { $0.id == id } }
+      ?? snapshot.profiles.first
     if let hostProfile {
       companionCoordinator.restoreSavedPairing(for: hostProfile)
     }
   }
 
-  /// Saves the single MVP host profile and its password, replacing whatever
-  /// was saved before. Throws `HostProfileStoreError` for an invalid
-  /// host/port and whatever `KeychainCredentialStore` throws for a Keychain
-  /// failure; callers should surface both as an inline error, not crash.
-  public func completeOnboarding(profile: HostProfile, password: String) throws {
-    let previousID = hostProfile?.id
-    try hostProfileStore.save(profile)
-    try credentialStore.replaceProfile(oldID: previousID, newID: profile.id, password: password)
+  /// Adds a new saved profile or updates an existing one (matched by id),
+  /// makes it the active profile, and saves its password. Each saved
+  /// profile's Keychain password/companion token is independent of the
+  /// others -- adding or editing one never touches another's. Throws
+  /// `HostProfileStoreError` for an invalid host/port and whatever
+  /// `KeychainCredentialStore` throws for a Keychain failure; callers
+  /// should surface both as an inline error, not crash.
+  public func saveProfile(_ profile: HostProfile, password: String) throws {
+    try persist(updating: profile, asActive: true)
+    try credentialStore.savePassword(password, for: profile.id)
     hostProfile = profile
+    companionCoordinator.restoreSavedPairing(for: profile)
+  }
+
+  /// Switches the active profile, ending any current RDP session first
+  /// since phone-display state and companion pairing are tied to whichever
+  /// profile is active. Does not connect; callers that want "pick and
+  /// connect" should also call `connectToSavedHostIfNeeded()` after.
+  public func selectProfile(_ profile: HostProfile) async {
+    guard profile.id != hostProfile?.id else { return }
+    await endSession()
+    hostProfile = profile
+    try? persist(activeProfileID: profile.id)
+    companionCoordinator.restoreSavedPairing(for: profile)
+    if companionCoordinator.isPaired {
+      await companionCoordinator.refreshApps(for: profile)
+    }
+  }
+
+  /// Removes a saved profile and its credentials. If it was the active
+  /// profile, another saved profile (if any) becomes active; otherwise
+  /// there's no active profile, matching the first-run state.
+  public func deleteProfile(_ profile: HostProfile) async {
+    let wasActive = hostProfile?.id == profile.id
+    savedProfiles.removeAll { $0.id == profile.id }
+    try? credentialStore.deletePassword(for: profile.id)
+    if wasActive {
+      companionCoordinator.unpair(for: profile)
+    } else {
+      companionCoordinator.forgetToken(for: profile)
+    }
+    let newActive = wasActive ? savedProfiles.first : hostProfile
+    try? persist(activeProfileID: newActive?.id)
+    guard wasActive else { return }
+    hostProfile = newActive
+    if let newActive {
+      companionCoordinator.restoreSavedPairing(for: newActive)
+      if companionCoordinator.isPaired {
+        await companionCoordinator.refreshApps(for: newActive)
+      }
+    }
+  }
+
+  /// Upserts `profile` into `savedProfiles` by id and persists the
+  /// snapshot. `asActive` only affects what's persisted as the active id,
+  /// not `hostProfile` itself -- callers set that separately so it updates
+  /// in the same observable transaction as other state.
+  private func persist(updating profile: HostProfile, asActive: Bool) throws {
+    var profiles = savedProfiles
+    if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
+      profiles[index] = profile
+    } else {
+      profiles.append(profile)
+    }
+    let activeID = asActive ? profile.id : hostProfile?.id
+    try hostProfileStore.save(.init(profiles: profiles, activeProfileID: activeID))
+    savedProfiles = profiles
+  }
+
+  private func persist(activeProfileID: UUID?) throws {
+    try hostProfileStore.save(.init(profiles: savedProfiles, activeProfileID: activeProfileID))
   }
 
   /// Launching a host app switches to the Desktop tab (Task 4.3), but that

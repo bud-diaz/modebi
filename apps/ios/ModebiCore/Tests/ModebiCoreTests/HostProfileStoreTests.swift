@@ -20,39 +20,47 @@ struct HostProfileStoreTests {
     )
   }
 
-  @Test func loadingEmptyStoreReturnsNil() throws {
+  @Test func loadingEmptyStoreReturnsAnEmptySnapshot() throws {
     let store = HostProfileStore(defaults: makeDefaults())
-    #expect(try store.load() == nil)
+    let snapshot = try store.load()
+    #expect(snapshot.profiles.isEmpty)
+    #expect(snapshot.activeProfileID == nil)
   }
 
-  @Test func saveThenLoadReturnsTheSameProfile() throws {
+  @Test func saveThenLoadReturnsTheSameSnapshot() throws {
     let defaults = makeDefaults()
     let store = HostProfileStore(defaults: defaults)
     let profile = makeProfile()
 
-    try store.save(profile)
+    try store.save(.init(profiles: [profile], activeProfileID: profile.id))
 
-    #expect(try store.load() == profile)
+    let snapshot = try store.load()
+    #expect(snapshot.profiles == [profile])
+    #expect(snapshot.activeProfileID == profile.id)
   }
 
-  @Test func loadAfterRelaunchSeesPersistedProfile() throws {
+  @Test func loadAfterRelaunchSeesPersistedProfiles() throws {
     let defaults = makeDefaults()
     let profile = makeProfile()
-    try HostProfileStore(defaults: defaults).save(profile)
+    try HostProfileStore(defaults: defaults).save(.init(profiles: [profile], activeProfileID: profile.id))
 
     let relaunchedStore = HostProfileStore(defaults: defaults)
 
-    #expect(try relaunchedStore.load() == profile)
+    #expect(try relaunchedStore.load().profiles == [profile])
   }
 
-  @Test func savingANewProfileReplacesTheOnlyHost() throws {
+  @Test func savingAdditionalProfilesKeepsEarlierOnesAroundUnchanged() throws {
     let defaults = makeDefaults()
     let store = HostProfileStore(defaults: defaults)
-    try store.save(makeProfile(host: "first.local"))
+    let first = makeProfile(host: "first.local")
+    let second = makeProfile(host: "second.local")
+    try store.save(.init(profiles: [first], activeProfileID: first.id))
 
-    try store.save(makeProfile(host: "second.local"))
+    try store.save(.init(profiles: [first, second], activeProfileID: second.id))
 
-    #expect(try store.load()?.host == "second.local")
+    let snapshot = try store.load()
+    #expect(snapshot.profiles == [first, second])
+    #expect(snapshot.activeProfileID == second.id)
   }
 
   @Test func loadingCorruptDataThrows() throws {
@@ -70,19 +78,19 @@ struct HostProfileStoreTests {
     let store = HostProfileStore(defaults: defaults)
 
     #expect(throws: HostProfileStoreError.invalidPort(0)) {
-      try store.save(self.makeProfile(rdpPort: 0))
+      try store.save(.init(profiles: [self.makeProfile(rdpPort: 0)]))
     }
-    #expect(throws: HostProfileStoreError.invalidPort(70000)) {
-      try store.save(self.makeProfile(rdpPort: 70_000))
+    #expect(throws: HostProfileStoreError.invalidPort(70_000)) {
+      try store.save(.init(profiles: [self.makeProfile(rdpPort: 70_000)]))
     }
-    #expect(try store.load() == nil)
+    #expect(try store.load().profiles.isEmpty)
   }
 
   @Test func savingABlankHostThrows() throws {
     let store = HostProfileStore(defaults: makeDefaults())
 
     #expect(throws: HostProfileStoreError.invalidHost) {
-      try store.save(self.makeProfile(host: "   "))
+      try store.save(.init(profiles: [self.makeProfile(host: "   ")]))
     }
   }
 }

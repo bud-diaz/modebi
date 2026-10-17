@@ -186,4 +186,24 @@ struct CompanionCoordinatorTests {
       try tokenStore.readToken(for: profile.id)
     }
   }
+
+  /// Deleting a saved-but-not-active profile must not disturb the shared
+  /// isPaired/hostApps/capabilities state, which reflects the active one.
+  @Test func forgetTokenDeletesOnlyThatProfilesTokenWithoutTouchingSharedState() async throws {
+    let other = HostProfile(displayName: "Other", host: "other.local", username: "bud")
+    let client = FakeModebiBridgeClient()
+    client.listAppsResult = .success([HostApp(id: "org.gnome.Nautilus.desktop", name: "Files")])
+    let tokenStore = CompanionTokenStore(access: FakeKeychainAccess())
+    try tokenStore.saveToken("other-token", for: other.id)
+    let coordinator = CompanionCoordinator(client: client, tokenStore: tokenStore)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+
+    coordinator.forgetToken(for: other)
+
+    #expect(coordinator.isPaired)
+    #expect(!coordinator.hostApps.isEmpty)
+    #expect(throws: CompanionTokenStoreError.missingToken) {
+      try tokenStore.readToken(for: other.id)
+    }
+  }
 }

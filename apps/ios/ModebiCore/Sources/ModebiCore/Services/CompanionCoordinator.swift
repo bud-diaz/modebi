@@ -131,6 +131,14 @@ public final class CompanionCoordinator {
     clearPairing(for: profile)
   }
 
+  /// Deletes a saved profile's companion token without touching
+  /// `isPaired`/`hostApps`/`capabilities`, which reflect whichever profile
+  /// is currently active. Use `unpair(for:)` instead when forgetting the
+  /// active profile.
+  public func forgetToken(for profile: HostProfile) {
+    try? tokenStore.deleteToken(for: profile.id)
+  }
+
   private func handleFailure(_ error: Error, for profile: HostProfile) {
     let wrapped = ModebiBridgeError.wrapping(error)
     lastError = wrapped

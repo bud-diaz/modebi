@@ -1,14 +1,18 @@
 import ModebiCore
 import SwiftUI
 
-/// Lets Bud enter the single MVP Ubuntu host profile. Reuses the same
-/// host/port/username/password/security fields as `DesktopView`'s RDP spike
-/// form, but persists through `HostProfileStore`/`KeychainCredentialStore`
-/// instead of staying transient -- this is the real onboarding path Task
-/// 2.2 calls for, not the Phase 1 dev harness.
+/// Adds a new saved Ubuntu host profile, or used for first-run onboarding.
+/// Reuses the same host/port/username/password/security fields as
+/// `DesktopView`'s RDP spike form, but persists through
+/// `HostProfileStore`/`KeychainCredentialStore` instead of staying
+/// transient. Always creates a fresh profile with its own id -- it never
+/// silently overwrites whichever profile happens to be active, since Home
+/// can present this while a different saved profile is selected.
 struct HostSetupView: View {
   @Environment(ModebiAppState.self) private var appState
+  @Environment(\.dismiss) private var dismiss
 
+  private let profileID = UUID()
   @State private var displayName = "Ubuntu Desktop"
   @State private var host = ""
   @State private var port = "3389"
@@ -76,7 +80,7 @@ struct HostSetupView: View {
 
   private func makeProfile() -> HostProfile {
     HostProfile(
-      id: appState.hostProfile?.id ?? UUID(),
+      id: profileID,
       displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? host : displayName,
       host: host.trimmingCharacters(in: .whitespacesAndNewlines),
       rdpPort: Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 3389,
@@ -101,8 +105,9 @@ struct HostSetupView: View {
   private func save() {
     saveError = nil
     do {
-      try appState.completeOnboarding(profile: makeProfile(), password: password)
+      try appState.saveProfile(makeProfile(), password: password)
       saveSuccessTick += 1
+      dismiss()
     } catch let error as HostProfileStoreError {
       switch error {
       case .invalidHost:
