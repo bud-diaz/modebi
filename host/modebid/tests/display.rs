@@ -150,6 +150,21 @@ async fn enabling_existing_extend_does_not_claim_ownership_of_the_setting() {
 }
 
 #[tokio::test]
+async fn enable_phone_mode_refuses_while_a_client_is_connected() {
+    let temp = tempfile::tempdir().unwrap();
+    let backend = Arc::new(FakeBackend::new("mirror-primary"));
+    *backend.clients.lock().unwrap() = true;
+    let service = DisplayService::new(backend.clone(), temp.path().join("display-restore.json"));
+    assert!(matches!(
+        service.enable_phone_mode().await,
+        Err(DisplayError::ActiveClient)
+    ));
+    assert_eq!(*backend.value.lock().unwrap(), "mirror-primary");
+    assert_eq!(*backend.restarts.lock().unwrap(), 0);
+    assert!(!temp.path().join("display-restore.json").exists());
+}
+
+#[tokio::test]
 async fn routes_require_auth_and_report_capability() {
     let temp = tempfile::tempdir().unwrap();
     let backend = Arc::new(FakeBackend::new("mirror-primary"));

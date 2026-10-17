@@ -225,6 +225,9 @@ impl DisplayService {
         if self.backend.get_mode().await? == "extend" {
             return Ok(self.status().await);
         }
+        if self.backend.client_connected().await? {
+            return Err(DisplayError::ActiveClient);
+        }
         let previous = self.backend.get_mode().await?;
         if !matches!(previous.as_str(), "mirror-primary" | "extend") {
             return Err(DisplayError::InvalidSavedValue);
