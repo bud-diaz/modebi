@@ -8,7 +8,8 @@
 # systemd *user* unit instead, the least-privilege model that can still
 # reach the session: `systemctl --global enable` presets it for every
 # user's future graphical-session.target without needing an active
-# session or opening any port beyond modebid's own 127.0.0.1 default.
+# session. modebid.env below sets its LAN-reachable bind address; it
+# still never touches the firewall (see docs/security.md).
 set -e
 
 case "$1" in
