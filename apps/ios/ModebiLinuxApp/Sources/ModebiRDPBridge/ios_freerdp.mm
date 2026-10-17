@@ -77,6 +77,12 @@ static void ios_OnChannelConnectedEventHandler(void *context, const ChannelConne
 	{
 		afc->mfi->disp = (DispClientContext *)e->pInterface;
 	}
+#if MODEBI_RDPEI_SPIKE
+	else if (strcmp(e->name, RDPEI_DVC_CHANNEL_NAME) == 0)
+	{
+		afc->mfi->rdpei = (RdpeiClientContext *)e->pInterface;
+	}
+#endif
 }
 
 static void ios_OnChannelDisconnectedEventHandler(void *context,
@@ -115,6 +121,12 @@ static void ios_OnChannelDisconnectedEventHandler(void *context,
 	{
 		afc->mfi->disp = NULL;
 	}
+#if MODEBI_RDPEI_SPIKE
+	else if (strcmp(e->name, RDPEI_DVC_CHANNEL_NAME) == 0)
+	{
+		afc->mfi->rdpei = NULL;
+	}
+#endif
 }
 
 BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
@@ -137,6 +149,30 @@ BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
 	return result == CHANNEL_RC_OK;
 }
 
+#if MODEBI_RDPEI_SPIKE
+BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, int phase)
+{
+	// Called on the FreeRDP run-loop thread by ios_events_check_handle, same
+	// as ios_send_monitor_layout. Debug-only feasibility spike: answers
+	// whether GRD/Mutter forwards RDPEI touch as real multi-touch at all, not
+	// a production input path. Never called from the shipped gesture set.
+	if (!mfi || !mfi->rdpei || mfi->connection_state != TSXConnectionConnected)
+		return FALSE;
+
+	pcRdpeiTouchEvent send = (phase == 0) ? mfi->rdpei->TouchBegin
+	                         : (phase == 2) ? mfi->rdpei->TouchEnd
+	                                        : mfi->rdpei->TouchUpdate;
+	if (!send)
+		return FALSE;
+
+	INT32 contactId = 0;
+	UINT result = send(mfi->rdpei, externalId, x, y, &contactId);
+	if (result != CHANNEL_RC_OK)
+		WLog_WARN(TAG, "RDPEI touch spike send failed: %u", result);
+	return result == CHANNEL_RC_OK;
+}
+#endif
+
 static BOOL ios_pre_connect(freerdp *instance)
 {
 	int rc;
@@ -155,6 +191,14 @@ static BOOL ios_pre_connect(freerdp *instance)
 		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 200))
 			return FALSE;
 	}
+
+#if MODEBI_RDPEI_SPIKE
+	// Negotiate the RDPEI channel so ios_OnChannelConnectedEventHandler fires
+	// and mfi->rdpei gets populated. Independent of phone_display_enabled --
+	// the touch spike doesn't require phone-display mode to be on.
+	if (!freerdp_settings_set_bool(settings, FreeRDP_MultiTouchInput, TRUE))
+		return FALSE;
+#endif
 
 	const char *Password = freerdp_settings_get_string(settings, FreeRDP_Password);
 	if (!freerdp_settings_set_bool(settings, FreeRDP_AutoLogonEnabled,

@@ -1287,7 +1287,15 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[singleTapRecognizer requireGestureRecognizerToFail:longPressRecognizer];
 
 	// Reserve one finger for the mouse; two fingers still pan/zoom the viewport.
+#if MODEBI_RDPEI_SPIKE
+	// Freed up to 3 while the touch spike is active, so a two-finger touch
+	// reaches RDPSessionView's touchesBegan (see its RDPEI spike section)
+	// instead of being claimed by this gesture first. Revert to 2 once the
+	// spike is removed/disabled.
+	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:3];
+#else
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:2];
+#endif
 
 	// add gestures to scroll view
 	[_session_scrollview addGestureRecognizer:singleTapRecognizer];

@@ -11,6 +11,7 @@
 #import "RDPSessionView.h"
 #import "RDPCursor.h"
 #import "RDPKeyboard.h"
+#import "ios_freerdp.h"
 
 #include <winpr/wtypes.h>
 #include <freerdp/locale/keyboard.h>
@@ -43,6 +44,9 @@
 	UIImageView *_cursorImageView;
 	CGPoint _cursorPosition;
 	CGPoint _cursorHotspot;
+#if MODEBI_RDPEI_SPIKE
+	NSMutableArray<UITouch *> *_spikeTouches;
+#endif
 }
 
 - (void)configureMetal;
@@ -109,6 +113,9 @@
 	[[_cursorImageView layer] setMinificationFilter:kCAFilterNearest];
 	[_cursorImageView setHidden:YES];
 	[self addSubview:_cursorImageView];
+#if MODEBI_RDPEI_SPIKE
+	_spikeTouches = [[NSMutableArray alloc] initWithCapacity:2];
+#endif
 	[self configureMetal];
 }
 
@@ -496,6 +503,92 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 		[super pressesEnded:presses withEvent:event];
 }
 
+#if MODEBI_RDPEI_SPIKE
+#pragma mark - RDPEI touch spike (feasibility test only)
+//
+// Debug-only path answering whether GRD/Mutter forwards RDPEI touch as real
+// multi-touch (see docs/host-compatibility-matrix.md's 2026-10-17 entry).
+// Never replaces the shipped single-pointer gesture path in
+// RDPSessionViewController.mm. Caveat: that controller's scroll view
+// normally claims two-finger touches for pinch/pan; its gesture threshold is
+// bumped under this same compile flag (see initGestureRecognizers) so a
+// two-finger spike touch reaches this view instead of being cancelled.
+
+- (CGPoint)remotePointForSpikeTouchPoint:(CGPoint)point
+{
+	rdpSettings *settings = [_session getSessionParams];
+	CGSize viewSize = [self bounds].size;
+	CGFloat desktopWidth =
+	    settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth) : 0;
+	CGFloat desktopHeight =
+	    settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight) : 0;
+	if ((viewSize.width > 0.0f) && (desktopWidth > 0.0f))
+		point.x = point.x * desktopWidth / viewSize.width;
+	if ((viewSize.height > 0.0f) && (desktopHeight > 0.0f))
+		point.y = point.y * desktopHeight / viewSize.height;
+	return point;
+}
+
+- (void)sendSpikeTouchPhase:(int)phase forTouches:(NSSet<UITouch *> *)touches
+{
+	for (UITouch *touch in touches)
+	{
+		if ([touch type] != UITouchTypeDirect)
+			continue;
+
+		NSUInteger externalId = [_spikeTouches indexOfObject:touch];
+		if (externalId == NSNotFound)
+		{
+			// Only track the first two concurrent fingers; a begin phase is
+			// required to start tracking a new contact.
+			if (phase != 0 || [_spikeTouches count] >= 2)
+				continue;
+			[_spikeTouches addObject:touch];
+			externalId = [_spikeTouches count] - 1;
+		}
+
+		CGPoint remote = [self remotePointForSpikeTouchPoint:[touch locationInView:self]];
+		[_session sendInputEvent:@{
+			@"type" : @"touch-contact",
+			@"externalId" : @(externalId),
+			@"x" : @(lrintf(remote.x)),
+			@"y" : @(lrintf(remote.y)),
+			@"phase" : @(phase),
+		}];
+
+		if (phase == 2)
+			[_spikeTouches removeObject:touch];
+	}
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	[self sendSpikeTouchPhase:0 forTouches:touches];
+	[super touchesBegan:touches withEvent:event];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	[self sendSpikeTouchPhase:1 forTouches:touches];
+	[super touchesMoved:touches withEvent:event];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	[self sendSpikeTouchPhase:2 forTouches:touches];
+	[super touchesEnded:touches withEvent:event];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	// The scroll view's pan/zoom recognizer may still steal and cancel these
+	// mid-gesture; a brief begin+cancel is enough signal for the spike's
+	// go/no-go check even without a sustained drag.
+	[self sendSpikeTouchPhase:2 forTouches:touches];
+	[super touchesCancelled:touches withEvent:event];
+}
+#endif // MODEBI_RDPEI_SPIKE
+
 - (void)dealloc
 {
 	[_displayLinkTarget clearView];
@@ -507,6 +600,9 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 	[_commandQueue release];
 	[_metalDevice release];
 	[_cursorImageView release];
+#if MODEBI_RDPEI_SPIKE
+	[_spikeTouches release];
+#endif
 	[super dealloc];
 }
 

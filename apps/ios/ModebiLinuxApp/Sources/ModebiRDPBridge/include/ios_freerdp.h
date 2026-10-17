@@ -17,6 +17,13 @@
 #import <winpr/clipboard.h>
 #import <freerdp/client/cliprdr.h>
 #import <freerdp/client/disp.h>
+#import <freerdp/client/rdpei.h>
+
+// Feasibility spike only: does GRD/Mutter forward RDPEI touch into real
+// multi-touch, or ignore/reject it? See docs/host-compatibility-matrix.md's
+// 2026-10-17 RDPEI entry for the go/no-go result. Flip to 0 to fully
+// disable without reverting any of this.
+#define MODEBI_RDPEI_SPIKE 1
 
 @class RDPSession, RDPSessionView;
 
@@ -54,6 +61,9 @@ struct mf_info
 	RDPSession *session;
 	DispClientContext *disp;
 	BOOL phone_display_enabled;
+#if MODEBI_RDPEI_SPIKE
+	RdpeiClientContext *rdpei;
+#endif
 
 	// Graphics
 	CGContextRef bitmap_context;
@@ -89,3 +99,8 @@ int ios_run_freerdp(freerdp *instance);
 void ios_freerdp_free(freerdp *instance);
 void ios_send_clipboard_data(void *context, const void *data, UINT32 size);
 BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height);
+#if MODEBI_RDPEI_SPIKE
+// phase: 0 = begin, 1 = update, 2 = end/cancel. externalId identifies one
+// finger's contact for its lifetime (0 or 1 in the spike's two-finger test).
+BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, int phase);
+#endif
