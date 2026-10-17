@@ -19,6 +19,9 @@ public enum RDPConnectionSecurity: Int, CaseIterable, Equatable, Sendable, Codab
 }
 
 public struct RDPConnectionProfile: Equatable, Sendable, Codable {
+  /// Remote framebuffer request, not the phone's point or pixel dimensions.
+  public static let portraitWidth = 720
+  public static let portraitHeight = 1280
   public var host: String
   public var port: Int
   public var username: String
@@ -43,6 +46,20 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     self.preferredWidth = preferredWidth
     self.preferredHeight = preferredHeight
     self.security = security
+  }
+
+  /// Selects a conservative portrait request for older hosts without replacing
+  /// explicit saved dimensions. The server may still retain its physical size.
+  public init(savedHost: HostProfile) {
+    self.init(
+      host: savedHost.host,
+      port: savedHost.rdpPort,
+      username: savedHost.username,
+      displayName: savedHost.displayName,
+      preferredWidth: savedHost.preferredWidth ?? Self.portraitWidth,
+      preferredHeight: savedHost.preferredHeight ?? Self.portraitHeight,
+      security: savedHost.security
+    )
   }
 }
 

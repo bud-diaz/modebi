@@ -8,6 +8,9 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   public var username: String
   public var security: RDPConnectionSecurity
   public var bridgePort: Int?
+  /// Optional remote framebuffer preference; absent in older saved profiles.
+  public var preferredWidth: Int?
+  public var preferredHeight: Int?
 
   public init(
     id: UUID = UUID(),
@@ -16,7 +19,9 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     rdpPort: Int = 3389,
     username: String,
     security: RDPConnectionSecurity = .automatic,
-    bridgePort: Int? = nil
+    bridgePort: Int? = nil,
+    preferredWidth: Int? = nil,
+    preferredHeight: Int? = nil
   ) {
     self.id = id
     self.displayName = displayName
@@ -25,6 +30,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.username = username
     self.security = security
     self.bridgePort = bridgePort
+    self.preferredWidth = preferredWidth
+    self.preferredHeight = preferredHeight
   }
 }
 

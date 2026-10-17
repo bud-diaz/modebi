@@ -7,6 +7,7 @@ This matrix is the source of truth for host/session claims. Do not claim support
 | 24.04 LTS | GNOME | Wayland | GNOME Remote Desktop | mirrored | TBD | TBD | TBD | untested | first target |
 | 24.04 LTS | GNOME | X11 | xrdp | independent | TBD | TBD | TBD | untested | fallback target |
 | 26.04 LTS (potna) | GNOME (GRD) | Wayland (host's own login session) | GNOME Remote Desktop, `*:3390` | **mirrored (verified 2026-10-16)** | not attempted (letterbox/scale implemented instead; see 2026-10-15 rotation entry) | **confirmed not working (verified 2026-10-16)** | **verified 2026-10-15**: companion-launched app confirmed visible live in the Modebi app's own Desktop tab, not just host-side `pgrep` | partial: NLA+GFX device connect/input, certificate gate, explicit disconnect/reconnect, rotation/scale, companion process launch, app-launch-visible-in-session, pairing, terminal, and files all verified; **background-triggered auto-reconnect regressed/unverified as of 2026-10-16, see that entry** | Physical iPhone 14 (`iPhone14,7`): connect/redraw, click, typing, End; certificate unknown/changed refuse+trust verified 2026-10-15; rotation scale-to-fit verified 2026-10-15; 2026-10-16 full 15-step journey (Task 6.2) run live end to end, see that entry for the complete account including a real background/reconnect regression found and clipboard/session-type resolved. |
+| 26.04 LTS (potna) | GNOME (GRD) | Wayland (dedicated `modebi-phone` remote login) | GNOME Remote Desktop, `*:3389` | **independent (verified 2026-10-16)** | 720×1280 fixed portrait after login; rotation/DISP untested | untested | untested; Bud's companion belongs to a different user session | partial: real device logged in to full desktop at portrait resolution while Bud's local seat0 session remained active | Physical iPhone screenshot and `loginctl` remote/local session proof; see `docs/portrait-desktop-spike.md`. Do not Force Stop Bud's local session; same-user concurrent remote login is blocked by GNOME. |
 
 ### 2026-10-15 — companion app-launch verification (potna)
 
@@ -138,6 +139,54 @@ Immediately following the Task 6.2 run, Bud connected RDM (Microsoft Remote Desk
 | Browse home directory | ~1 tap to open native Files | ~6 taps to open a file manager on the remote desktop; **had to zoom in** to read filenames |
 
 Full write-up and decision-gate verdict in `docs/mvp-dogfood-results.md`.
+
+### 2026-10-16 — background-reconnect regression: root-caused and fixed, not yet device-verified
+
+Two parallel investigations converged on the root cause: `RootView.swift`'s
+`.onChange(of: scenePhase)` spawns an **unstructured `Task`** on every scene
+transition, and there was zero `UIApplication.beginBackgroundTask`/
+`expirationHandler` anywhere in the codebase (repo-wide search, zero hits).
+Without that assertion, iOS can suspend the process before the `Task`'s
+`await client.disconnect()` body is ever scheduled onto the main-actor
+executor -- so the disconnect simply never ran, `state` never left
+`.connected`, and foreground's `reconnectIfNeeded()` guard correctly (but
+wrongly, given the stale state) did nothing. The ObjC/FreeRDP bridge
+underneath was cleared as a suspect: it's thread-agnostic and fast once
+actually invoked.
+
+Fix: added `BackgroundDisconnectAssertion` (new file,
+`apps/ios/ModebiUI/Sources/ModebiUI/App/BackgroundDisconnectAssertion.swift`)
+wrapping `UIApplication.beginBackgroundTask`/`endBackgroundTask` with
+exactly-once bookkeeping (safe regardless of whether normal completion or
+the OS expiration handler fires first), and wired it into `RootView.swift`
+so the assertion begins **synchronously, on the same call stack as the
+scenePhase delivery**, before the `Task` is spawned. No change needed to
+`ConnectionCoordinator`/`FreeRDPAdapter` -- their state machine was already
+correct; the gap was purely in this integration glue. `.inactive` stays a
+no-op as before.
+
+The real iOS SDK's actual `beginBackgroundTask` signature turned out to take
+an *optional*, `@MainActor @Sendable` closure, not a plain `@escaping () ->
+Void` -- caught by compile-checking `ModebiUI` against the real iOS SDK via
+`scripts/linux-cross/README.md`'s "Quick path" recipe before this ever got
+near a device. Also: `ModebiCore`'s full 80-test suite (Docker
+`swift:6.0-noble`) still passes unmodified, confirming the state machine
+itself needed no change. The app was rebuilt via
+`scripts/linux-cross/assemble-modebi-app.sh` and is ready to install
+(confirmed the new symbols are linked in via `strings`), but `xtool devices`
+shows nothing connected right now -- **not yet verified on a real device**.
+Added `apps/ios/ModebiTests/BackgroundDisconnectAssertionTests.swift`
+covering the exactly-once bookkeeping, but it can only execute via
+`xcodebuild test` (t640 or a Mac), not from this Linux sandbox -- written
+and reviewed, not run. Do not treat either as passing/fixed until the next
+live session actually confirms the GRD `"Network or intentional disconnect"`
+line appears promptly on backgrounding.
+
+### 2026-10-16 — portrait framebuffer request (code + host read-only probe; NOT device accepted)
+
+- Added a 720×1280 connection-time RDP geometry request for manual and saved-host flows, preserving explicit saved dimensions. This does **not** implement dynamic resize or change the physical monitor; existing scale-to-fit stays.
+- Read-only Mutter DisplayConfig probe: Bud's Wayland session was active; HDMI-2 was 3840×2160@30, scale ~2.6667, transform 0; no 720×1280 physical mode appeared. GRD user service active, RDP enabled; today's negotiated `disp` support and framebuffer size remain **unknown**.
+- 83 Swift core tests, iOS SDK Swift UI compile, and structural validation passed. `xtool devices` timed out (12s), so no new phone screenshot/diagnostic or monitor comparison exists. Portrait remote framebuffer remains **unverified**; historical `Fixed 3840x2160` remains the only device measurement. Full probe and stop gate: `docs/portrait-desktop-spike.md`.
 
 ## Test notes template
 

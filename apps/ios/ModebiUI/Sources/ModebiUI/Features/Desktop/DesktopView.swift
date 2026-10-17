@@ -13,6 +13,7 @@ struct DesktopView: View {
   @State private var password = ""
   @State private var displayName = "Ubuntu RDP"
   @State private var security: RDPConnectionSecurity = .automatic
+  @State private var requestPortrait = true
   @FocusState private var focusedField: Field?
 
   var body: some View {
@@ -102,7 +103,8 @@ struct DesktopView: View {
         .font(.caption2)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-      Text("Rotating during a session scales the display to fit; it does not request a new resolution from the host.")
+      Toggle("Request portrait framebuffer (720×1280)", isOn: $requestPortrait)
+      Text("If connection fails, turn this off to retry with 1280×720. Mirrored hosts may keep their physical resolution; rotation scales to fit and does not resize the host.")
         .font(.caption2)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,8 +149,8 @@ struct DesktopView: View {
       port: parsedPort,
       username: cleanUsername,
       displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleanHost : displayName,
-      preferredWidth: 1280,
-      preferredHeight: 720,
+      preferredWidth: requestPortrait ? RDPConnectionProfile.portraitWidth : 1280,
+      preferredHeight: requestPortrait ? RDPConnectionProfile.portraitHeight : 720,
       security: security
     )
 

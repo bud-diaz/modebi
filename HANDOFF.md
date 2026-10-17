@@ -18,6 +18,22 @@ SSH hop needed) -- it also used to get rsynced to the t640 for iOS builds
 before the Linux-cross (`xtool`) path existed; see
 `scripts/linux-cross/README.md`.
 
+## 2026-10-16 portrait display request — code ready, device acceptance open
+
+Follow-up after Bud connected the phone: `xtool devices` briefly saw `CJ’s iPhone (2)` (`00008110-000974400A23A01E`); `scripts/linux-cross/assemble-modebi-app.sh` built and assembled the full app; `xtool install --udid ...` reported `Successfully installed!`. GRD logged RDPGFX/CLIPRDR negotiation at 21:23, and Mutter still reported HDMI-2 at 3840×2160@30, but the GRD log does not identify the client or its actual framebuffer size. USB screenshot retrieval then failed (`idevicescreenshot`: no device; usbmux empty), and no phone overlay value was captured. **Signed install is verified; portrait framebuffer acceptance remains open.** Details in `docs/portrait-desktop-spike.md`. Await the exact `Fixed …` size or screenshot from the phone before proceeding to `disp` or acceptance claims.
+
+Bud subsequently supplied an actual phone screenshot (see `docs/portrait-desktop-spike.md`): Modebi logs 720×1280 at initial bitmap/connect, then changes to 3840×2160; final overlay says **`Fixed 3840x2160 — scaled to fit, not resized`**. The landscape desktop is letterboxed. This closes the framebuffer measurement gate with a **negative** result: connection-time client portrait request does not produce a persistent portrait desktop on this mirrored GRD setup. Do not call portrait mode supported. No `disp` negotiation proof, host mode mutation, rotation/input/background/End proof. The prior paragraph's missing-screenshot/acceptance-open statement is historical pre-screenshot status, now superseded by this result.
+
+Separate Remote Login follow-up: system GRD listens on 3389 concurrently with user mirrored GRD on 3390. After using GNOME Remote Login credentials instead of 3390 credentials, an iPhone screenshot showed a live **720×1280 GDM login screen**, but GNOME blocked `bud` login because his local session was already running; it offered a dangerous Force Stop (warned of data loss). **Do not Force Stop.** Only GDM portrait geometry is proven, not a logged-in independent desktop. Details and trade-offs in `docs/portrait-desktop-spike.md`. A separate non-logged-in account may work, but requires Bud's explicit choice and account setup; its files/app launches are separate from Bud's physical desktop.
+
+Bud approved a dedicated `modebi-phone` account. An interactive account-creation script at `scripts/ubuntu/create-modebi-phone-account.sh` and a trusted Desktop launcher were prepared and validated; `sudo -n true` requires Bud's interactive authentication, so the account was **not created yet**. Wait for Bud to run `~/Desktop/Create Modebi phone account.desktop`, then verify `getent passwd modebi-phone` and `sudo passwd -S modebi-phone` (password set), and test a login through 3389 without terminating Bud's physical session. Details in the spike note. This is a separate login, not a companion-equipped copy of Bud's desktop.
+
+Bud ran the launcher and logged in as `modebi-phone` from Modebi on port 3389. Screenshot `~/.hermes/cache/images/img_baf010d8bf05.jpeg` shows a real Ubuntu desktop and a persistent **`Fixed 720x1280`** label; `loginctl` confirms a remote Wayland user session for `modebi-phone` simultaneously with Bud's active local seat0 Wayland session. **Independent portrait login is verified**; first-run Welcome still visible, debug overlay obscures part of the UI, and companion controls do not automatically target the new account. See the spike note for evidence. The previous paragraph is historical pre-run status and is superseded.
+
+At implementation start, the user-referenced `docs/2026-10-17_000000-modebi-phone-display-mode-plan.md` was not present locally; it was added to `origin/main` during this work. A separate pre-existing untracked draft plan remains at `.hermes/plans/2026-10-16_205001-modebi-portrait-desktop.md`. Followed the no-physical-monitor-change path only. Read-only host evidence and next gate are recorded in `docs/portrait-desktop-spike.md`. A new `RDPConnectionProfile(savedHost:)` selects 720×1280 for hosts with no explicit saved dimensions; manual Desktop connect requests that size by default and offers a 1280×720 retry toggle. Explicit saved width/height remain intact; no FreeRDP `disp`, host display mutation, bridge change, or physical monitor resize was attempted. Saved-host auto-connect lacks an automatic fallback on portrait rejection; manual connect is available.
+
+RED: Docker Swift 6.0 `swift test` failed on missing selector/fields. GREEN: 83 tests passed via `docker run --rm -v "$PWD":/src -w /src swift:6.0-noble swift test --scratch-path /tmp/modebi-green` from `apps/ios/ModebiCore`; iOS SDK Swift build in `apps/ios/ModebiUI` completed; `python3 scripts/validate_structure.py` reported `VALIDATION_OK warnings=0`. `timeout 12 xtool devices` exited 124; no signed install or physical-device result. **Not done:** actual 720×1280 negotiation proof, `disp` detection, rotation/input verification, physical-monitor comparison. Stop before Task 3/4 until the device and recovery conditions in the plan are met. The unrelated dirty background-disconnect changes in `RootView.swift`, the matrix, and this handoff were preserved, not committed or staged.
+
 ## Completed
 
 ### 2026-10-16 Terminal/Files companion UI: built, real bug found and fixed, verified live on-device
@@ -1487,3 +1503,30 @@ wires `RDPGFX`/`CLIPRDR` callbacks to `UIPasteboard` at all, since this may
 simply never have been implemented rather than regressed); 24.04 LTS rows in
 the compatibility matrix are still untested, only 26.04 (potna) has real
 evidence.
+
+## 2026-10-16 — Background-reconnect regression: root-caused and fixed, pending device verification
+
+Full account in `docs/host-compatibility-matrix.md`'s matching entry.
+Summary: two parallel investigations found zero `beginBackgroundTask`/
+`expirationHandler` anywhere in the codebase, which is why the `Task`
+spawned from `RootView.swift`'s `.onChange(of: scenePhase)` could get
+suspended by iOS before ever running `client.disconnect()` -- explaining
+both halves of the bug (no disconnect, and therefore no reconnect since
+`state` never left `.connected`). Fix: new
+`BackgroundDisconnectAssertion.swift` in `ModebiUI`, wired into
+`RootView.swift` to begin a background-task assertion synchronously, before
+spawning the `Task`. No changes to `ConnectionCoordinator`/`FreeRDPAdapter`
+were needed.
+
+Caught one real bug via compile-checking against the actual iOS SDK before
+it ever reached a device: `beginBackgroundTask`'s real signature takes an
+optional `@MainActor @Sendable` closure, not a plain `@escaping () -> Void`.
+`ModebiCore`'s full 80-test suite still passes unmodified (Docker
+`swift:6.0-noble`). Rebuilt the app via
+`scripts/linux-cross/assemble-modebi-app.sh`; confirmed the new symbols are
+linked in. **Not yet verified on a real device** -- `xtool devices` showed
+nothing connected this session (Bud wasn't physically at potna). Next
+session with the iPhone connected via USB: `xtool install` the rebuilt
+`.app`, connect RDP, background for real, and confirm the GRD
+`"Network or intentional disconnect"` line now appears promptly instead of
+never.

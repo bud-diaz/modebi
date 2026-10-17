@@ -74,13 +74,7 @@ public final class ModebiAppState {
     let state = connectionCoordinator.state
     guard state != .connected, state != .connecting else { return }
     guard let password = try? credentialStore.readPassword(for: hostProfile.id) else { return }
-    let profile = RDPConnectionProfile(
-      host: hostProfile.host,
-      port: hostProfile.rdpPort,
-      username: hostProfile.username,
-      displayName: hostProfile.displayName,
-      security: hostProfile.security
-    )
+    let profile = RDPConnectionProfile(savedHost: hostProfile)
     await connectionCoordinator.connect(profile, password: password)
   }
 }
