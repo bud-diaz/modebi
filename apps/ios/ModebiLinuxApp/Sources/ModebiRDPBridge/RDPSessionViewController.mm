@@ -1293,6 +1293,11 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// instead of being claimed by this gesture first. Revert to 2 once the
 	// spike is removed/disabled.
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:3];
+	// UIScrollView's zoom is driven by its own built-in pinch recognizer,
+	// separate from panGestureRecognizer above -- it still claims any
+	// 2-finger touch (to zoom the local rendered image, unrelated to RDP
+	// input) unless disabled here too. Re-enabled when the spike ends.
+	[[_session_scrollview pinchGestureRecognizer] setEnabled:NO];
 #else
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:2];
 #endif
