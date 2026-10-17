@@ -24,6 +24,7 @@ public final class FreeRDPAdapter: RDPClient {
   public typealias SessionEventSink = @MainActor (SessionEvent) -> Void
   public typealias SessionLauncher = @MainActor (FreeRDPBookmarkDraft, @escaping SessionEventSink) async throws -> Void
 
+  public typealias ResizeSink = @MainActor (Int, Int) -> Void
   public typealias ShortcutSink = @MainActor (RDPKeyboardShortcut) -> Void
 
   private var generation = 0
@@ -32,16 +33,21 @@ public final class FreeRDPAdapter: RDPClient {
   private let dismissSession: (@MainActor () -> Void)?
   private let toggleKeyboardHandler: (@MainActor () -> Void)?
   private let sendShortcut: ShortcutSink?
+  private let resizeSession: ResizeSink?
+  private let configurePhoneDisplay: (@MainActor (Bool) -> Void)?
+
+  /// Configures the next native session before `connect` invokes the bridge launcher.
+  public func setPhoneDisplayModeForNextSession(_ enabled: Bool) {
+    configurePhoneDisplay?(enabled)
+  }
 
   public private(set) var state: RDPConnectionState = .disconnected {
     didSet { onStateChange?(state) }
   }
   public var onStateChange: (@MainActor (RDPConnectionState) -> Void)?
   public private(set) var lastBookmarkDraft: FreeRDPBookmarkDraft?
-  /// Informational only: records the last requested viewport size while connected, for
-  /// UI display. Does NOT renegotiate the live RDP desktop resolution -- rotation/resize
-  /// handling is a client-side scale-to-fit (see the diagnostic session controller), not a
-  /// DISP-channel resize request.
+  /// Records the requested size and forwards it to the active bridge callback when
+  /// supplied. Hosts in mirror mode may ignore the DISP monitor-layout request.
   public private(set) var requestedViewportSize: (width: Int, height: Int)?
 
   public init(
@@ -49,13 +55,17 @@ public final class FreeRDPAdapter: RDPClient {
     launchSession: SessionLauncher? = nil,
     dismissSession: (@MainActor () -> Void)? = nil,
     toggleKeyboard: (@MainActor () -> Void)? = nil,
-    sendShortcut: ShortcutSink? = nil
+    sendShortcut: ShortcutSink? = nil,
+    resizeSession: ResizeSink? = nil,
+    configurePhoneDisplay: (@MainActor (Bool) -> Void)? = nil
   ) {
     self.certificatePolicy = certificatePolicy
     self.launchSession = launchSession
     self.dismissSession = dismissSession
     self.toggleKeyboardHandler = toggleKeyboard
     self.sendShortcut = sendShortcut
+    self.resizeSession = resizeSession
+    self.configurePhoneDisplay = configurePhoneDisplay
   }
 
   public func connect(_ profile: RDPConnectionProfile, password: String) async throws {
@@ -118,5 +128,6 @@ public final class FreeRDPAdapter: RDPClient {
   public func resize(width: Int, height: Int) async {
     guard state == .connected else { return }
     requestedViewportSize = (width, height)
+    resizeSession?(width, height)
   }
 }

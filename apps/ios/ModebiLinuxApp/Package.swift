@@ -32,6 +32,7 @@ let package = Package(
       cSettings: [
         .unsafeFlags([
           "-fno-objc-arc",
+          "-DMODEBI_LINUX_BRIDGE=1",
           "-I", "\(depsInclude)/freerdp3",
           "-I", "\(depsInclude)/winpr3",
           "-I", depsInclude,

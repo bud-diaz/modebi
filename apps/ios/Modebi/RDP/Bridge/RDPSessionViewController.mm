@@ -17,9 +17,19 @@
 #import "Utils.h"
 #import "Toast+UIView.h"
 #import "ConnectionParams.h"
+#if MODEBI_LINUX_BRIDGE
+#import "ios_freerdp.h"
+#import "ios_freerdp_events.h"
+#endif
 
 #define TOOLBAR_HEIGHT 44
 #define ADVANCED_KEYBOARD_HEIGHT 200
+
+#if MODEBI_LINUX_BRIDGE
+@interface RDPSession (ModebiDisplay)
+- (mfInfo *)mfi;
+@end
+#endif
 
 @interface RDPSessionViewController (Private)
 - (void)showSessionToolbar:(BOOL)show;
@@ -40,6 +50,11 @@
 - (BOOL)isKeyboardActive;
 @end
 
+@interface RDPSessionViewController ()
+- (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize;
+- (void)modebiSendPendingMonitorLayout;
+@end
+
 // Protect completion with the worker's condition to prevent lost wakeups.
 static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictionary *params, BOOL accepted)
 {
@@ -52,6 +67,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 }
 
 @implementation RDPSessionViewController
+@synthesize modebiPhoneDisplayEnabled = _modebiPhoneDisplayEnabled;
 
 #pragma mark class methods
 
@@ -155,10 +171,35 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	return UIStatusBarAnimationSlide;
 }
 
-- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)fromInterfaceOrientation
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
-	(void)fromInterfaceOrientation;
-	[self centerSessionViewInViewport];
+	[super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(modebiSendPendingMonitorLayout) object:nil];
+	if (_modebiPhoneDisplayEnabled)
+	{
+		_modebiPendingViewSize = size;
+		[self performSelector:@selector(modebiSendPendingMonitorLayout) withObject:nil afterDelay:0.3];
+	}
+}
+
+- (void)modebiSendPendingMonitorLayout
+{
+	[self modebiRequestPhoneDisplaySize:_modebiPendingViewSize];
+}
+
+- (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize
+{
+	if (!_modebiPhoneDisplayEnabled)
+		return;
+#if MODEBI_LINUX_BRIDGE
+	if ([_session mfi]->connection_state != TSXConnectionConnected)
+		return;
+	CGSize pixels = [self modebiPhonePixelsForViewSize:viewSize];
+	(void)ios_events_send([_session mfi], @{ @"type": @"monitor-layout",
+	    @"width": @((UINT32)pixels.width), @"height": @((UINT32)pixels.height) });
+#else
+	(void)viewSize; // Native Xcode target consumes an external, unpatched FreeRDP bridge.
+#endif
 }
 
 - (void)didReceiveMemoryWarning
@@ -179,6 +220,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 - (void)viewWillAppear:(BOOL)animated
 {
 	[super viewWillAppear:animated];
+#if MODEBI_LINUX_BRIDGE
+	[_session mfi]->phone_display_enabled = _modebiPhoneDisplayEnabled;
+#endif
 
 	// remote screen always fit in device screen
 	[self setNeedsStatusBarAppearanceUpdate];
@@ -241,6 +285,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (void)dealloc
 {
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(modebiSendPendingMonitorLayout) object:nil];
 	// remove any observers
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 
@@ -644,6 +689,8 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (CGSize)sizeForFitScreenForSession:(RDPSession *)session
 {
+	if (_modebiPhoneDisplayEnabled)
+		return [self modebiPhonePixelsForViewSize:[self view].bounds.size];
 	// set remote resolution that matches the on-screen viewport.
 	CGSize size = [self view].bounds.size;
 	UIScreen *screen = [[self view] window] ? [[[self view] window] screen] : [UIScreen mainScreen];
@@ -666,6 +713,18 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	size.width = MAX(64.0f, size.width);
 	size.height = MAX(64.0f, size.height);
 	return size;
+}
+
+- (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize
+{
+	UIScreen *screen = [[self view] window] ? [[[self view] window] screen] : [UIScreen mainScreen];
+	CGSize nativePixels = screen.nativeBounds.size;
+	// nativeBounds is portrait-oriented on phones; match the live window orientation.
+	if ((viewSize.width > viewSize.height) != (nativePixels.width > nativePixels.height))
+		nativePixels = CGSizeMake(nativePixels.height, nativePixels.width);
+	// Two physical pixels per virtual desktop pixel, rounded to even dimensions.
+	return CGSizeMake(MAX(200, 2 * floor(nativePixels.width / 4.0)),
+	                  MAX(200, 2 * floor(nativePixels.height / 4.0)));
 }
 
 #pragma mark - Keyboard Toolbar Handlers

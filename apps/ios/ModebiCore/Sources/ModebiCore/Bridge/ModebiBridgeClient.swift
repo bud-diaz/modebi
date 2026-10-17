@@ -10,6 +10,8 @@ public protocol ModebiBridgeClient: AnyObject {
   func health(baseURL: URL) async throws -> Bool
   func pair(baseURL: URL, code: String) async throws -> PairResponse
   func capabilities(baseURL: URL, token: String) async throws -> CapabilitiesResponse
+  func displayMode(baseURL: URL, token: String) async throws -> DisplayModeResponse
+  func setDisplayMode(baseURL: URL, token: String, mode: DisplayMode) async throws -> DisplayModeResponse
   func listApps(baseURL: URL, token: String) async throws -> [HostApp]
   func launchApp(baseURL: URL, token: String, id: String) async throws -> LaunchResponse
   func listFiles(baseURL: URL, token: String, path: String?) async throws -> DirectoryListing

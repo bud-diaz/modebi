@@ -124,6 +124,50 @@ struct CompanionCoordinatorTests {
     #expect(coordinator.lastError == .unauthorized)
   }
 
+  @Test func olderProfileDecodesPhoneDisplayAsOff() throws {
+    let data = Data(#"{"id":"00000000-0000-0000-0000-000000000001","displayName":"Ubuntu","host":"potna.local","rdpPort":3389,"username":"bud","security":0,"bridgePort":null,"preferredWidth":null,"preferredHeight":null}"#.utf8)
+    let profile = try JSONDecoder().decode(HostProfile.self, from: data)
+    #expect(profile.phoneDisplayEnabled != true)
+  }
+
+  @Test func phoneModeWaitsForReadyBeforeConnecting() async {
+    let client = FakeModebiBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported", sessionControl: "unsupported", displayMode: "supported"))
+    await coordinator.refreshApps(for: profile)
+    client.displayModePollResults = [DisplayModeResponse(status: "restarting", mode: .phone), DisplayModeResponse(status: "ready", mode: .phone)]
+    let ready = await coordinator.prepareDisplay(for: profile, phone: true, attempts: 3, delay: { _ in })
+    #expect(ready)
+    #expect(client.requestedDisplayModes == [.phone])
+    #expect(client.displayModePollCount == 2)
+    await coordinator.endDisplay(for: profile)
+    #expect(client.requestedDisplayModes == [.phone, .mirror])
+  }
+
+  @Test func unsupportedPhoneModeFallsBackWithoutPosting() async {
+    let client = FakeModebiBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    let ready = await coordinator.prepareDisplay(for: profile, phone: true, attempts: 2, delay: { _ in })
+    #expect(!ready)
+    #expect(client.requestedDisplayModes.isEmpty)
+  }
+
+  @Test func timedOutRestartFallsBackToMirror() async {
+    let client = FakeModebiBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported", sessionControl: "unsupported", displayMode: "supported"))
+    await coordinator.refreshApps(for: profile)
+    client.displayModeResult = .success(DisplayModeResponse(status: "restarting", mode: .phone))
+    let ready = await coordinator.prepareDisplay(for: profile, phone: true, attempts: 2, delay: { _ in })
+    #expect(!ready)
+    #expect(client.requestedDisplayModes == [.phone, .mirror])
+    await coordinator.endDisplay(for: profile)
+    #expect(client.requestedDisplayModes == [.phone, .mirror])
+  }
+
   @Test func unpairClearsStoredTokenAndDiscoveredState() async {
     let client = FakeModebiBridgeClient()
     client.listAppsResult = .success([HostApp(id: "org.gnome.Nautilus.desktop", name: "Files")])

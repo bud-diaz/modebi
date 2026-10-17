@@ -17,6 +17,51 @@ public final class CompanionCoordinator {
 
   @ObservationIgnored private let client: ModebiBridgeClient
   @ObservationIgnored private let tokenStore: CompanionTokenStore
+  @ObservationIgnored private var activePhoneHost: UUID?
+
+  public typealias PollDelay = @Sendable (Int) async -> Void
+
+  /// Prepare the virtual monitor before starting RDP. Never blocks basic RDP on a
+  /// missing/old companion; only a confirmed ready phone mode is used as phone mode.
+  @discardableResult
+  public func prepareDisplay(
+    for profile: HostProfile, phone: Bool, attempts: Int = 10,
+    delay: PollDelay = { _ in try? await Task.sleep(for: .milliseconds(400)) }
+  ) async -> Bool {
+    guard capabilities?.displayMode == "supported",
+          let baseURL = profile.companionBaseURL,
+          let token = try? tokenStore.readToken(for: profile.id) else { return false }
+    let requested: DisplayMode = phone ? .phone : .mirror
+    do {
+      _ = try await client.setDisplayMode(baseURL: baseURL, token: token, mode: requested)
+      for index in 0..<max(1, attempts) {
+        if index > 0 { await delay(index) }
+        let result = try await client.displayMode(baseURL: baseURL, token: token)
+        if result.status == "ready" && result.mode == requested {
+          activePhoneHost = phone ? profile.id : nil
+          return phone
+        }
+        if result.status == "unsupported" || result.status == "failed" { break }
+      }
+    } catch {
+      // An old or temporarily unavailable companion must not block RDP.
+      if ModebiBridgeError.wrapping(error) == .unauthorized { clearPairing(for: profile) }
+    }
+    // A POST may have switched GRD even though readiness failed. Best-effort
+    // restore before falling back to the regular mirrored connection.
+    if phone { _ = try? await client.setDisplayMode(baseURL: baseURL, token: token, mode: .mirror) }
+    activePhoneHost = nil
+    return false
+  }
+
+  /// Only explicit End restores; background suspension intentionally leaves the mode intact.
+  public func endDisplay(for profile: HostProfile) async {
+    guard activePhoneHost == profile.id else { return }
+    activePhoneHost = nil
+    guard let baseURL = profile.companionBaseURL,
+          let token = try? tokenStore.readToken(for: profile.id) else { return }
+    _ = try? await client.setDisplayMode(baseURL: baseURL, token: token, mode: .mirror)
+  }
 
   public init(client: ModebiBridgeClient, tokenStore: CompanionTokenStore) {
     self.client = client

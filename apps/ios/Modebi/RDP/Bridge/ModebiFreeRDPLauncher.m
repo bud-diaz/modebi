@@ -8,8 +8,23 @@
 static NSString *const ModebiFreeRDPLauncherErrorDomain = @"systems.paperweight.modebi.freerdp-launcher";
 // Weak references: the presented navigation controller owns the session controller.
 static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActiveSessions;
+static BOOL ModebiNextPhoneDisplayMode;
 
 @implementation ModebiFreeRDPLauncher
+
++ (void)setPhoneDisplayModeForNextSession:(BOOL)enabled
+{
+	NSAssert([NSThread isMainThread], @"Display mode must be set on main thread");
+	ModebiNextPhoneDisplayMode = enabled;
+}
+
++ (void)resizeActiveSessionToWidth:(NSInteger)width height:(NSInteger)height
+{
+	NSAssert([NSThread isMainThread], @"Resize must run on main thread");
+	if (width < 200 || height < 200 || width > 4096 || height > 4096)
+		return;
+	[[ModebiActiveSessions anyObject] modebiRequestPhoneDisplaySize:CGSizeMake(width, height)];
+}
 
 + (void)dismissActiveSession
 {
@@ -48,6 +63,8 @@ static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActive
 			                       userInfo:@{NSLocalizedDescriptionKey: @"An RDP session is already presented"}];
 		return NO;
 	}
+	BOOL phoneDisplay = ModebiNextPhoneDisplayMode;
+	ModebiNextPhoneDisplayMode = NO;
 
 	if (host.length == 0)
 	{
@@ -120,6 +137,12 @@ static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActive
 	    [[ModebiFreeRDPDiagnosticSessionViewController alloc] initWithNibName:@"RDPSessionView"
 	                                                              bundle:[NSBundle mainBundle]
 	                                                             session:session];
+	if (phoneDisplay)
+	{
+		// Delay automatic sizing until the view has its real window/screen.
+		(void)freerdp_settings_set_uint32([session getSessionParams], FreeRDP_DesktopWidth, 0);
+		(void)freerdp_settings_set_uint32([session getSessionParams], FreeRDP_DesktopHeight, 0);
+	}
 	[session release];
 
 	if (!sessionViewController)
@@ -131,6 +154,7 @@ static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActive
 		return NO;
 	}
 
+	[sessionViewController setModebiPhoneDisplayEnabled:phoneDisplay];
 	[sessionViewController setEventHandler:eventHandler];
 	[ModebiActiveSessions addObject:sessionViewController];
 	UINavigationController *navigationController =

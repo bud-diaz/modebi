@@ -24,6 +24,8 @@ typedef NS_ENUM(NSInteger, ModebiRDPKeyboardShortcut) {
 @interface ModebiFreeRDPLauncher : NSObject
 
 + (void)dismissActiveSession;
++ (void)setPhoneDisplayModeForNextSession:(BOOL)enabled;
++ (void)resizeActiveSessionToWidth:(NSInteger)width height:(NSInteger)height;
 + (void)toggleKeyboardOnActiveSession;
 + (void)sendShortcutOnActiveSession:(ModebiRDPKeyboardShortcut)shortcut;
 

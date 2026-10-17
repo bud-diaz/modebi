@@ -16,6 +16,7 @@
 #import "TSXTypes.h"
 #import <winpr/clipboard.h>
 #import <freerdp/client/cliprdr.h>
+#import <freerdp/client/disp.h>
 
 @class RDPSession, RDPSessionView;
 
@@ -51,6 +52,8 @@ struct mf_info
 
 	// UI
 	RDPSession *session;
+	DispClientContext *disp;
+	BOOL phone_display_enabled;
 
 	// Graphics
 	CGContextRef bitmap_context;
@@ -85,3 +88,4 @@ freerdp *ios_freerdp_new(void);
 int ios_run_freerdp(freerdp *instance);
 void ios_freerdp_free(freerdp *instance);
 void ios_send_clipboard_data(void *context, const void *data, UINT32 size);
+BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height);

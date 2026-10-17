@@ -29,13 +29,50 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   public var files: String
   public var terminal: String
   public var sessionControl: String
+  public var displayMode: String
 
-  public init(appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String) {
+  private enum CodingKeys: String, CodingKey {
+    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode
+  }
+
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    appDiscovery = try values.decode(Bool.self, forKey: .appDiscovery)
+    appLaunch = try values.decode(String.self, forKey: .appLaunch)
+    files = try values.decode(String.self, forKey: .files)
+    terminal = try values.decode(String.self, forKey: .terminal)
+    sessionControl = try values.decode(String.self, forKey: .sessionControl)
+    displayMode = try values.decodeIfPresent(String.self, forKey: .displayMode) ?? "unsupported"
+  }
+
+  public init(appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String, displayMode: String = "unsupported") {
+    self.displayMode = displayMode
     self.appDiscovery = appDiscovery
     self.appLaunch = appLaunch
     self.files = files
     self.terminal = terminal
     self.sessionControl = sessionControl
+  }
+}
+
+public enum DisplayMode: String, Codable, Sendable {
+  case phone, mirror
+}
+
+public struct DisplayModeRequest: Codable, Equatable, Sendable {
+  public var mode: DisplayMode
+  public init(mode: DisplayMode) { self.mode = mode }
+}
+
+public struct DisplayModeResponse: Codable, Equatable, Sendable {
+  public var status: String
+  public var mode: DisplayMode
+  public var reason: String?
+
+  public init(status: String, mode: DisplayMode, reason: String? = nil) {
+    self.status = status
+    self.mode = mode
+    self.reason = reason
   }
 }
 

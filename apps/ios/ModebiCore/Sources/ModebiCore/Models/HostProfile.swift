@@ -11,6 +11,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   /// Optional remote framebuffer preference; absent in older saved profiles.
   public var preferredWidth: Int?
   public var preferredHeight: Int?
+  /// Optional so profiles saved by older versions continue decoding unchanged.
+  public var phoneDisplayEnabled: Bool?
 
   public init(
     id: UUID = UUID(),
@@ -21,7 +23,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     security: RDPConnectionSecurity = .automatic,
     bridgePort: Int? = nil,
     preferredWidth: Int? = nil,
-    preferredHeight: Int? = nil
+    preferredHeight: Int? = nil,
+    phoneDisplayEnabled: Bool? = nil
   ) {
     self.id = id
     self.displayName = displayName
@@ -32,6 +35,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.bridgePort = bridgePort
     self.preferredWidth = preferredWidth
     self.preferredHeight = preferredHeight
+    self.phoneDisplayEnabled = phoneDisplayEnabled
   }
 }
 

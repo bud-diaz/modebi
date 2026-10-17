@@ -19,6 +19,7 @@
 #import <freerdp/freerdp.h>
 #import <freerdp/gdi/gfx.h>
 #import <freerdp/client/cliprdr.h>
+#import <freerdp/client/disp.h>
 
 #import "ios_freerdp.h"
 #import "ios_freerdp_ui.h"
@@ -72,6 +73,10 @@ static void ios_OnChannelConnectedEventHandler(void *context, const ChannelConne
 	{
 		ios_cliprdr_init(afc, (CliprdrClientContext *)e->pInterface);
 	}
+	else if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0)
+	{
+		afc->mfi->disp = (DispClientContext *)e->pInterface;
+	}
 }
 
 static void ios_OnChannelDisconnectedEventHandler(void *context,
@@ -106,6 +111,30 @@ static void ios_OnChannelDisconnectedEventHandler(void *context,
 	{
 		ios_cliprdr_uninit(afc, (CliprdrClientContext *)e->pInterface);
 	}
+	else if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0)
+	{
+		afc->mfi->disp = NULL;
+	}
+}
+
+BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
+{
+	// Called on the FreeRDP run-loop thread by ios_events_check_handle.
+	if (!mfi || !mfi->phone_display_enabled || !mfi->disp || !mfi->disp->SendMonitorLayout ||
+	    mfi->connection_state != TSXConnectionConnected || width < 200 || height < 200 ||
+	    width > 4096 || height > 4096)
+		return FALSE;
+	DISPLAY_CONTROL_MONITOR_LAYOUT layout = {};
+	layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
+	layout.Width = width & ~1U;
+	layout.Height = height & ~1U;
+	layout.Orientation = width > height ? 90 : 0;
+	layout.DesktopScaleFactor = 200;
+	layout.DeviceScaleFactor = 200;
+	UINT result = mfi->disp->SendMonitorLayout(mfi->disp, 1, &layout);
+	if (result != CHANNEL_RC_OK)
+		WLog_WARN(TAG, "Display Control monitor layout failed: %u", result);
+	return result == CHANNEL_RC_OK;
 }
 
 static BOOL ios_pre_connect(freerdp *instance)
@@ -118,6 +147,14 @@ static BOOL ios_pre_connect(freerdp *instance)
 
 	settings = instance->context->settings;
 	WINPR_ASSERT(settings);
+	if (MFI_FROM_INSTANCE(instance)->phone_display_enabled)
+	{
+		if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE) ||
+		    !freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, TRUE) ||
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, 200) ||
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 200))
+			return FALSE;
+	}
 
 	const char *Password = freerdp_settings_get_string(settings, FreeRDP_Password);
 	if (!freerdp_settings_set_bool(settings, FreeRDP_AutoLogonEnabled,

@@ -155,7 +155,7 @@ struct DesktopView: View {
     )
 
     Task {
-      await appState.connectionCoordinator.connect(profile, password: password)
+      await appState.connect(profile, password: password)
     }
   }
 
@@ -179,7 +179,7 @@ struct DesktopView: View {
 
   private func disconnect() {
     Task {
-      await appState.connectionCoordinator.forceDisconnect()
+      await appState.endSession()
     }
   }
 }

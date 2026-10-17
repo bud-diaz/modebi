@@ -21,9 +21,54 @@ public final class ModebiAppState {
 
   @ObservationIgnored private let hostProfileStore: HostProfileStore
   @ObservationIgnored private let credentialStore: KeychainCredentialStore
+  @ObservationIgnored private let rdpClient: RDPClient
+  @ObservationIgnored private let nativePhoneDisplaySupported: Bool
+
+  public var phoneDisplayAvailable: Bool {
+    nativePhoneDisplaySupported && companionCoordinator.isPaired && companionCoordinator.capabilities?.displayMode == "supported"
+  }
+
+  public var phoneDisplayEnabled: Bool {
+    phoneDisplayAvailable && hostProfile?.phoneDisplayEnabled == true
+  }
+
+  public func setPhoneDisplayEnabled(_ enabled: Bool) throws {
+    guard phoneDisplayAvailable, var profile = hostProfile else { return }
+    profile.phoneDisplayEnabled = enabled
+    try hostProfileStore.save(profile)
+    hostProfile = profile
+  }
+
+  /// This is the only user-connect entry point: finish the host restart before
+  /// launching RDP. A missing companion remains the existing mirror connection.
+  public func connect(_ profile: RDPConnectionProfile, password: String) async {
+    var target = profile
+    let matchingHost = hostProfile?.host.caseInsensitiveCompare(profile.host) == .orderedSame
+    var phone = false
+    if matchingHost, let hostProfile {
+      if phoneDisplayEnabled {
+        phone = await companionCoordinator.prepareDisplay(for: hostProfile, phone: true)
+      } else {
+        _ = await companionCoordinator.prepareDisplay(for: hostProfile, phone: false)
+      }
+    }
+    if phone {
+      // Zero asks the native bridge to resolve the actual device nativeBounds.
+      target.preferredWidth = 0
+      target.preferredHeight = 0
+    }
+    (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(phone)
+    await connectionCoordinator.connect(target, password: password)
+  }
+
+  public func endSession() async {
+    await connectionCoordinator.forceDisconnect()
+    if let hostProfile { await companionCoordinator.endDisplay(for: hostProfile) }
+  }
 
   public init(
     client: RDPClient,
+    nativePhoneDisplaySupported: Bool = true,
     hostProfileStore: HostProfileStore = HostProfileStore(),
     credentialStore: KeychainCredentialStore = KeychainCredentialStore(access: SecurityKeychainAccess()),
     companionCoordinator: CompanionCoordinator = CompanionCoordinator(
@@ -41,6 +86,8 @@ public final class ModebiAppState {
     )
   ) {
     self.connectionCoordinator = ConnectionCoordinator(client: client)
+    self.rdpClient = client
+    self.nativePhoneDisplaySupported = nativePhoneDisplaySupported
     self.companionCoordinator = companionCoordinator
     self.filesCoordinator = filesCoordinator
     self.terminalCoordinator = terminalCoordinator
@@ -75,6 +122,6 @@ public final class ModebiAppState {
     guard state != .connected, state != .connecting else { return }
     guard let password = try? credentialStore.readPassword(for: hostProfile.id) else { return }
     let profile = RDPConnectionProfile(savedHost: hostProfile)
-    await connectionCoordinator.connect(profile, password: password)
+    await connect(profile, password: password)
   }
 }

@@ -101,6 +101,10 @@ static BOOL ios_events_handle_event(mfInfo *mfi, NSDictionary *event_description
 	}
 	else if ([event_type isEqualToString:@"disconnect"])
 		should_continue = FALSE;
+	else if ([event_type isEqualToString:@"monitor-layout"])
+		(void)ios_send_monitor_layout(mfi,
+		    [[event_description objectForKey:@"width"] unsignedIntValue],
+		    [[event_description objectForKey:@"height"] unsignedIntValue]);
 	else
 		NSLog(@"%s: unrecognized event type: %@", __func__, event_type);
 

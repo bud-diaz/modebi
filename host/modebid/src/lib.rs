@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod auth;
+pub mod display;
 pub mod files;
 pub mod launch;
 pub mod pairing;
@@ -9,12 +10,14 @@ pub mod terminal;
 use apps::{discover_apps, DesktopApp};
 use auth::require_bearer;
 use axum::{
+    body::Bytes,
     extract::{ws::WebSocketUpgrade, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use display::{DisplayError, DisplayService, DisplayStatus};
 use files::{FileError, FileService};
 use launch::{GtkLaunchBackend, LaunchError, LaunchService};
 use pairing::{PairingExchangeError, PairingManager};
@@ -32,6 +35,7 @@ pub struct AppState {
     files: Arc<FileService>,
     terminal: Arc<TerminalManager>,
     session_control: SessionControlSupport,
+    display: Arc<DisplayService>,
 }
 
 impl AppState {
@@ -52,6 +56,7 @@ impl AppState {
             files: Arc::new(FileService::new(file_root)?),
             terminal,
             session_control: SessionControlSupport::detect(),
+            display: Self::new_display(),
         })
     }
 
@@ -69,6 +74,7 @@ impl AppState {
             files: Arc::new(FileService::new(file_root)?),
             terminal,
             session_control: SessionControlSupport::detect(),
+            display: Self::new_display(),
         })
     }
 
@@ -86,7 +92,28 @@ impl AppState {
             files,
             terminal,
             session_control: SessionControlSupport::detect(),
+            display: Self::new_display(),
         }
+    }
+
+    fn new_display() -> Arc<DisplayService> {
+        let service = Arc::new(DisplayService::detect());
+        if service.pending_recovery() {
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                let recovery = Arc::clone(&service);
+                runtime.spawn(async move {
+                    if let Err(error) = recovery.recover().await {
+                        tracing::warn!(%error, "display mode crash recovery deferred");
+                    }
+                });
+            }
+        }
+        service
+    }
+
+    /// Override the host display service for an isolated test/backend.
+    pub fn set_display_service(&mut self, display: Arc<DisplayService>) {
+        self.display = display;
     }
 }
 
@@ -107,6 +134,7 @@ struct CapabilitiesResponse {
     files: &'static str,
     terminal: &'static str,
     session_control: &'static str,
+    display_mode: &'static str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +183,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/health", get(health))
         .route("/v1/pair", post(pair))
         .route("/v1/capabilities", get(capabilities))
+        .route(
+            "/v1/display/mode",
+            get(get_display_mode).post(set_display_mode),
+        )
         .route("/v1/apps", get(apps))
         .route("/v1/apps/:id/launch", post(launch_app))
         .route("/v1/files", get(list_files))
@@ -198,7 +230,98 @@ async fn capabilities(
         files: "read_only",
         terminal: state.terminal.support().status(),
         session_control: state.session_control.status(),
+        display_mode: state.display.status().await.status,
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisplayModeRequest {
+    mode: RequestedDisplayMode,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RequestedDisplayMode {
+    Phone,
+    Mirror,
+}
+
+async fn get_display_mode(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<DisplayStatus>, DisplayHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(DisplayHttpError::Auth)?;
+    Ok(Json(state.display.status().await))
+}
+
+async fn set_display_mode(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<DisplayStatus>, DisplayHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(DisplayHttpError::Auth)?;
+    let request: DisplayModeRequest =
+        serde_json::from_slice(&body).map_err(|_| DisplayHttpError::InvalidRequest)?;
+    match request.mode {
+        RequestedDisplayMode::Phone => state.display.enable_phone_mode().await,
+        RequestedDisplayMode::Mirror => state.display.restore().await,
+    }
+    .map(Json)
+    .map_err(DisplayHttpError::Display)
+}
+
+enum DisplayHttpError {
+    Auth(auth::AuthError),
+    InvalidRequest,
+    Display(DisplayError),
+}
+impl IntoResponse for DisplayHttpError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Auth(error) => error.into_response(),
+            Self::InvalidRequest => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse {
+                    error: "invalid_display_mode",
+                    message: "Expected mode phone or mirror.",
+                }),
+            )
+                .into_response(),
+            Self::Display(error) => {
+                let (status, code, message) = match &error {
+                    DisplayError::Unsupported(_) => (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "display_unsupported",
+                        "Phone display mode is unavailable on this host session.",
+                    ),
+                    DisplayError::ActiveClient => (
+                        StatusCode::CONFLICT,
+                        "display_client_connected",
+                        "An RDP client is connected.",
+                    ),
+                    _ => (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "display_operation_failed",
+                        "Could not change host display mode.",
+                    ),
+                };
+                tracing::warn!(%error, "display mode operation failed");
+                (
+                    status,
+                    Json(ErrorResponse {
+                        error: code,
+                        message,
+                    }),
+                )
+                    .into_response()
+            }
+        }
+    }
 }
 
 async fn create_terminal(

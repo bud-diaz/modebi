@@ -16,7 +16,10 @@ struct ModebiApp: App {
         guard let objcShortcut = ModebiFreeRDPSessionLauncher.objcShortcut(for: shortcut) else { return }
         ModebiFreeRDPLauncher.sendShortcut(onActiveSession: objcShortcut)
       }
-    )
+    ),
+    // This Xcode target uses an external FreeRDP checkout without the patched DISP channel.
+    // Keep mirror behavior until that native bridge is upgraded.
+    nativePhoneDisplaySupported: false
   )
 
   var body: some Scene {

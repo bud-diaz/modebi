@@ -88,7 +88,7 @@ public struct RootView: View {
     NSLog("[ModebiRDPSpike] Autolaunch requested host=%@ port=%ld security=%ld", host, port, security.rawValue)
     appState.selectedTab = .desktop
     try? await Task.sleep(for: .milliseconds(750))
-    await appState.connectionCoordinator.connect(profile, password: password)
+    await appState.connect(profile, password: password)
   }
 
   private var selectedTabBinding: Binding<ModebiTab> {

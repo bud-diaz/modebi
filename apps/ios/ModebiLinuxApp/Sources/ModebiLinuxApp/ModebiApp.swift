@@ -16,6 +16,12 @@ struct ModebiApp: App {
       sendShortcut: { shortcut in
         guard let objcShortcut = ModebiFreeRDPSessionLauncher.objcShortcut(for: shortcut) else { return }
         ModebiFreeRDPLauncher.sendShortcut(onActiveSession: objcShortcut)
+      },
+      resizeSession: { width, height in
+        ModebiFreeRDPLauncher.resizeActiveSession(toWidth: width, height: height)
+      },
+      configurePhoneDisplay: { enabled in
+        ModebiFreeRDPLauncher.setPhoneDisplayModeForNextSession(enabled)
       }
     )
   )

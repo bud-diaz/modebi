@@ -58,6 +58,29 @@ public final class FakeModebiBridgeClient: ModebiBridgeClient {
     return try capabilitiesResult.get()
   }
 
+  public var displayModeResult: Result<DisplayModeResponse, Error> = .success(
+    DisplayModeResponse(status: "ready", mode: .phone)
+  )
+  public var setDisplayModeResult: Result<DisplayModeResponse, Error> = .success(
+    DisplayModeResponse(status: "ready", mode: .phone)
+  )
+  public private(set) var requestedDisplayModes: [DisplayMode] = []
+  public private(set) var displayModePollCount = 0
+  public var displayModePollResults: [DisplayModeResponse] = []
+
+  public func displayMode(baseURL: URL, token: String) async throws -> DisplayModeResponse {
+    capturedTokens.append(token)
+    displayModePollCount += 1
+    if !displayModePollResults.isEmpty { return displayModePollResults.removeFirst() }
+    return try displayModeResult.get()
+  }
+
+  public func setDisplayMode(baseURL: URL, token: String, mode: DisplayMode) async throws -> DisplayModeResponse {
+    capturedTokens.append(token)
+    requestedDisplayModes.append(mode)
+    return try setDisplayModeResult.get()
+  }
+
   public func listApps(baseURL: URL, token: String) async throws -> [HostApp] {
     capturedTokens.append(token)
     return try listAppsResult.get()

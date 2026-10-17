@@ -53,8 +53,43 @@ paths:
       responses:
         '200':
           description: Runtime capability states for the current host session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilitiesResponse'
         '401':
           description: Missing bearer token
+  /v1/display/mode:
+    get:
+      summary: Report GNOME Remote Desktop virtual display support and current mode
+      responses:
+        '200':
+          description: Display status (unsupported includes a reason)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayModeStatus'
+        '401': { description: Missing or invalid bearer token }
+    post:
+      summary: Switch GRD to a virtual phone monitor or restore mirror mode before connecting
+      description: Restarts GRD when the setting changes; an existing RDP connection is dropped. Never resizes the physical monitor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisplayModeRequest'
+      responses:
+        '200':
+          description: Updated display mode
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisplayModeStatus'
+        '400': { description: Invalid display mode or malformed JSON }
+        '401': { description: Missing or invalid bearer token }
+        '503': { description: GNOME Remote Desktop display mode unsupported }
+        '500': { description: Failed to persist or apply the display mode }
   /v1/apps:
     get:
       summary: List launchable desktop applications discovered from .desktop files
@@ -202,6 +237,30 @@ components:
       type: http
       scheme: bearer
   schemas:
+    DisplayModeRequest:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [phone, mirror] }
+    DisplayModeStatus:
+      type: object
+      additionalProperties: false
+      required: [status, mode, reason]
+      properties:
+        status: { type: string, enum: [supported, unsupported] }
+        mode: { type: string, enum: [phone, mirror] }
+        reason: { type: [string, 'null'] }
+    CapabilitiesResponse:
+      type: object
+      required: [appDiscovery, appLaunch, files, terminal, sessionControl, displayMode]
+      properties:
+        appDiscovery: { type: boolean }
+        appLaunch: { type: string }
+        files: { type: string }
+        terminal: { type: string }
+        sessionControl: { type: string }
+        displayMode: { type: string, enum: [supported, unsupported] }
     PairRequest:
       type: object
       additionalProperties: false

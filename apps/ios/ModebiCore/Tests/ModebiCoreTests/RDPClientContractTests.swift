@@ -104,6 +104,20 @@ struct RDPClientContractTests {
     #expect(client.requestedViewportSize?.height == 844)
   }
 
+  @Test func resizeForwardsOnlyWhileConnected() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    var forwarded: [(Int, Int)] = []
+    let client = FreeRDPAdapter(launchSession: { _, callback in sink = callback }, resizeSession: { w, h in forwarded.append((w, h)) })
+    await client.resize(width: 600, height: 1200)
+    try await client.connect(RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu"), password: "secret")
+    sink?(.connected)
+    await client.resize(width: 600, height: 1200)
+    await client.disconnect()
+    await client.resize(width: 1200, height: 600)
+    #expect(forwarded.count == 1)
+    #expect(forwarded.first?.0 == 600)
+  }
+
   @Test func resizeIgnoredWhenNotConnected() async throws {
     var sink: FreeRDPAdapter.SessionEventSink?
     let client = FreeRDPAdapter(launchSession: { _, callback in sink = callback })

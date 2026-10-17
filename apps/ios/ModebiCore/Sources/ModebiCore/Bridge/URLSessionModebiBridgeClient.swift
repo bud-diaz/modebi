@@ -27,6 +27,16 @@ public final class URLSessionModebiBridgeClient: ModebiBridgeClient {
     try await decode(makeRequest(baseURL: baseURL, path: "/v1/capabilities", method: "GET", token: token))
   }
 
+  public func displayMode(baseURL: URL, token: String) async throws -> DisplayModeResponse {
+    try await decode(makeRequest(baseURL: baseURL, path: "/v1/display/mode", method: "GET", token: token))
+  }
+
+  public func setDisplayMode(baseURL: URL, token: String, mode: DisplayMode) async throws -> DisplayModeResponse {
+    var request = makeRequest(baseURL: baseURL, path: "/v1/display/mode", method: "POST", token: token)
+    request.httpBody = try JSONEncoder().encode(DisplayModeRequest(mode: mode))
+    return try await decode(request)
+  }
+
   public func listApps(baseURL: URL, token: String) async throws -> [HostApp] {
     try await decode(makeRequest(baseURL: baseURL, path: "/v1/apps", method: "GET", token: token))
   }

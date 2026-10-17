@@ -59,10 +59,15 @@
 	BOOL _long_press_active;
 	BOOL _mouse_drag_active;
 	BOOL _pointer_is_indirect;
+	BOOL _modebiPhoneDisplayEnabled;
+	CGSize _modebiPendingViewSize;
 }
 
 - (id)initWithNibName:(NSString *)nibNameOrNil
                bundle:(NSBundle *)nibBundleOrNil
               session:(RDPSession *)session;
+
+@property (nonatomic, assign) BOOL modebiPhoneDisplayEnabled;
+- (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize;
 
 @end

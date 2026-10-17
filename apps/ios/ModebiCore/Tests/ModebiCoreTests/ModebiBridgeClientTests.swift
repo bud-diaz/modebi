@@ -144,6 +144,27 @@ struct ModebiBridgeClientTests {
     #expect(sent.first?.value(forHTTPHeaderField: "Authorization") == "Bearer tok-123")
   }
 
+  @Test func displayModeUsesAuthenticatedGetAndPost() async throws {
+    let base = URL(string: "http://display-mode.invalid")!
+    let url = URL(string: "http://display-mode.invalid/v1/display/mode")!
+    StubURLProtocol.stub("GET", url, status: 200, body: Data(#"{"status":"ready","mode":"phone","reason":null}"#.utf8))
+    StubURLProtocol.stub("POST", url, status: 200, body: Data(#"{"status":"restarting","mode":"phone"}"#.utf8))
+    let client = makeClient()
+    let posted = try await client.setDisplayMode(baseURL: base, token: "secret", mode: .phone)
+    let fetched = try await client.displayMode(baseURL: base, token: "secret")
+    #expect(posted.status == "restarting")
+    #expect(fetched.mode == .phone)
+    let request = try #require(StubURLProtocol.requestsMade("POST", url).first)
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+    #expect(try JSONDecoder().decode(DisplayModeRequest.self, from: request.httpBody ?? Data()).mode == .phone)
+  }
+
+  @Test func oldCapabilitiesDefaultDisplayModeToUnsupported() throws {
+    let json = Data(#"{"appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported"}"#.utf8)
+    let capabilities = try JSONDecoder().decode(CapabilitiesResponse.self, from: json)
+    #expect(capabilities.displayMode == "unsupported")
+  }
+
   @Test func missingOrInvalidTokenBothSurfaceAsUnauthorized() async throws {
     let baseURL = URL(string: "http://capabilities-unauthorized.invalid")!
     let url = URL(string: "http://capabilities-unauthorized.invalid/v1/capabilities")!

@@ -255,8 +255,11 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	rdpSettings *settings = _session ? [_session getSessionParams] : NULL;
 	UINT32 desktopWidth = settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth) : 0;
 	UINT32 desktopHeight = settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight) : 0;
-	[_modebiScalingLabel setText:[NSString stringWithFormat:
-	    @"Fixed %ux%u — scaled to fit, not resized", desktopWidth, desktopHeight]];
+	if (self.modebiPhoneDisplayEnabled && desktopWidth >= 200 && desktopHeight >= 200)
+		[_modebiScalingLabel setText:[NSString stringWithFormat:@"Phone display %ux%u", desktopWidth, desktopHeight]];
+	else
+		[_modebiScalingLabel setText:[NSString stringWithFormat:
+		    @"Fixed %ux%u — scaled to fit, not resized", desktopWidth, desktopHeight]];
 }
 
 - (void)viewDidLoad
@@ -372,6 +375,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self modebiRecord:@"[ModebiRDPDebug] sessionBitmapContextDidChange"];
 	[self modebiRecord:ModebiSessionGeometryLine(@"bitmapDidChange", session)];
 	[super sessionBitmapContextDidChange:session];
+	[self modebiUpdateScalingLabel];
 }
 
 - (void)session:(RDPSession *)session needsRedrawInRect:(CGRect)rect
