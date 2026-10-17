@@ -3,7 +3,12 @@ use modebid::{
     pairing::{bind_control_socket, serve_control, PairingManager, SystemClock},
     router, AppState,
 };
-use std::{env, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{
+    env,
+    net::{SocketAddr, UdpSocket},
+    path::PathBuf,
+    sync::Arc,
+};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -25,9 +30,13 @@ async fn main() -> anyhow::Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| state_dir.join("token.json"));
     let control_path = control_socket_path(&state_dir);
-    let public_url = env::var("MODEBID_PUBLIC_URL")
-        .ok()
-        .or_else(|| (!addr.ip().is_unspecified()).then(|| format!("http://{addr}")));
+    let public_url = env::var("MODEBID_PUBLIC_URL").ok().or_else(|| {
+        if addr.ip().is_unspecified() {
+            detect_lan_ipv4().map(|ip| format!("http://{ip}:{}", addr.port()))
+        } else {
+            Some(format!("http://{addr}"))
+        }
+    });
 
     let pairing = Arc::new(PairingManager::new(
         token_path,
@@ -58,6 +67,17 @@ fn state_dir(home: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
     }
     home.map(|path| path.join(".local/state/modebi"))
         .ok_or_else(|| anyhow::anyhow!("HOME or XDG_STATE_HOME is required"))
+}
+
+/// When bound to an unspecified address (e.g. `0.0.0.0`), there's no single
+/// "the" address to hand to the phone for pairing. Ask the OS which local
+/// interface it would route outbound traffic through instead of requiring a
+/// static `MODEBID_PUBLIC_URL`, which would go stale across DHCP renewals.
+/// This opens no connection; UDP `connect` only picks a local route.
+fn detect_lan_ipv4() -> Option<std::net::IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("1.1.1.1:80").ok()?;
+    socket.local_addr().ok().map(|addr| addr.ip())
 }
 
 fn control_socket_path(state_dir: &std::path::Path) -> PathBuf {

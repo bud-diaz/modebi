@@ -6,7 +6,7 @@
 - MVP connectivity is LAN or user-configured VPN only.
 - Basic RDP credentials belong in iOS Keychain, not plain files.
 - Companion features require pairing and bearer-token authentication.
-- `modebid` should bind conservatively during development and should not open a firewall automatically.
+- `modebid` should not open a firewall automatically. Binding to the LAN is the packaged default (see below), but every endpoint past pairing stays bearer-token gated.
 - File and terminal APIs are privileged host-control surfaces; they must be unavailable before pairing.
 
 ## Pairing model
@@ -32,7 +32,7 @@ MVP pairing flow:
   does not mint a bearer token itself or expose an unauthenticated LAN control endpoint.
 - The MVP keeps one active paired-device token. Pairing again replaces it.
 - `modebid` persists only the token hash in a mode-`0600` state file.
-- `modebid` binds to `127.0.0.1:8765` by default; LAN binding must be an explicit configuration change.
+- The packaged `.deb` ships `/etc/modebi/modebid.env` with `MODEBID_BIND=0.0.0.0:8765`, since pairing requires the iPhone to reach `modebid` over LAN. `main.rs` detects the host's own LAN IPv4 address at startup for the pairing URL rather than requiring a static `MODEBID_PUBLIC_URL`. A user who wants loopback-only can edit or remove that env file. This is a deliberate change from the dev-era default of `127.0.0.1`; it does not open a firewall rule, and `POST /v1/pair` remains the only unauthenticated endpoint, gated by a five-minute single-use code.
 
 ## Files API safety
 

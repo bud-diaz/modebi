@@ -6,6 +6,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
+EnvironmentFile=-/etc/modebi/modebid.env
 ExecStart=/usr/bin/modebid
 Restart=on-failure
 RestartSec=2

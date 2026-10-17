@@ -19,6 +19,25 @@ case "$1" in
       echo "modebi-host: log out and back in, or run 'systemctl --user start modebid' now."
       echo "modebi-host: once it's running, run 'modebi pair' to generate a pairing code."
     fi
+
+    # A leftover per-user unit file (common after a dev install) shadows the
+    # packaged /usr/lib/systemd/user/modebid.service for that one account,
+    # silently overriding --global enable. Warn loudly rather than deleting
+    # another account's file from a maintainer script.
+    for shadow in /home/*/.config/systemd/user/modebid.service /root/.config/systemd/user/modebid.service; do
+      if [ -f "$shadow" ]; then
+        echo "modebi-host: WARNING: $shadow shadows the packaged unit for its account."
+        echo "modebi-host: remove it so that account picks up the packaged modebid.service."
+      fi
+    done
+
+    # Default (not locked) dconf value for GRD's screen-share-mode, shared
+    # across every profile. See dconf-modebi.ini for why this isn't a lock.
+    if command -v dconf >/dev/null 2>&1; then
+      mkdir -p /etc/dconf/db/local.d
+      cp /usr/share/modebi/dconf-modebi.ini /etc/dconf/db/local.d/01-modebi
+      dconf update >/dev/null 2>&1 || true
+    fi
     ;;
 esac
 

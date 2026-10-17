@@ -188,6 +188,15 @@ line appears promptly on backgrounding.
 - Read-only Mutter DisplayConfig probe: Bud's Wayland session was active; HDMI-2 was 3840×2160@30, scale ~2.6667, transform 0; no 720×1280 physical mode appeared. GRD user service active, RDP enabled; today's negotiated `disp` support and framebuffer size remain **unknown**.
 - 83 Swift core tests, iOS SDK Swift UI compile, and structural validation passed. `xtool devices` timed out (12s), so no new phone screenshot/diagnostic or monitor comparison exists. Portrait remote framebuffer remains **unverified**; historical `Fixed 3840x2160` remains the only device measurement. Full probe and stop gate: `docs/portrait-desktop-spike.md`.
 
+### 2026-10-17 — packaged LAN-reachable bind + dconf default for all profiles (code only; NOT yet verified on potna)
+
+- Packaging changes (Track A of `docs/2026-10-17_130000-modebi-global-touch-sizing-plan.md`): `host/packaging/debian/modebid.env` now ships `MODEBID_BIND=0.0.0.0:8765` via a new `EnvironmentFile=-/etc/modebi/modebid.env` line in `modebid.service`, replacing the manual per-user systemd drop-in used on 2026-10-16. `main.rs` now detects the host's own LAN IPv4 address at startup for the pairing URL (`detect_lan_ipv4`) instead of requiring a static `MODEBID_PUBLIC_URL` -- this closes the `issue_code()` error (`"MODEBID_PUBLIC_URL is required when binding to an unspecified address"`) that binding `0.0.0.0` would otherwise trigger. `cargo check -p modebid` passes.
+- Added `host/packaging/debian/postrm` (previously missing) so `apt remove`/`purge` runs `systemctl --global disable modebid.service`, closing the install/uninstall asymmetry.
+- `postinst` now also warns (does not delete) if a leftover `~/.config/systemd/user/modebid.service` would shadow the packaged global unit -- the exact bug hit once on `potna` on 2026-10-16.
+- New `host/packaging/debian/dconf-modebi.ini`, installed to `/etc/dconf/db/local.d/01-modebi` by `postinst` (`dconf update`), sets a default (not locked) `screen-share-mode='mirror-primary'` for every profile -- a known fallback value for the not-yet-implemented `display.rs` crash-recovery `restore()`, not a behavior change at login.
+- **Known, intentional limitation (documented, not fixed):** if two users are simultaneously in separate graphical sessions on the same host (fast user switching / multi-seat), each gets an independent `systemd --user` `modebid` instance and both try to bind `0.0.0.0:8765` -- only the first wins; the second fails with a bind error visible in `journalctl --user -u modebid`. Modebi targets one active desktop user at a time; this is out of scope.
+- **Not yet done:** none of this has been installed on `potna` or any real host. `scripts/ubuntu/setup-test-host.sh` was updated to stage the four new/changed packaging files into the `.deb`, but the actual `apt-get install`/`remove` cycle, the `modebi pair` LAN-reachability check, the stale-unit warning, and the `dconf read` check on a fresh profile are all **pending manual verification** per the plan doc's Track A verification section.
+
 ## Test notes template
 
 ```markdown

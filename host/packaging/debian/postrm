@@ -1,0 +1,28 @@
+#!/bin/sh
+# Debian maintainer script. Runs as root during `apt remove`/`apt purge`.
+#
+# Symmetric with postinst's `systemctl --global enable`: undo the global
+# preset on removal, and on purge also drop the config files postinst wrote
+# outside the package's own tree (/etc/modebi, the dconf default).
+set -e
+
+case "$1" in
+  remove|purge)
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl --global disable modebid.service >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+
+case "$1" in
+  purge)
+    rm -f /etc/modebi/modebid.env
+    rmdir /etc/modebi 2>/dev/null || true
+    rm -f /etc/dconf/db/local.d/01-modebi
+    if command -v dconf >/dev/null 2>&1; then
+      dconf update >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+
+exit 0
