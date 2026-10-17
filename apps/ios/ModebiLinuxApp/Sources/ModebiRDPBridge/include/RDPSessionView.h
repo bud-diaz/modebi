@@ -19,6 +19,10 @@
 }
 
 @property(nonatomic, assign) BOOL hardwareKeyboardActive;
+/// Direct (finger) touches currently tracked for multi-touch forwarding --
+/// zero while a lone finger is still going through the mouse-emulation
+/// gesture path untouched. See RDPSessionView.mm's touch overrides.
+@property(nonatomic, readonly) NSUInteger activeDirectTouchCount;
 
 - (void)setSession:(RDPSession *)session;
 - (void)prepareForBitmapContextChange;

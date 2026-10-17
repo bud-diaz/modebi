@@ -44,9 +44,11 @@
 	UIImageView *_cursorImageView;
 	CGPoint _cursorPosition;
 	CGPoint _cursorHotspot;
-#if MODEBI_RDPEI_SPIKE
-	NSMutableArray<UITouch *> *_spikeTouches;
-#endif
+	// A lone finger stays nil here and goes through the mouse-emulation
+	// gesture path untouched; _multiTouchContacts only gets contacts once a
+	// second finger joins, at which point the pending one is promoted too.
+	UITouch *_pendingSingleTouch;
+	NSMutableArray<UITouch *> *_multiTouchContacts;
 }
 
 - (void)configureMetal;
@@ -113,14 +115,10 @@
 	[[_cursorImageView layer] setMinificationFilter:kCAFilterNearest];
 	[_cursorImageView setHidden:YES];
 	[self addSubview:_cursorImageView];
-#if MODEBI_RDPEI_SPIKE
 	// UIView.multipleTouchEnabled defaults to NO -- without this, UIKit only
-	// ever tracks the first finger of a multi-touch sequence, which is why
-	// touchesBegan: always logged exactly 1 touch even during a deliberate
-	// two-finger gesture.
+	// ever tracks the first finger of a multi-touch sequence.
 	[self setMultipleTouchEnabled:YES];
-	_spikeTouches = [[NSMutableArray alloc] initWithCapacity:2];
-#endif
+	_multiTouchContacts = [[NSMutableArray alloc] initWithCapacity:2];
 	[self configureMetal];
 }
 
@@ -508,18 +506,25 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 		[super pressesEnded:presses withEvent:event];
 }
 
-#if MODEBI_RDPEI_SPIKE
-#pragma mark - RDPEI touch spike (feasibility test only)
+#pragma mark - Multi-touch (RDPEI)
 //
-// Debug-only path answering whether GRD/Mutter forwards RDPEI touch as real
-// multi-touch (see docs/host-compatibility-matrix.md's 2026-10-17 entry).
-// Never replaces the shipped single-pointer gesture path in
-// RDPSessionViewController.mm. Caveat: that controller's scroll view
-// normally claims two-finger touches for pinch/pan; its gesture threshold is
-// bumped under this same compile flag (see initGestureRecognizers) so a
-// two-finger spike touch reaches this view instead of being cancelled.
+// A lone finger is never forwarded over RDPEI -- it's held in
+// _pendingSingleTouch and the existing single-pointer gesture recognizers
+// in RDPSessionViewController.mm handle it exactly as before (tap, drag,
+// long-press, etc). Only once a second concurrent direct touch arrives
+// does this promote to a genuine multi-touch gesture: the pending finger
+// is sent retroactively as externalId 0, the new one as externalId 1, and
+// both keep forwarding until every finger lifts. Capped at two contacts.
+// Known limitation: the pending finger may have already nudged the mouse
+// cursor via its gesture recognizer in the brief window before a second
+// finger joins; that recognizer isn't forcibly reset on promotion.
 
-- (CGPoint)remotePointForSpikeTouchPoint:(CGPoint)point
+- (NSUInteger)activeDirectTouchCount
+{
+	return [_multiTouchContacts count] + (_pendingSingleTouch ? 1 : 0);
+}
+
+- (CGPoint)remotePointForTouchPoint:(CGPoint)point
 {
 	rdpSettings *settings = [_session getSessionParams];
 	CGSize viewSize = [self bounds].size;
@@ -534,76 +539,93 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 	return point;
 }
 
-- (void)sendSpikeTouchPhase:(int)phase forTouches:(NSSet<UITouch *> *)touches
+- (void)sendTouchContact:(UITouch *)touch externalId:(NSUInteger)externalId phase:(int)phase
 {
-	NSLog(@"[ModebiRDPEISpike] sendSpikeTouchPhase:%d called with %lu touch(es)", phase,
-	      (unsigned long)[touches count]);
+	CGPoint remote = [self remotePointForTouchPoint:[touch locationInView:self]];
+	[_session sendInputEvent:@{
+		@"type" : @"touch-contact",
+		@"externalId" : @(externalId),
+		@"x" : @(lrintf(remote.x)),
+		@"y" : @(lrintf(remote.y)),
+		@"phase" : @(phase),
+	}];
+}
+
+- (void)handleDirectTouches:(NSSet<UITouch *> *)touches phase:(int)phase
+{
 	for (UITouch *touch in touches)
 	{
 		if ([touch type] != UITouchTypeDirect)
+			continue;
+
+		NSUInteger multiIndex = [_multiTouchContacts indexOfObject:touch];
+		if (multiIndex != NSNotFound)
 		{
-			NSLog(@"[ModebiRDPEISpike] skipping touch, type=%ld (not Direct)", (long)[touch type]);
+			[self sendTouchContact:touch externalId:multiIndex phase:phase];
+			if (phase == 2)
+				[_multiTouchContacts removeObject:touch];
 			continue;
 		}
 
-		NSUInteger externalId = [_spikeTouches indexOfObject:touch];
-		if (externalId == NSNotFound)
+		if (touch == _pendingSingleTouch)
 		{
-			// Only track the first two concurrent fingers; a begin phase is
-			// required to start tracking a new contact.
-			if (phase != 0 || [_spikeTouches count] >= 2)
+			// Still a lone finger -- never forwarded.
+			if (phase == 2)
 			{
-				NSLog(@"[ModebiRDPEISpike] skipping untracked touch, phase=%d trackedCount=%lu",
-				      phase, (unsigned long)[_spikeTouches count]);
-				continue;
+				[_pendingSingleTouch release];
+				_pendingSingleTouch = nil;
 			}
-			[_spikeTouches addObject:touch];
-			externalId = [_spikeTouches count] - 1;
+			continue;
 		}
 
-		CGPoint remote = [self remotePointForSpikeTouchPoint:[touch locationInView:self]];
-		NSLog(@"[ModebiRDPEISpike] sending touch-contact externalId=%lu phase=%d x=%.0f y=%.0f",
-		      (unsigned long)externalId, phase, remote.x, remote.y);
-		[_session sendInputEvent:@{
-			@"type" : @"touch-contact",
-			@"externalId" : @(externalId),
-			@"x" : @(lrintf(remote.x)),
-			@"y" : @(lrintf(remote.y)),
-			@"phase" : @(phase),
-		}];
+		// An untracked touch; only a begin phase starts tracking it.
+		if (phase != 0)
+			continue;
 
-		if (phase == 2)
-			[_spikeTouches removeObject:touch];
+		if (_pendingSingleTouch == nil && [_multiTouchContacts count] == 0)
+		{
+			_pendingSingleTouch = [touch retain];
+			continue;
+		}
+
+		if (_pendingSingleTouch != nil && [_multiTouchContacts count] == 0)
+		{
+			UITouch *first = _pendingSingleTouch;
+			_pendingSingleTouch = nil;
+			[_multiTouchContacts addObject:first]; // array takes its own retain
+			[first release]; // balance the retain taken when it became pending
+			[self sendTouchContact:first externalId:0 phase:0];
+			[_multiTouchContacts addObject:touch];
+			[self sendTouchContact:touch externalId:1 phase:0];
+			continue;
+		}
+		// Already two contacts tracked; a third finger is ignored.
 	}
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self sendSpikeTouchPhase:0 forTouches:touches];
+	[self handleDirectTouches:touches phase:0];
 	[super touchesBegan:touches withEvent:event];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self sendSpikeTouchPhase:1 forTouches:touches];
+	[self handleDirectTouches:touches phase:1];
 	[super touchesMoved:touches withEvent:event];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self sendSpikeTouchPhase:2 forTouches:touches];
+	[self handleDirectTouches:touches phase:2];
 	[super touchesEnded:touches withEvent:event];
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	// The scroll view's pan/zoom recognizer may still steal and cancel these
-	// mid-gesture; a brief begin+cancel is enough signal for the spike's
-	// go/no-go check even without a sustained drag.
-	[self sendSpikeTouchPhase:2 forTouches:touches];
+	[self handleDirectTouches:touches phase:2];
 	[super touchesCancelled:touches withEvent:event];
 }
-#endif // MODEBI_RDPEI_SPIKE
 
 - (void)dealloc
 {
@@ -616,9 +638,8 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 	[_commandQueue release];
 	[_metalDevice release];
 	[_cursorImageView release];
-#if MODEBI_RDPEI_SPIKE
-	[_spikeTouches release];
-#endif
+	[_pendingSingleTouch release];
+	[_multiTouchContacts release];
 	[super dealloc];
 }
 

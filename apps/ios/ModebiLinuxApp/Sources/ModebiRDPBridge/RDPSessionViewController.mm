@@ -1286,17 +1286,19 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[single3FingersTapRecognizer setNumberOfTouchesRequired:3];
 	[singleTapRecognizer requireGestureRecognizerToFail:longPressRecognizer];
 
-	// Reserve one finger for the mouse; two fingers still pan/zoom the viewport.
-#if MODEBI_RDPEI_SPIKE
-	// Freed up to 3 while the touch spike is active, so a two-finger touch
-	// reaches RDPSessionView's touchesBegan (see its RDPEI spike section)
-	// instead of being claimed by this gesture first. Revert to 2 once the
-	// spike is removed/disabled.
+	// Reserve both one and two fingers for real RDPEI touch (see
+	// RDPSessionView's handleDirectTouches:phase:); only three+ fingers
+	// pan/zoom the local viewport now. Gated on MODEBI_LINUX_BRIDGE because
+	// this file is shared with the native build, which links an external,
+	// unpatched FreeRDP without RDPEI -- RDPSessionView never forwards
+	// anything there regardless, but freeing these fingers up would be a
+	// no-op at best and a regression in local zoom at worst.
+#if MODEBI_LINUX_BRIDGE
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:3];
 	// UIScrollView's zoom is driven by its own built-in pinch recognizer,
 	// separate from panGestureRecognizer above -- it still claims any
-	// 2-finger touch (to zoom the local rendered image, unrelated to RDP
-	// input) unless disabled here too. Re-enabled when the spike ends.
+	// 2-finger touch (to zoom the local rendered image) unless disabled
+	// here too, pre-empting real touch forwarding to the remote desktop.
 	[[_session_scrollview pinchGestureRecognizer] setEnabled:NO];
 #else
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:2];

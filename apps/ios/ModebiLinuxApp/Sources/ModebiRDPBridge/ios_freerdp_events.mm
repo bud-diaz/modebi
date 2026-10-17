@@ -105,14 +105,12 @@ static BOOL ios_events_handle_event(mfInfo *mfi, NSDictionary *event_description
 		(void)ios_send_monitor_layout(mfi,
 		    [[event_description objectForKey:@"width"] unsignedIntValue],
 		    [[event_description objectForKey:@"height"] unsignedIntValue]);
-#if MODEBI_RDPEI_SPIKE
 	else if ([event_type isEqualToString:@"touch-contact"])
 		(void)ios_send_touch_contact(mfi,
 		    [[event_description objectForKey:@"externalId"] intValue],
 		    [[event_description objectForKey:@"x"] intValue],
 		    [[event_description objectForKey:@"y"] intValue],
 		    [[event_description objectForKey:@"phase"] intValue]);
-#endif
 	else
 		NSLog(@"%s: unrecognized event type: %@", __func__, event_type);
 
