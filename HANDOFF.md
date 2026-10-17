@@ -1644,3 +1644,105 @@ input into real Wayland touch, not dropping it.
   sandbox) — and remember output is fully buffered when redirected to a
   file, so nothing appears until the process actually exits/times out, not
   in real time.
+
+## 2026-10-17 (later) — Saved desktop profiles on Home; Track B Phase 1 (touch promoted from spike to real feature)
+
+Two pieces of work, same session as the entry above.
+
+### Saved desktop profiles
+
+`HostProfileStore` only ever persisted one MVP profile (`load()`/`save(_:)`,
+one UserDefaults key). Rewrote it to hold a list plus which one is active
+(`Snapshot { profiles, activeProfileID }`, new `v2` defaults key -- old
+single-profile data doesn't migrate, resets on upgrade, judged acceptable
+given the MVP's current install base). `KeychainCredentialStore` and
+`CompanionTokenStore` already keyed everything per-profile `UUID`, so no
+changes needed there -- each saved profile's password/companion pairing was
+always independent, it was only the profile list itself that was
+artificially singular.
+
+`ModebiAppState` gained `savedProfiles: [HostProfile]`, `saveProfile`,
+`selectProfile` (ends any current session first, since phone-display state
+and companion pairing are tied to whichever profile is active; refreshes
+`CompanionCoordinator`'s cached apps/capabilities for the new one if
+paired), and `deleteProfile` (promotes another saved profile to active if
+the deleted one was active, or clears to the first-run empty state if none
+remain). Added `CompanionCoordinator.forgetToken(for:)` -- deletes a
+profile's companion token *without* touching the shared
+`isPaired`/`hostApps`/`capabilities` state, which reflects whichever
+profile is currently active; `unpair(for:)` (which does reset that shared
+state) is still correct and used when the *active* profile is the one
+being deleted.
+
+`HomeView` gained a new `SavedDesktopsView` section: lists every saved
+profile, tap connects with that profile's own saved password (no
+retyping), long-press reveals Delete (`.contextMenu`, not `.swipeActions`
+-- the latter only works inside a `List`, and this section is a plain
+`VStack` matching the rest of Home's card-based layout, not a List).
+`HostSetupView` (reused for both first-run onboarding and "Add Desktop"
+from Home) now always generates a fresh `UUID` for a new profile instead
+of reusing `appState.hostProfile?.id` -- it used to silently edit whichever
+profile happened to be active, which broke once more than one could exist
+at once.
+
+`scripts/validate_structure.py` had hardcoded needle-checks referencing
+the old `completeOnboarding` method and old test function names
+(`loadingEmptyStoreReturnsNil`, etc.) -- updated to the new API/test names
+alongside the actual code, confirmed `VALIDATION_OK`. Docker
+`swift:6.0-noble` `ModebiCore` suite: 91/91 (90 before + a new
+`CompanionCoordinator.forgetToken` test). Compiles clean against the real
+iOS SDK (`ModebiUI` "Quick path"). **Not yet manually exercised on-device**
+beyond confirming the app launches post-install -- adding a second profile,
+switching between two, and deleting one haven't been walked through live.
+
+### Track B Phase 1
+
+Promoted the 2026-10-17 RDPEI spike (see the entry above) from a
+compile-flag-gated experiment to a permanent feature. Two things made this
+smaller than it sounded:
+
+- `MODEBI_RDPEI_SPIKE` only needed to exist in `RDPSessionViewController.mm`
+  in the first place -- the other touched files (`ios_freerdp.h`/`.mm`,
+  `ios_freerdp_events.mm`, `RDPSessionView.mm`) aren't part of
+  `test_track_c_bridge.py`'s native-mirror requirement at all (confirmed by
+  reading the test), so they never needed a compatibility gate; their spike
+  conditionals were just removed outright. Only `RDPSessionViewController.mm`
+  (the one genuinely shared file) now gates on `MODEBI_LINUX_BRIDGE`, same
+  as Track C's DISP channel.
+- The spike's own known limitation -- "random scrolling," i.e. ordinary
+  single-finger mouse-drag phantom-forwarding as RDPEI touch -- turned out
+  to need less custom logic than expected. `RDPSessionView` now holds a lone
+  finger in `_pendingSingleTouch` and never forwards it; only a second
+  concurrent direct touch promotes the gesture to real multi-touch (first
+  finger sent retroactively as externalId 0). Checking whether the
+  *existing* gesture recognizers would double-fire on a promoted second
+  finger turned out to be a non-issue: `mousePanRecognizer` already has
+  `maximumNumberOfTouches=1`, `singleTapRecognizer` already requires exactly
+  1, `longPressRecognizer` defaults to 1 -- UIKit's own standard
+  touch-count-overflow handling fails them cleanly once a second finger
+  joins. No `shouldReceiveTouch:` arbitration needed, which is good, because
+  an early design for that turned out to be genuinely ordering-ambiguous
+  (no documented guarantee whether a gesture recognizer's delegate check or
+  the view's own `touchesBegan:` runs first for a brand-new touch).
+- Found and fixed a real latent bug while rewriting: `_pendingSingleTouch`
+  is a bare `UITouch *` under this file's `-fno-objc-arc`; the original
+  spike never held a touch pending this way, so it never needed retain/
+  release discipline for it. Added proper retain-on-set-pending,
+  release-on-end/cancel, and dealloc cleanup, with the backing array's own
+  retain balanced out on promotion.
+- Real verification: `swift build --build-system swiftbuild
+  --triple arm64-apple-ios` against `ModebiLinuxApp` compiles clean,
+  `test_track_c_bridge.py` 2/2, installed via `xtool install` on the same
+  physical iPhone used for the spike's go/no-go. **Not yet re-verified
+  on-device after this rewrite** -- the forwarding-decision logic changed
+  meaningfully (full rewrite, not a tweak), so confirming (a) single-finger
+  drag no longer scrolls the browser and (b) genuine two-finger pinch still
+  reaches GRD/Mutter needs a fresh on-potna pass before calling this done.
+  Still Linux-cross-only, mirror/extend session on bud's own account; the
+  `modebi-phone` session (port 3389) and the native tree's actual FreeRDP
+  RDPEI capability remain unconfirmed either way.
+
+**Next work:** the on-device re-verification above; walking through
+add/switch/delete for saved profiles live; Track A's packaging and Track
+C's device-sizing still need their own first on-potna/on-device pass
+(carried over from the entry above, still true).
