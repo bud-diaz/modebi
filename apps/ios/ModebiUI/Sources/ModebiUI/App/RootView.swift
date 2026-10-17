@@ -1,6 +1,7 @@
 import Foundation
 import ModebiCore
 import SwiftUI
+import UIKit
 
 public struct RootView: View {
   @Environment(ModebiAppState.self) private var appState
@@ -35,7 +36,22 @@ public struct RootView: View {
       await refreshCompanionAppsIfPaired()
     }
     .onChange(of: scenePhase) { _, newPhase in
-      Task { await appState.connectionCoordinator.handleScenePhase(newPhase.modebiLifecyclePhase) }
+      if newPhase == .background {
+        // Without a background-task assertion, this Task has no
+        // guaranteed execution time once the scene actually backgrounds --
+        // iOS can suspend the process before `handleScenePhase` ever runs,
+        // which is exactly the 2026-10-16 background-reconnect regression.
+        // `begin` must happen synchronously, on this same call stack,
+        // before the Task is spawned.
+        let assertion = BackgroundDisconnectAssertion(provider: UIApplication.shared)
+        assertion.begin(name: "ModebiRDPBackgroundDisconnect")
+        Task {
+          await appState.connectionCoordinator.handleScenePhase(.background)
+          assertion.end()
+        }
+      } else {
+        Task { await appState.connectionCoordinator.handleScenePhase(newPhase.modebiLifecyclePhase) }
+      }
       if newPhase == .active {
         Task { await refreshCompanionAppsIfPaired() }
       }
