@@ -1530,3 +1530,117 @@ session with the iPhone connected via USB: `xtool install` the rebuilt
 `.app`, connect RDP, background for real, and confirm the GRD
 `"Network or intentional disconnect"` line now appears promptly instead of
 never.
+
+## 2026-10-17 — Three-things plan landed (global profiles, device-adaptive sizing, touch spike); RDPEI touch spike PASSES on real hardware
+
+Plan doc: `docs/2026-10-17_130000-modebi-global-touch-sizing-plan.md`. Three
+tracks requested together: make `modebid` work for every profile on the
+machine, make the virtual desktop size itself to whichever iPhone connects,
+and investigate whether real touch (not just emulated mouse) is possible.
+Claude handled Track A and B; Hermes (the user's other agent) handled Track
+C in parallel, same working tree. All landed on `main`:
+
+- **Track A** (`c395c33`) — `modebid` ships `MODEBID_BIND=0.0.0.0:8765` by
+  default via `/etc/modebi/modebid.env`; `main.rs` detects the host's own
+  LAN IPv4 at startup instead of requiring a static `MODEBID_PUBLIC_URL`
+  (confirmed via `pairing.rs` that binding `0.0.0.0` without this breaks
+  `modebi pair`); new `postrm` for symmetric uninstall; `postinst` warns
+  about leftover per-user units shadowing the global one; new
+  `/etc/dconf/db/local.d/01-modebi` default (not a lock) for
+  `screen-share-mode`. **Not yet installed on potna** — packaging-only,
+  pending a real `apt install`/`pair`/`remove` cycle.
+- **Track C** (`eda6df1`) — new `host/modebid/src/display.rs` (GRD
+  mirror/extend toggle, `/v1/display/mode` route, crash-recovery restore);
+  iOS side reads the connected device's real `UIScreen.nativeBounds` at
+  connect time (`modebiPhonePixelsForViewSize:` in
+  `RDPSessionViewController.mm`) instead of a hardcoded resolution, wires
+  the RDP DISP channel for rotation, and adds a Settings toggle gated on
+  `capabilities.displayMode`. 90/90 `ModebiCore` tests pass (Docker
+  `swift:6.0-noble`), 7/7 new `display.rs` tests pass. **Not yet verified
+  on-device either** — compiles and tests pass, no physical confirmation
+  yet that phone-mode sizing/rotation actually looks right on a real
+  iPhone.
+- **Track B** (`073da02`, `c97b263`, `47271de`) — debug-only,
+  compile-flag-gated (`MODEBI_RDPEI_SPIKE` in `ios_freerdp.h`) spike:
+  real per-finger `touchesBegan/Moved/Ended` capture in `RDPSessionView.mm`,
+  forwarded over FreeRDP's RDPEI channel instead of collapsed into the
+  existing single-pointer mouse emulation. Scoped to the Linux-cross build
+  only; the native tree's copy of the one shared file it touches
+  (`RDPSessionViewController.mm`) is kept byte-identical (Track C's own
+  `scripts/tests/test_track_c_bridge.py` enforces this) but carries no
+  behavior change there, since the spike's compile flag is never defined
+  in the native build.
+
+Claude then audited the actual landed code against the plan doc (not just
+trusted the diffs) and found + fixed four real issues, all committed:
+stale `127.0.0.1`-only comment in `postinst` after Track A changed the
+default; `postrm` tracked as mode `644` instead of `755`;
+`DisplayError::ActiveClient`/its HTTP 409 mapping existed but was never
+actually constructed, so `enable_phone_mode()` would silently drop an
+active RDP client instead of refusing (fixed: now checks
+`client_connected()` first, mirroring what `recover()` already did; new
+test `enable_phone_mode_refuses_while_a_client_is_connected`); and the
+Track B/C file-mirroring test regression described below.
+
+### Installed on a real iPhone and ran the RDPEI go/no-go test for real
+
+A physical iPhone ("CJ's iPhone") was connected via USB this session.
+Built via `scripts/linux-cross/assemble-modebi-app.sh` (FreeRDP checkout and
+Darwin SDK were already provisioned from an earlier session) and installed
+with `xtool install`. This is the first time this specific set of changes
+(all three tracks plus the audit fixes) ran on real hardware.
+
+First real-device finding: Track B's `panGestureRecognizer` adjustment
+alone wasn't enough — `UIScrollView.pinchGestureRecognizer` is a **separate**
+built-in recognizer that still claimed every 2-finger touch to zoom the
+locally-rendered screenshot. Fixed by disabling it under the same compile
+flag. This also broke `test_track_c_bridge.py`'s byte-identical mirror
+check for `RDPSessionViewController.mm` (the only file both Track B and
+Track C touch) — fixed by mirroring the file into the native tree, which
+is safe since `MODEBI_RDPEI_SPIKE` is undefined there regardless.
+
+Second, bigger finding, from live device log capture (`idevicesyslog`):
+even after that fix, `touchesBegan:` always reported exactly **one** touch
+during a deliberate two-finger pinch. Root cause: `UIView.multipleTouchEnabled`
+defaults to `NO` — `RDPSessionView` never opted in, so UIKit only ever
+delivered the first finger regardless of how many were physically down.
+One-line fix (`setMultipleTouchEnabled:YES` in `awakeFromNib`) resolved it
+completely. Neither bug was findable by code review alone; both needed a
+real device and live log capture to surface (and WLog_INFO/WARN from the
+FreeRDP C side never appeared in `idevicesyslog` at all — had to add
+unconditional `NSLog` checkpoints instead to get a real signal).
+
+**Go/no-go result: PASS**, recorded in `docs/host-compatibility-matrix.md`'s
+2026-10-17 RDPEI entry. With both fixes in, a live capture shows a sustained
+~230ms sequence with two independently-tracked contacts moving in opposite
+directions (`externalId=0` and `externalId=1`, a genuine spread/pinch
+motion), every `TouchBegin`/`TouchUpdate`/`TouchEnd` call returning
+`result=0` from FreeRDP's own RDPEI client API. Independently corroborated
+on potna itself: opening a touch-aware web page (Google search results) and
+doing ordinary single-finger mouse-drag usage produced unintended page
+scrolling — expected, since the spike forwards every direct touch over
+RDPEI including normal one-finger pointer use with no logic yet to
+distinguish the two, and it's strong evidence GRD/Mutter is turning RDPEI
+input into real Wayland touch, not dropping it.
+
+**Next work:**
+- Track B Phase 1 (full production implementation) is now in scope: real
+  per-finger `UITouch` capture that excludes `UITouchTypeIndirectPointer`,
+  distinguishes single-finger pointer use from genuine multi-touch gestures
+  (the "random scrolling" side effect needs solving before this ships),
+  promotion into the native tree, keeping today's mouse-emulation path as
+  fallback. Not started.
+- Track A's packaging changes and Track C's device-sizing/rotation need
+  the same kind of real on-potna/on-device verification Track B just got —
+  neither has been installed/tested on real hardware yet this session.
+- Testing so far was all against the mirror/extend session on bud's own
+  account; the independent `modebi-phone` remote-login session (port 3389)
+  was not retested with the touch spike specifically — no code reason to
+  expect a difference (this is a Mutter/GRD capability, not a session-mode
+  one), but unconfirmed.
+- If picking this up again: `idevicesyslog --no-colors > file 2>&1`,
+  backgrounded via the tool's own `run_in_background` (not manual `&`/
+  `disown`, which seems to get cleaned up almost immediately in this
+  sandbox) — and remember output is fully buffered when redirected to a
+  file, so nothing appears until the process actually exits/times out, not
+  in real time.
