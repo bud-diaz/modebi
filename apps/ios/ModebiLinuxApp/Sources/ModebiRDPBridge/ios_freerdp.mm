@@ -45,6 +45,7 @@ typedef struct
 static void ios_OnChannelConnectedEventHandler(void *context, const ChannelConnectedEventArgs *e)
 {
 	WLog_INFO(TAG, "ios_OnChannelConnectedEventHandler, channel %s", e->name);
+	NSLog(@"[ModebiRDPEISpike] channel connected: %s", e->name);
 	rdpSettings *settings;
 	mfContext *afc;
 
@@ -81,6 +82,7 @@ static void ios_OnChannelConnectedEventHandler(void *context, const ChannelConne
 	else if (strcmp(e->name, RDPEI_DVC_CHANNEL_NAME) == 0)
 	{
 		afc->mfi->rdpei = (RdpeiClientContext *)e->pInterface;
+		NSLog(@"[ModebiRDPEISpike] RDPEI channel connected, rdpei=%p", (void *)afc->mfi->rdpei);
 	}
 #endif
 }
@@ -157,16 +159,32 @@ BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, int
 	// whether GRD/Mutter forwards RDPEI touch as real multi-touch at all, not
 	// a production input path. Never called from the shipped gesture set.
 	if (!mfi || !mfi->rdpei || mfi->connection_state != TSXConnectionConnected)
+	{
+		WLog_INFO(TAG,
+		          "RDPEI touch spike dropped: mfi=%p rdpei=%p connection_state=%d",
+		          (void *)mfi, mfi ? (void *)mfi->rdpei : NULL,
+		          mfi ? (int)mfi->connection_state : -1);
+		NSLog(@"[ModebiRDPEISpike] dropped: mfi=%p rdpei=%p connection_state=%d",
+		      (void *)mfi, mfi ? (void *)mfi->rdpei : NULL, mfi ? (int)mfi->connection_state : -1);
 		return FALSE;
+	}
 
 	pcRdpeiTouchEvent send = (phase == 0) ? mfi->rdpei->TouchBegin
 	                         : (phase == 2) ? mfi->rdpei->TouchEnd
 	                                        : mfi->rdpei->TouchUpdate;
 	if (!send)
+	{
+		WLog_INFO(TAG, "RDPEI touch spike: no function pointer for phase %d", phase);
+		NSLog(@"[ModebiRDPEISpike] no function pointer for phase %d", phase);
 		return FALSE;
+	}
 
 	INT32 contactId = 0;
 	UINT result = send(mfi->rdpei, externalId, x, y, &contactId);
+	WLog_INFO(TAG, "RDPEI touch spike sent externalId=%d phase=%d result=%u contactId=%d",
+	          (int)externalId, phase, result, (int)contactId);
+	NSLog(@"[ModebiRDPEISpike] sent externalId=%d phase=%d result=%u contactId=%d", (int)externalId,
+	      phase, result, (int)contactId);
 	if (result != CHANNEL_RC_OK)
 		WLog_WARN(TAG, "RDPEI touch spike send failed: %u", result);
 	return result == CHANNEL_RC_OK;

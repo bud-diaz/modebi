@@ -531,10 +531,15 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 
 - (void)sendSpikeTouchPhase:(int)phase forTouches:(NSSet<UITouch *> *)touches
 {
+	NSLog(@"[ModebiRDPEISpike] sendSpikeTouchPhase:%d called with %lu touch(es)", phase,
+	      (unsigned long)[touches count]);
 	for (UITouch *touch in touches)
 	{
 		if ([touch type] != UITouchTypeDirect)
+		{
+			NSLog(@"[ModebiRDPEISpike] skipping touch, type=%ld (not Direct)", (long)[touch type]);
 			continue;
+		}
 
 		NSUInteger externalId = [_spikeTouches indexOfObject:touch];
 		if (externalId == NSNotFound)
@@ -542,12 +547,18 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 			// Only track the first two concurrent fingers; a begin phase is
 			// required to start tracking a new contact.
 			if (phase != 0 || [_spikeTouches count] >= 2)
+			{
+				NSLog(@"[ModebiRDPEISpike] skipping untracked touch, phase=%d trackedCount=%lu",
+				      phase, (unsigned long)[_spikeTouches count]);
 				continue;
+			}
 			[_spikeTouches addObject:touch];
 			externalId = [_spikeTouches count] - 1;
 		}
 
 		CGPoint remote = [self remotePointForSpikeTouchPoint:[touch locationInView:self]];
+		NSLog(@"[ModebiRDPEISpike] sending touch-contact externalId=%lu phase=%d x=%.0f y=%.0f",
+		      (unsigned long)externalId, phase, remote.x, remote.y);
 		[_session sendInputEvent:@{
 			@"type" : @"touch-contact",
 			@"externalId" : @(externalId),
