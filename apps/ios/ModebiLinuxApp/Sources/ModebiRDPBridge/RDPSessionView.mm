@@ -114,6 +114,11 @@
 	[_cursorImageView setHidden:YES];
 	[self addSubview:_cursorImageView];
 #if MODEBI_RDPEI_SPIKE
+	// UIView.multipleTouchEnabled defaults to NO -- without this, UIKit only
+	// ever tracks the first finger of a multi-touch sequence, which is why
+	// touchesBegan: always logged exactly 1 touch even during a deliberate
+	// two-finger gesture.
+	[self setMultipleTouchEnabled:YES];
 	_spikeTouches = [[NSMutableArray alloc] initWithCapacity:2];
 #endif
 	[self configureMetal];
