@@ -31,15 +31,12 @@ struct SavedDesktopsView: View {
       } else {
         VStack(spacing: 0) {
           ForEach(profiles) { profile in
-            SavedDesktopRow(
-              profile: profile,
-              isActive: profile.id == activeProfileID,
-              onSelect: { onSelect(profile) }
-            )
-            .contextMenu {
-              Button(role: .destructive) { onDelete(profile) } label: {
-                Label("Delete", systemImage: "trash")
-              }
+            SwipeToDeleteRow(onDelete: { onDelete(profile) }) {
+              SavedDesktopRow(
+                profile: profile,
+                isActive: profile.id == activeProfileID,
+                onSelect: { onSelect(profile) }
+              )
             }
             if profile.id != profiles.last?.id {
               Divider()
@@ -77,5 +74,49 @@ private struct SavedDesktopRow: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+  }
+}
+
+/// Reveals a Delete button behind `content` on a leading drag, snapping
+/// open past the halfway point and closed otherwise. A real `List` with
+/// `.swipeActions` would be the stock approach, but `SavedDesktopsView`
+/// lives inside a parent `ScrollView` (Home/Desktop's own), and an
+/// unbounded `List` embedded there has no natural height and fights that
+/// outer scroll -- so the gesture is rolled by hand here instead.
+private struct SwipeToDeleteRow<Content: View>: View {
+  var onDelete: () -> Void
+  @ViewBuilder var content: Content
+
+  private let deleteButtonWidth: CGFloat = 72
+  @State private var dragOffset: CGFloat = 0
+
+  var body: some View {
+    ZStack(alignment: .trailing) {
+      Button(role: .destructive, action: onDelete) {
+        Label("Delete", systemImage: "trash")
+          .font(.subheadline.weight(.medium))
+          .foregroundStyle(.white)
+          .frame(width: deleteButtonWidth, height: 44)
+      }
+      .buttonStyle(.plain)
+      .background(Color.red)
+
+      content
+        .background(.regularMaterial)
+        .offset(x: dragOffset)
+        .gesture(
+          DragGesture(minimumDistance: 10)
+            .onChanged { value in
+              dragOffset = min(0, max(-deleteButtonWidth, value.translation.width))
+            }
+            .onEnded { value in
+              let shouldOpen = value.translation.width < -deleteButtonWidth / 2
+              withAnimation(.easeOut(duration: 0.2)) {
+                dragOffset = shouldOpen ? -deleteButtonWidth : 0
+              }
+            }
+        )
+    }
+    .clipShape(Rectangle())
   }
 }

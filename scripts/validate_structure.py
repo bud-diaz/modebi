@@ -118,7 +118,7 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/ConnectionTestView.swift": ["enum ConnectionTestResult", "case idle", "case valid", "case invalid"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/PairHostView.swift": ["struct PairHostView", "companionCoordinator.pair", "CompanionCapabilitiesView", "sensoryFeedback"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/HomeView.swift": ["struct HomeView", "HomeDockView", "SavedDesktopsView", "AppGridView", "isPresentingPairHost", "PairHostView", "companionCoordinator.launchApp", "connectToSavedHostIfNeeded", "searchable", "LaunchErrorBanner", "isPresentingTerminal", "isPresentingFiles", "TerminalView", "FilesBrowserView"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/SavedDesktopsView.swift": ["struct SavedDesktopsView", "onSelect", "onDelete", "onAddDesktop", "contextMenu"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/SavedDesktopsView.swift": ["struct SavedDesktopsView", "onSelect", "onDelete", "onAddDesktop", "SwipeToDeleteRow"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Settings/SettingsView.swift": ["struct SettingsView", "companionCoordinator.isPaired", "CompanionCapabilitiesView", "Unpair", "companionCoordinator.unpair"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Shared/CompanionCapabilitiesView.swift": ["struct CompanionCapabilitiesView", "CapabilitiesResponse", "LabeledContent"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/AppGridView.swift": ["struct AppGridView", "isCompanionPaired", "hostApps", "Pair Modebi Host to unlock", "onSelectTerminal", "onSelectFiles"],

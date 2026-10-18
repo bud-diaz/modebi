@@ -2204,3 +2204,63 @@ pairs) byte-identical; `test_track_c_bridge.py` 2/2;
 the translucent bar Bud's been pointing at across four rounds now. Track
 C's on-device phone-mode sizing/rotation pass is still the pending item
 once this is finally settled.
+
+## 2026-10-18 — Swipe-to-delete on saved desktops; mouse cursor kept in view while zoomed in; grey-bar question re-asked, answered from stale context
+
+Bud asked for three things: swipe-to-delete for saved desktop profiles,
+auto-scrolling the RDP viewport so the mouse cursor never goes off-screen
+once zoomed in, and whether the "mysterious grey bar" was some leftover
+debug overlay. This session did **not** read this file before answering
+the grey-bar question or writing its plan -- worth flagging plainly: the
+answer given (that it was probably the new draggable control-bar's grab
+handle) was a fresh guess made blind to the four rounds of grey-bar
+investigation already recorded immediately above this entry (keyboard
+accessory toolbar, SwiftUI `.black.gradient` backdrop, `UINavigationController`
+nav bar -- all three already fixed and confirmed still present in the
+working tree as of this entry). That guess is very likely wrong and should
+be disregarded in favor of the existing thread above; the real open
+question is still exactly what the previous entry left it at: whether the
+nav-bar-hide fix actually cleared the bar Bud's been pointing at. No new
+grey-bar code change was made this session.
+
+**Swipe-to-delete** (`ModebiUI/Features/Home/SavedDesktopsView.swift`,
+shared by both `HomeView` and `DesktopView`): replaced the long-press
+`contextMenu` delete affordance with a real leading-drag swipe gesture.
+Stock SwiftUI `.swipeActions` needs a `List` row, and `SavedDesktopsView`
+lives inside each screen's own outer `ScrollView` -- an unbounded `List`
+there has no natural height and fights that scroll view -- so the gesture
+is hand-rolled instead: a new private `SwipeToDeleteRow` wraps each row in
+a `ZStack`, reveals a red Delete button behind it via `DragGesture`
+(clamped to `[-72, 0]`, snaps open past half width), and calls the same
+existing `onDelete` closure both call sites already wire to
+`ModebiAppState.deleteProfile` -- no changes needed there.
+
+**Mouse-stays-in-view while zoomed** (`RDPSessionViewController.mm`,
+mirrored byte-identical in both `ModebiLinuxApp/Sources/ModebiRDPBridge`
+and `Modebi/RDP/Bridge` per this file's own established convention): added
+`modebiScrollCursorIntoViewIfNeeded`, called from `moveCursorByViewportDelta:`
+(1-finger relative mouse move), `moveCursorToSessionViewPosition:`
+(tap-to-move), and `session:didMoveRemoteCursor:` (server-driven warps) --
+the three places that already set `_cursor_view_position`. No-ops below
+`minimumZoomScale` (whole desktop already fits) or while the scrollview is
+already mid-pan/decelerating (so it never fights a manual 3-finger pan);
+otherwise nudges `contentOffset` by the minimum amount needed to keep the
+cursor inside a 24pt-margin visible rect, unanimated, matching this file's
+existing "local prediction" style.
+
+**Verified:** `python3 scripts/validate_structure.py` initially failed --
+its needle list for `SavedDesktopsView.swift` still expected the removed
+`contextMenu` string; updated to `SwipeToDeleteRow` instead, now
+`VALIDATION_OK warnings=0`. `python3 -m pytest scripts/tests/test_track_c_bridge.py -v`
+2/2, including the mirror check confirming both `RDPSessionViewController.mm`
+copies are still byte-identical.
+
+**Not verified:** this Linux box has no iOS SDK or simulator, and `ModebiUI`
+itself doesn't build here (`swift build` fails on `import UIKit`,
+pre-existing and unrelated to this change) -- `SavedDesktopsView.swift` was
+only confirmed with `swiftc -parse` (syntax only, no type-checking), and the
+`.mm` change wasn't compiled at all. The real `assemble-modebi-app.sh`/
+`xtool install` pass every entry above closes with was **not** run this
+time. Both features need an on-device check before trusting them; the
+swipe gesture's feel (snap threshold, drag resistance) especially needs a
+real finger on real glass.

@@ -53,6 +53,7 @@
 @interface RDPSessionViewController ()
 - (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize;
 - (void)modebiSendPendingMonitorLayout;
+- (void)modebiScrollCursorIntoViewIfNeeded;
 @end
 
 // Protect completion with the worker's condition to prevent lost wakeups.
@@ -570,6 +571,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	_cursor_view_position = viewPosition;
 	_has_cursor_view_position = YES;
 	[_session_view setRemoteCursorPosition:viewPosition];
+	[self modebiScrollCursorIntoViewIfNeeded];
 }
 
 - (void)sessionDidHideRemoteCursor:(RDPSession *)session
@@ -1406,6 +1408,52 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	return _cursor_view_position;
 }
 
+// Nudges the viewport so the cursor stays visible once zoomed in past fit scale --
+// otherwise dragging the mouse toward an edge pushes the remote cursor clean off-screen
+// with no way to see where it went. Skipped while the scrollview is already being driven
+// by the user's own pan/inertia so this never fights that gesture.
+- (void)modebiScrollCursorIntoViewIfNeeded
+{
+	CGFloat zoomScale = [_session_scrollview zoomScale];
+	if (zoomScale <= [_session_scrollview minimumZoomScale])
+		return;
+	if ([_session_scrollview isDragging] || [_session_scrollview isDecelerating])
+		return;
+
+	CGPoint cursorPoint =
+	    CGPointMake(_cursor_view_position.x * zoomScale, _cursor_view_position.y * zoomScale);
+
+	CGPoint contentOffset = [_session_scrollview contentOffset];
+	CGSize viewportSize = [_session_scrollview bounds].size;
+	CGSize contentSize = [_session_scrollview contentSize];
+	const CGFloat margin = 24.0;
+
+	CGRect visibleRect =
+	    CGRectMake(contentOffset.x + margin, contentOffset.y + margin,
+	              viewportSize.width - margin * 2.0, viewportSize.height - margin * 2.0);
+	if (visibleRect.size.width <= 0.0 || visibleRect.size.height <= 0.0)
+		return;
+	if (CGRectContainsPoint(visibleRect, cursorPoint))
+		return;
+
+	CGPoint newOffset = contentOffset;
+	if (cursorPoint.x < CGRectGetMinX(visibleRect))
+		newOffset.x = cursorPoint.x - margin;
+	else if (cursorPoint.x > CGRectGetMaxX(visibleRect))
+		newOffset.x = cursorPoint.x - viewportSize.width + margin;
+	if (cursorPoint.y < CGRectGetMinY(visibleRect))
+		newOffset.y = cursorPoint.y - margin;
+	else if (cursorPoint.y > CGRectGetMaxY(visibleRect))
+		newOffset.y = cursorPoint.y - viewportSize.height + margin;
+
+	CGFloat maxOffsetX = MAX(contentSize.width - viewportSize.width, 0.0);
+	CGFloat maxOffsetY = MAX(contentSize.height - viewportSize.height, 0.0);
+	newOffset.x = MIN(MAX(newOffset.x, 0.0), maxOffsetX);
+	newOffset.y = MIN(MAX(newOffset.y, 0.0), maxOffsetY);
+
+	[_session_scrollview setContentOffset:newOffset animated:NO];
+}
+
 - (void)moveCursorByViewportDelta:(CGPoint)delta
 {
 	CGPoint position = [self currentCursorViewPosition];
@@ -1422,6 +1470,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 	// Local prediction keeps the cursor responsive while the RDP event is in flight.
 	[_session_view setRemoteCursorPosition:position];
+	[self modebiScrollCursorIntoViewIfNeeded];
 	[self handleMouseMoveForPosition:position];
 }
 
@@ -1434,6 +1483,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 	// Local prediction keeps the cursor responsive while the RDP event is in flight.
 	[_session_view setRemoteCursorPosition:position];
+	[self modebiScrollCursorIntoViewIfNeeded];
 	[_session_view showRemoteCursor];
 	[self handleMouseMoveForPosition:position];
 }
