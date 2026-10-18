@@ -1,136 +1,107 @@
 import ModebiCore
 import SwiftUI
+import UIKit
 
 struct DesktopView: View {
-  private enum Field: Hashable {
-    case host, port, username, password, displayName
-  }
-
   @Environment(ModebiAppState.self) private var appState
-  @State private var host = ""
-  @State private var port = "3389"
-  @State private var username = ""
-  @State private var password = ""
-  @State private var displayName = "Ubuntu RDP"
-  @State private var security: RDPConnectionSecurity = .automatic
-  @State private var requestPortrait = true
-  @FocusState private var focusedField: Field?
+  @State private var isPresentingAddDesktop = false
+  @State private var controlClusterOffset: CGSize = .zero
+  @State private var controlClusterDragOffset: CGSize = .zero
 
   var body: some View {
     NavigationStack {
-      ZStack {
+      ZStack(alignment: .bottom) {
         DesktopSurfacePlaceholder(
           state: appState.connectionCoordinator.state,
           inputMode: appState.inputMode
         )
 
-        VStack {
-          connectionCard
-            .padding(.horizontal)
-            .padding(.top)
-
-          Spacer()
-          KeyboardToolbar(
-            onSendShortcut: sendShortcut,
-            onToggleKeyboard: showKeyboard
-          )
-          .padding(.horizontal)
-          DesktopToolbar(
-            inputMode: inputModeBinding,
-            sessionControlSupport: appState.companionCoordinator.capabilities?.sessionControl,
-            onKeyboard: showKeyboard,
-            onDisconnect: disconnect
-          )
-          .padding()
+        if appState.connectionCoordinator.state == .disconnected {
+          ScrollView {
+            VStack(spacing: 16) {
+              if appState.connectionCoordinator.retryExhausted {
+                retryBanner
+              }
+              SavedDesktopsView(
+                profiles: appState.savedProfiles,
+                activeProfileID: appState.hostProfile?.id,
+                onSelect: { selectAndConnect($0) },
+                onDelete: { profile in Task { await appState.deleteProfile(profile) } },
+                onAddDesktop: { isPresentingAddDesktop = true }
+              )
+            }
+            .padding()
+          }
+        } else {
+          controlCluster
+            .padding(.bottom, 24)
+            .offset(
+              x: controlClusterOffset.width + controlClusterDragOffset.width,
+              y: controlClusterOffset.height + controlClusterDragOffset.height
+            )
         }
-        .frame(maxWidth: .infinity)
       }
       .navigationTitle("Desktop")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItemGroup(placement: .keyboard) {
-          Spacer()
-          Button("Done") { focusedField = nil }
+      .sheet(isPresented: $isPresentingAddDesktop) {
+        NavigationStack {
+          HostSetupView()
         }
       }
     }
   }
 
-  private var connectionCard: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text("RDP runtime spike")
-        .font(.headline)
-      Text("Enter a LAN/VPN Ubuntu RDP target. Modebi will hand this off to the embedded iFreeRDP session view.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-      TextField("Host or IP", text: $host)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .textFieldStyle(.roundedBorder)
-        .focused($focusedField, equals: .host)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      HStack {
-        TextField("Port", text: $port)
-          .keyboardType(.numberPad)
-          .textFieldStyle(.roundedBorder)
-          .focused($focusedField, equals: .port)
-          .frame(maxWidth: .infinity)
-        TextField("Display name", text: $displayName)
-          .textFieldStyle(.roundedBorder)
-          .focused($focusedField, equals: .displayName)
-          .frame(maxWidth: .infinity)
-      }
-      TextField("Username", text: $username)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .textFieldStyle(.roundedBorder)
-        .focused($focusedField, equals: .username)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      SecureField("Password", text: $password)
-        .textFieldStyle(.roundedBorder)
-        .focused($focusedField, equals: .password)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-      Picker("Security", selection: $security) {
-        ForEach(RDPConnectionSecurity.allCases) { option in
-          Text(option.title).tag(option)
-        }
-      }
-      .pickerStyle(.segmented)
-      Text("For GNOME Remote Desktop, use NLA first; Automatic is the fallback. TLS/RDP modes are rejected by GRD.")
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Toggle("Request portrait framebuffer (720×1280)", isOn: $requestPortrait)
-      Text("If connection fails, turn this off to retry with 1280×720. Mirrored hosts may keep their physical resolution; rotation scales to fit and does not resize the host.")
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-      Button {
-        connect()
-      } label: {
-        Label("Launch iFreeRDP session", systemImage: "display.and.arrow.down")
-          .frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.borderedProminent)
-      .disabled(host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-      if appState.connectionCoordinator.retryExhausted {
-        Button {
-          retryNow()
-        } label: {
-          Label("Retry connection", systemImage: "arrow.clockwise")
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-      }
+  private var controlCluster: some View {
+    VStack(spacing: 8) {
+      dragHandle
+      KeyboardToolbar(
+        onSendShortcut: sendShortcut,
+        onToggleKeyboard: showKeyboard
+      )
+      DesktopToolbar(
+        inputMode: inputModeBinding,
+        sessionControlSupport: appState.companionCoordinator.capabilities?.sessionControl,
+        onKeyboard: showKeyboard,
+        onDisconnect: disconnect
+      )
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(14)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+  }
+
+  /// A dedicated grab handle, not the whole cluster -- a `DragGesture`
+  /// attached to a container that also holds `Button`s (shortcut keys,
+  /// Keyboard, Disconnect/Terminate) intercepts touches meant for those
+  /// buttons, so dragging from anywhere on the bar would break tapping it.
+  /// Dragging the handle moves the whole cluster via the shared offset
+  /// state below; every button keeps working normally.
+  private var dragHandle: some View {
+    Capsule()
+      .fill(.secondary)
+      .frame(width: 44, height: 5)
+      .padding(10)
+      .contentShape(Rectangle())
+      .gesture(
+        DragGesture()
+          .onChanged { value in controlClusterDragOffset = value.translation }
+          .onEnded { value in
+            controlClusterOffset = clampedOffset(
+              CGSize(
+                width: controlClusterOffset.width + value.translation.width,
+                height: controlClusterOffset.height + value.translation.height
+              )
+            )
+            controlClusterDragOffset = .zero
+          }
+      )
+  }
+
+  private var retryBanner: some View {
+    Button {
+      retryNow()
+    } label: {
+      Label("Retry connection", systemImage: "arrow.clockwise")
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.bordered)
   }
 
   private var inputModeBinding: Binding<InputMode> {
@@ -140,22 +111,16 @@ struct DesktopView: View {
     )
   }
 
-  private func connect() {
-    let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
-    let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
-    let parsedPort = Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 3389
-    let profile = RDPConnectionProfile(
-      host: cleanHost,
-      port: parsedPort,
-      username: cleanUsername,
-      displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleanHost : displayName,
-      preferredWidth: requestPortrait ? RDPConnectionProfile.portraitWidth : 1280,
-      preferredHeight: requestPortrait ? RDPConnectionProfile.portraitHeight : 720,
-      security: security
-    )
-
+  /// Switching profiles ends any current session first (see
+  /// `ModebiAppState.selectProfile`), so this always reconnects with that
+  /// profile's own saved credentials rather than reusing whatever was
+  /// already live. Mirrors `HomeView`'s identical helper -- same behavior,
+  /// just triggered from the Desktop tab's own saved-desktops list instead
+  /// of Home's.
+  private func selectAndConnect(_ profile: HostProfile) {
     Task {
-      await appState.connect(profile, password: password)
+      await appState.selectProfile(profile)
+      await appState.connectToSavedHostIfNeeded()
     }
   }
 
@@ -182,6 +147,19 @@ struct DesktopView: View {
       await appState.endSession()
     }
   }
+
+  /// Keeps the floating cluster's drag offset from pushing it fully off the
+  /// screen -- loose by design (half the screen's own bounds as the cap),
+  /// not pixel-exact against the cluster's own measured size.
+  private func clampedOffset(_ offset: CGSize) -> CGSize {
+    let bounds = UIScreen.main.bounds.size
+    let maxX = max(bounds.width / 2 - 40, 0)
+    let maxY = max(bounds.height / 2 - 40, 0)
+    return CGSize(
+      width: min(max(offset.width, -maxX), maxX),
+      height: min(max(offset.height, -maxY), maxY)
+    )
+  }
 }
 
 struct DesktopSurfacePlaceholder: View {
@@ -190,7 +168,7 @@ struct DesktopSurfacePlaceholder: View {
 
   var body: some View {
     Rectangle()
-      .fill(.black.gradient)
+      .fill(.black)
       .overlay {
         VStack(spacing: 16) {
           Image(systemName: "display")

@@ -1746,3 +1746,461 @@ smaller than it sounded:
 add/switch/delete for saved profiles live; Track A's packaging and Track
 C's device-sizing still need their own first on-potna/on-device pass
 (carried over from the entry above, still true).
+
+## 2026-10-17 (later still) — Track B Phase 1 verified on-device; Track A/C audited (clean); debug overlay removed
+
+Three pieces this session, following directly from the entry above.
+
+### Track B Phase 1: on-device re-verification closes the open caveat
+
+Bud personally re-ran the exact retest the entry above flagged as
+outstanding, live on the connected physical iPhone
+(`00008110-000974400A23A01E`), on **both** real sessions: the mirror/extend
+session on his own account (port 3390) and the independent `modebi-phone`
+remote-login session (port 3389) -- closing the separate, longer-standing
+gap (present since the original spike) that the dedicated session had never
+been touch-tested at all. **Both confirmed on both sessions:** an ordinary
+single-finger drag no longer phantom-forwards as RDPEI touch (no unintended
+page-scroll), and a genuine two-finger pinch still promotes correctly and
+reaches GRD/Mutter as real multi-touch. Recorded in
+`docs/host-compatibility-matrix.md`'s new 2026-10-17 "Track B Phase 1
+on-device re-verification: PASS (both sessions)" entry. **Track B Phase 1 is
+done.** Still Linux-cross-build-only by design -- the native tree's own
+FreeRDP RDPEI capability remains a separate, unevaluated question, since the
+native Xcode build never compiles this bridge's touch-forwarding files in
+the first place (confirmed below).
+
+### Track A and Track C: audited against `docs/2026-10-17_130000-modebi-global-touch-sizing-plan.md`, both clean
+
+Read every file each track touched against the plan's own itemized
+requirements, rather than trusting the prior entries' summaries, and ran the
+real verification commands (not just re-read them): `cargo test -p modebid`
+(31/31 green across every test file at the time of the audit, via Docker's
+`rust:1-slim-bookworm`),
+`python3 scripts/validate_structure.py` (`VALIDATION_OK warnings=0`), and
+`python3 -m pytest scripts/tests/test_track_c_bridge.py -v` (2/2).
+
+**Track A** (packaging/multi-profile): all 6 of the plan's numbered
+requirements are correctly implemented -- `modebid.env`'s `MODEBID_BIND=
+0.0.0.0:8765` wired via `EnvironmentFile=-` in `modebid.service`;
+`main.rs`'s LAN-IPv4 auto-detect correctly defuses `pairing.rs`'s
+`MODEBID_PUBLIC_URL`-required hard error; `postrm` disables globally on
+remove/purge and additionally cleans up the env/dconf files and runs
+`dconf update` on purge; `postinst` warns (without deleting) about leftover
+per-user unit files shadowing the global one; the port-conflict limitation
+is documented, not "fixed"; the new `01-modebi` dconf default sets
+`screen-share-mode='mirror-primary'` without locking the key, exactly as
+Track C's live `gsettings` toggle needs. **One real gap, now closed:**
+`detect_lan_ipv4()`/`public_url`'s three-branch fallback logic in
+`main.rs` -- the one piece of Track A the plan itself called "a small,
+testable addition" -- had zero test coverage. Added a `#[cfg(test)]`
+module covering all three branches (explicit `MODEBID_PUBLIC_URL` wins; a
+specified non-zero bind address is used directly; an unspecified bind
+address with no override falls back to real auto-detection) plus a direct
+test that `detect_lan_ipv4()` itself returns a real non-loopback IPv4 (the
+UDP-connect-to-`1.1.1.1:80` trick sends no packets, so this is safe in a
+sandbox/CI). **Still not done, unchanged from the prior entry:** none of
+this packaging has actually been deployed on potna -- confirmed live,
+read-only, this session: `modebid` is still running the pre-Track-A install
+from Task 5.1, bound `0.0.0.0` only because of a hand-edited
+`~/.config/systemd/user/modebid.service.d/override.conf` drop-in, not
+Track A's packaged `modebid.env`; `/etc/modebi` and
+`/etc/dconf/db/local.d/01-modebi` don't exist on this machine yet. A real
+`apt-get install`/`pair`/`remove` cycle on potna is still the next step for
+Track A, and wasn't attempted this session (a bigger, system-mutating
+action than an audit called for).
+
+**Track C** (device-adaptive sizing): also correctly implemented throughout
+-- `display.rs`'s trait-based backend, `/v1/display/mode` routes and
+capability field, the DISP-channel iOS bridge code, and critically, the
+plan's own correctness requirement that phone-mode sizing reads live
+`UIScreen.nativeBounds`/`nativeScale` at connect/rotation time rather than
+any hardcoded constant (confirmed by grep plus `test_track_c_bridge.py`'s
+own permanent guardrail assertion that no `1170`/`2532` literal exists in
+`RDPSessionViewController.mm`). The Swift-side `resize` forwarding,
+`/v1/display/mode` client, and Settings toggle gated on
+`capabilities.displayMode` are all real, not stubs. **One small gap, now
+closed:** `shared/api/modebi-openapi.yaml`'s `POST /v1/display/mode` didn't
+document the `409` response that `lib.rs`'s `DisplayError::ActiveClient`
+mapping actually returns -- added. **Still not done, unchanged from the
+prior entry:** no on-device phone-mode sizing/rotation test has happened,
+and there's still no "Dynamic resize" entry in
+`docs/host-compatibility-matrix.md` naming a real device. Also out of scope
+for an audit pass.
+
+### Debug overlay removed
+
+`ModebiFreeRDPDiagnosticSessionViewController.m` (byte-identical in both
+`apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/` and `apps/ios/Modebi/RDP/
+Bridge/`) unconditionally showed two on-screen debug labels on every real
+RDP session, with no `#if DEBUG`/flag gate anywhere: a scaling/resolution
+label (the "Fixed WxH -- scaled to fit, not resized" / "Phone display WxH"
+text referenced in several earlier portrait/display entries above) and a
+scrolling connection-diagnostics log label. Neither was referenced anywhere
+outside this one file, so removal was self-contained: deleted both
+`UILabel` ivars, their creation in `viewDidLoad`, frame updates in
+`viewDidLayoutSubviews`, `modebiUpdateScalingLabel` and its 3 call sites,
+the UI-update half of `modebiRecord:`, and their `release` calls in
+`dealloc`. Kept `ModebiAppendDebugLine`'s file logging to
+`Documents/ModebiRDPDebug.log` intact (a separate, still-possibly-useful
+mechanism -- only the on-screen label was asked to go) and left the
+functional Keyboard/End buttons and the `didFailToConnect` error banner
+completely untouched, since those are real production UI, not debug
+instrumentation. Edited identically in both trees to keep
+`test_track_c_bridge.py`'s byte-identical mirror check passing (reran after:
+still 2/2).
+
+**Verified:** `cargo test -p modebid` 35/35 (31 pre-existing + 4 new `main.rs`
+tests); `python3 scripts/validate_structure.py` `VALIDATION_OK`; `test_track_c_
+bridge.py` 2/2; `scripts/linux-cross/assemble-modebi-app.sh` rebuilds
+`ModebiRDPBridge`/`ModebiLinuxApp` clean with the overlay code removed
+(real compile against the real FreeRDP build, not just a syntax check);
+`xtool install` succeeded on the same connected iPhone
+(`00008110-000974400A23A01E`). **Visually confirmed by Bud on-device:** the
+debug overlay is gone. This agent still has no way to drive the phone's
+touchscreen or capture its screen directly (`idevicescreenshot` needs a
+mounted Developer disk image this sandbox doesn't have), so this check, like
+every other on-device UI check in this project's history, relied on Bud
+looking at the phone himself.
+
+**Next work:** Track A's real
+`apt-get install`/`pair`/`remove` cycle on
+potna, and Track C's on-device phone-mode sizing/rotation pass -- both
+carried over unchanged, still the next concrete device-verification steps
+once someone picks either up. Saved-profile add/switch/delete live
+walkthrough (from the entry above) also still outstanding.
+
+## 2026-10-17 (yet later) — modebi-phone resolution locked to the iPhone 14's safe area; Desktop tab rebuilt on saved profiles; keyboard/End toolbar made draggable
+
+Three related changes, same session, done ahead of attempting Track C's
+on-device pass (which was deferred to pick these up first):
+
+1. **modebi-phone resolution, in two steps.** The `modebi-phone` account's
+   connect-time fixed portrait request lived in two Swift constants
+   (`RDPConnectionProfile.portraitWidth`/`portraitHeight`,
+   `apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPModels.swift`) -- an
+   arbitrary `720×1280` placeholder, confirmed (via the companion
+   explore pass this session) to be the only thing driving that account's
+   "Fixed WxH" overlay; GRD's independent (non-mirrored) session for this
+   account honors whatever the client requests and never renegotiates it,
+   so this is both the "change" and the "lock." First changed to
+   `1170×2532` -- the iPhone 14's exact native pixel resolution (19.5:9) --
+   and **Bud confirmed this on-device** by connecting with the old manual
+   connect form's portrait toggle. Immediately refined to `1170×2298`:
+   subtracting the rounded display's safe area (44pt top status-bar inset +
+   34pt bottom home-indicator inset, both at 3x scale = 234px) so the
+   remote desktop's edges land inside the safe area instead of under the
+   notch/home-indicator overlay. **This final value has not yet been seen
+   on-device** -- only the intermediate `1170×2532` was.
+2. **Desktop tab rebuilt on the saved-profile system instead of an ad-hoc
+   form.** `DesktopView.swift`'s original `connectionCard` was a standalone
+   "RDP runtime spike" host/port/username/password/security form with its
+   own `requestPortrait` toggle, predating the saved-profile feature
+   (`HostProfileStore`/`SavedDesktopsView`, see the 2026-10-17 earlier
+   entry) and never wired to it. Replaced the disconnected-state UI with
+   the same `SavedDesktopsView` + "Add Desktop" (`HostSetupView`) sheet
+   Home already uses, with an identical `selectAndConnect` helper (ends any
+   current session, selects the profile, reconnects with its saved
+   credentials). **This removes the old manual one-off connect form
+   entirely** -- connecting to `modebi-phone` (or any host) now requires
+   saving it as a profile first. `HostSetupView` still has no explicit
+   width/height fields, so saved profiles keep getting `portraitWidth`/
+   `portraitHeight`'s default unless that changes later. The connected-state
+   UI (desktop surface + toolbars) is otherwise unchanged.
+3. **Keyboard/End toolbar made draggable.** The combined `KeyboardToolbar`
+   (shortcuts/arrow cluster) + `DesktopToolbar` (input-mode picker, keyboard
+   toggle, Disconnect/Terminate) control cluster was pinned to the bottom of
+   the screen; it's now a single floating group positioned via a `DragGesture`
+   (`controlClusterPosition`/`controlClusterDragOffset` in `DesktopView`),
+   defaulting to bottom-center, clamped so it can't be dragged fully
+   off-screen. Lets the user move it off whatever part of the remote desktop
+   it's currently covering.
+
+`scripts/validate_structure.py`'s `DesktopView.swift` needle list updated
+to match the rewritten file (dropped `@FocusState`/`placement: .keyboard`,
+which no longer exist there; added `SavedDesktopsView`/`HostSetupView`/
+`controlClusterPosition`/`DragGesture`). `PortraitProfileTests.swift`'s
+three literal expectations updated to the final `1170`/`2298` values.
+
+**Verified:** Docker `swift:6.0-noble` `swift test` in `ModebiCore`: 91/91
+(unchanged count, only assertions updated). `python3
+scripts/validate_structure.py`: `VALIDATION_OK warnings=0`. Real iOS SDK
+compile of `ModebiCore`+`ModebiUI`+`ModebiLinuxApp` via
+`scripts/linux-cross/assemble-modebi-app.sh`: `Build complete!`, twice
+(once after the resolution-only change, once after the Desktop-tab/toolbar
+rewrite). `xtool install` succeeded both times on the connected physical
+iPhone (`CJ's iPhone (2)`, `00008110-000974400A23A01E`).
+
+**Bud then tested on-device: items 1 (resolution) and 2 (Desktop tab) were
+confirmed good; item 3 (draggable toolbar) was not** -- it stayed fixed near
+the top of the screen regardless of dragging. Root cause: the first attempt
+used a `GeometryReader` + absolute `.position()` for the whole cluster, with
+a `DragGesture` attached to the entire `VStack` (which also contains every
+`KeyboardToolbar`/`DesktopToolbar` button) -- unreliable in practice and
+also likely to have the drag gesture lose to the buttons' own tap handling.
+Rewrote it: dropped `GeometryReader`/`.position()` entirely in favor of the
+original `ZStack(alignment: .bottom)` layout (so the default position is
+provably identical to the old pinned-bottom bar, not a computed guess) with
+a relative `.offset()`, and moved the `DragGesture` onto a small dedicated
+grab handle (a `Capsule`) rendered above the two toolbars, so dragging and
+tapping buttons no longer compete for the same touches.
+`scripts/validate_structure.py`'s needle list updated again
+(`controlClusterPosition` → `controlClusterOffset`/`dragHandle`). Rebuilt
+(`Build complete!`) and reinstalled (`Successfully installed!`) on the same
+iPhone. **Not yet re-confirmed on-device** -- this fix hasn't been seen by
+Bud yet.
+
+Track C's on-device phone-mode sizing/rotation pass (the actual reason this
+session picked up the iPhone) is still not attempted -- next up once the
+draggable-toolbar fix is confirmed.
+
+## 2026-10-17 (yet later still) — Draggable bar confirmed working; keyboard-avoidance + a 3rd "Trackpad" button added
+
+Bud confirmed the previous fix: dragging the grab handle now actually moves
+the bar. Two follow-up requests, same session:
+
+1. **Keep the bar above the system keyboard.** `modebiClampedControlBarCenter:`'s
+   lower bound now also accounts for `_modebiKeyboardHeight`, kept current by
+   new `UIKeyboardWillShowNotification`/`UIKeyboardWillChangeFrameNotification`/
+   `UIKeyboardWillHideNotification` observers (`viewDidLayoutSubviews` doesn't
+   reliably fire when the keyboard appears, so this can't just piggyback on
+   the existing layout hook). Animated to match the keyboard's own
+   duration/curve. Since the stored `_modebiControlBarCenter` itself is never
+   overwritten by the clamp, the bar also falls back down to wherever the
+   user last dragged it once the keyboard hides -- not a separate
+   push-up/pull-down state machine, just the existing clamp gaining one more
+   bound.
+2. **A 3rd "Trackpad" button that opens/closes a floating cursor-control
+   panel** (confirmed with Bud via AskUserQuestion which of two
+   interpretations was meant, given a screenshot of a circled old SwiftUI
+   control cluster -- picked the floating-panel reading over "change the
+   whole screen's touch mode"). The bar is now 3 buttons wide
+   (Keyboard/Trackpad/End). The panel itself
+   (`_modebiTrackpadPanel`, `modebiInstallTrackpadPanel`) is a fixed-position
+   160x160 translucent surface, hidden until toggled; panning it calls
+   `moveCursorByViewportDelta:` and tapping it calls `sendMouseButtonEvent:`
+   -- **not new plumbing**, these are the exact same primitives
+   `RDPSessionViewController`'s own one-finger pan over the remote desktop
+   already uses for its (pre-existing, undocumented-until-now) relative
+   trackpad-style cursor control (`handleMousePan:`'s comment: "One-finger
+   movement behaves like a trackpad"). Declared via a new category extension
+   at the top of the file (same precedent as the existing
+   `toggleKeyboard:`/`disconnectSession:` declarations) since they're private
+   to `RDPSessionViewController.mm`'s own translation unit otherwise. The
+   panel isn't itself draggable -- unlike the control bar, its whole surface
+   is already a pan gesture with a different meaning, so repositioning it
+   would need its own dedicated handle; not requested, so left out.
+   **Real latent bug found and fixed while wiring this up:**
+   `Utils.h`'s touch/mouse functions (`GetLeftMouseButtonClickEvent` etc.)
+   weren't declared `extern "C"`, so Objective-C++ (`.mm`) callers compiling
+   `Utils.mm` link against a C++-mangled symbol while a plain Objective-C
+   (`.m`) caller -- my new code, the first one ever added to this
+   file -- expects the unmangled C symbol: "undefined symbol" at link time
+   even though the function is genuinely present (`lld` even hinted at the
+   exact fix: "did you mean to declare ... as extern "C"?"). Fixed by
+   wrapping just the touch/mouse section of `Utils.h` in an
+   `#ifdef __cplusplus extern "C" { ... }` guard -- scoped narrowly since
+   that's the only section any plain-.m caller touches today, not a
+   whole-header change. `Utils.mm` needed no edit itself since it includes
+   `Utils.h` before defining these functions, so it inherits the corrected
+   linkage automatically. `Utils.h`/`Utils.mm` aren't part of
+   `test_track_c_bridge.py`'s native-mirror file list and don't exist in
+   this repo's native tree at all (supplied externally there, like several
+   other FreeRDP vendor files) -- confirmed via `grep` before editing, so
+   only the Linux-cross copy needed the fix.
+
+`scripts/tests/test_track_c_bridge.py` 2/2 and `python3
+scripts/validate_structure.py` `VALIDATION_OK` both still pass (neither
+needed changes -- this entry only touched bridge `.m`/`.h` files, which
+`validate_structure.py` doesn't needle-check). Real iOS SDK build via
+`scripts/linux-cross/assemble-modebi-app.sh`: failed once with the
+`Utils.h` linker error above, succeeded (`Build complete!`) after the fix.
+`xtool install` succeeded on the same connected iPhone.
+
+**Not yet verified on-device:** keyboard-avoidance and the Trackpad
+panel/button are untested by Bud as of this entry. Track C's on-device
+phone-mode sizing/rotation pass is still the next real item once these are
+confirmed.
+
+## 2026-10-17 (yet later still, again) — Trackpad replaced with a real utility key pad; default bar position moved to bottom-center
+
+Bud clarified mid-session that the "controller" he wanted was not the
+trackpad built above -- he meant a key pad (arrows, Ctrl/Tab/Shift/etc.),
+closer to the dormant SwiftUI `KeyboardToolbar`'s own esc/tab/enter/arrow
+cluster, just native and actually wired up this time. Two follow-on
+requests landed in the same pass:
+
+- **Trackpad panel and its pan/tap gesture handlers removed entirely**
+  (`modebiTrackpadPanned:`/`modebiTrackpadTapped:`, the
+  `moveCursorByViewportDelta:`/`sendMouseButtonEvent:` category
+  declarations, the now-unused `#import "Utils.h"`). Replaced with
+  `_modebiUtilityPad`/`modebiInstallUtilityPad`: Esc/Tab/Enter (one-shot,
+  reusing the file's own pre-existing `modebiSendShortcut:` dispatch),
+  Ctrl/Alt/Shift (real held-down toggles via `RDPKeyboard`'s
+  `toggleCtrlKey`/`toggleAltKey`/`toggleShiftKey`, tinted blue while active
+  -- looked up by view tag rather than kept as dedicated ivars), a
+  Ctrl+Alt+Del button, and a 4-direction arrow cluster (also via
+  `modebiSendShortcut:`). The bar's third button is now "Keys" instead of
+  "Trackpad." This closes a gap Track A's own 2026-10-15 entry explicitly
+  flagged and left out ("standalone Ctrl/Alt/Super modifier buttons are
+  deliberately not included ... adding them needs new RDPKeyboardShortcut
+  cases and matching ObjC bridge entries together") -- done here directly in
+  the bridge rather than through the Swift-facing shortcut enum, since nothing
+  asked for Settings/SwiftUI exposure.
+- **"Remove the fixed gray bar":** the utility pad's own enclosing
+  `UIView` had a `blackColor` 55%-alpha rounded-rect fill behind its
+  buttons (visible even before this rename, as the Trackpad panel's
+  lighter-but-still-visible fill). Removed -- the container is now
+  `clearColor`, matching `_modebiControlBar`'s own convention of showing
+  only the individual buttons' own backgrounds, no enclosing panel shape.
+- **Default bar position moved to bottom-center, right at the safe area**
+  (previously top-right). `modebiDefaultControlBarCenter` is no longer its
+  own independent frame computation -- it now just calls
+  `modebiClampedControlBarCenter:` with an unreachably-large y candidate,
+  so "default" is really "as low as the existing clamp allows," which
+  already accounts for the safe area *and* the system keyboard height. This
+  means the keyboard-avoidance behavior added earlier this session now
+  applies to the default (never-yet-dragged) position too, not just a
+  manually-dragged one -- no separate logic needed, same clamp function
+  both ways.
+
+`Utils.h`'s `extern "C"` fix from earlier in this session was left in place
+even though nothing currently calls those functions from this file anymore
+-- it's a real, generally-useful fix for any future plain-.m caller, not
+specific to the trackpad code that got removed.
+
+**Verified:** `python3 -m pytest scripts/tests/test_track_c_bridge.py -v`
+2/2 (byte-identical mirror confirmed after every edit); `python3
+scripts/validate_structure.py` `VALIDATION_OK`. Real iOS SDK build via
+`scripts/linux-cross/assemble-modebi-app.sh`: `Build complete!`. `xtool
+install` succeeded on the connected iPhone (`CJ's iPhone (2)`,
+`00008110-000974400A23A01E`).
+
+**Not yet verified on-device:** none of this pass's changes (utility pad
+content/buttons, gray-bar removal, bottom-center default position) have
+been seen by Bud yet. Track C's on-device phone-mode sizing/rotation pass
+is still the next real item once these are confirmed good.
+
+## 2026-10-17 (yet later still, again, again) — Found the real "gray bar" (FreeRDP's own keyboard accessory toolbar); Keys pad now follows the control bar instead of overlapping it; Keyboard/Keys made mutually exclusive
+
+Bud reported the gray bar was still there after the previous fix, that the
+Keys pad was overlapping the main bar's buttons, and asked for Keyboard/Keys
+to close each other. Root-caused all three:
+
+- **The actual gray bar was never anything this session built.**
+  `RDPSessionViewController`'s own base-class `keyboardToolbar` method
+  (`RDPSessionViewController.mm:1146`) builds a standard `UIBarStyleBlack`
+  `UIToolbar` with Esc/Ctrl/Win/Alt/Ext buttons and sets it as
+  `_dummy_textfield.inputAccessoryView` -- vendor FreeRDP behavior that's
+  always been there, completely separate from the SwiftUI toolbar, the
+  trackpad, or the utility pad. It appears directly above the system
+  keyboard any time "Keyboard" is tapped, and now visibly duplicates the
+  new "Keys" pad's own Ctrl/Alt modifier buttons. Removed with one line in
+  `viewDidLoad`: `[_dummy_textfield setInputAccessoryView:nil]`.
+- **Keys pad overlap:** `modebiPositionUtilityPad` used to independently
+  compute its own "near the bottom" position, same as the control bar's new
+  bottom-center default -- the two naturally collided. Changed to anchor
+  directly above wherever `_modebiControlBar.frame` currently is
+  (horizontally centered on it, clamped to the safe area so it can't go
+  off-screen if the bar's been dragged near an edge), and
+  `modebiControlBarPanned:` now repositions the pad live during a drag if
+  it's visible, so it keeps following rather than only updating on the next
+  layout pass.
+- **Mutual exclusivity:** extracted the show/hide logic into
+  `modebiSetUtilityPadVisible:`. `modebiToggleKeyboard:` now closes the Keys
+  pad first if it's open; `modebiToggleUtilityPad:` now calls the base
+  class's `toggleKeyboard:` to dismiss the system keyboard first if
+  `isKeyboardActive` (declared via the same private-category pattern as
+  `moveCursorByViewportDelta:` was earlier, then added to the
+  `ModebiControls` category here since it's not in the public header).
+
+**Verified:** `python3 -m pytest scripts/tests/test_track_c_bridge.py -v`
+2/2; `python3 scripts/validate_structure.py` `VALIDATION_OK`; real iOS SDK
+build via `scripts/linux-cross/assemble-modebi-app.sh`: `Build complete!`
+clean, no warnings from the new code. `xtool install` run against the same
+connected iPhone.
+
+**Not yet verified on-device:** none of these three fixes confirmed by Bud
+yet. Track C's on-device phone-mode sizing/rotation pass is still the next
+real item once the control-bar/Keys-pad work is finally settled.
+
+## 2026-10-17 (yet later still, x5) — Found the actual "grey bar": SwiftUI's placeholder backdrop peeking through the deliberate safe-area margin above the remote desktop
+
+Bud confirmed the native-bridge fixes above were right, but "the grey bar"
+was still visible -- a translucent horizontal band at the *top* of the
+screen, not the bottom control bar at all. Screenshots with arrows pointing
+at it (`/home/bud/Downloads/11.jpeg`, `/home/bud/Downloads/1.jpeg`) made it
+unambiguous this time.
+
+Root cause, once correctly located: `DesktopView.swift`'s
+`DesktopSurfacePlaceholder` (the SwiftUI backdrop behind the native RDP
+session view, per its own comment "the next launch mounts iFreeRDP's
+session view over this screen") fills with `Rectangle().fill(.black.gradient)`.
+This session's earlier resolution change (modebi-phone fixed at
+`1170×2298`, deliberately 234px shorter than the device's full `2532`
+height to avoid the status bar/home indicator, see the first entry in this
+chain) means the native RDP content legitimately does **not** extend to the
+very top of the screen anymore -- there's a real, by-design gap there now.
+`.black.gradient` (SwiftUI's automatic subtle-shading gradient modifier) is
+lighter at the edge than solid black, so that gap reads as a visible
+grayish translucent strip instead of blending in as plain letterboxing.
+Fixed with a one-line change: `.fill(.black.gradient)` -> `.fill(.black)`.
+
+This is the first fix in this entire chain that touches `ModebiUI` (SwiftUI)
+rather than the native Objective-C bridge -- the control bar, Keys pad, and
+keyboard-toolbar-removal work were all native; this backdrop is the one
+piece of the connected-session screen still rendered by SwiftUI underneath
+the native view.
+
+**Verified:** `python3 scripts/validate_structure.py` `VALIDATION_OK` (no
+needle references the old gradient styling). Real iOS SDK build via
+`scripts/linux-cross/assemble-modebi-app.sh`: `Build complete!`. `xtool
+install` succeeded on the connected iPhone.
+
+**Not yet verified on-device:** this is the fourth round of "fix the gray
+bar" this session -- waiting on Bud to confirm this is actually the one. If
+confirmed, Track C's on-device phone-mode sizing/rotation pass (the
+original reason this session picked up the iPhone, several rounds ago) is
+next.
+
+## 2026-10-17 (yet later still, x6) — Rebuild/install picked up a `UINavigationController` nav-bar-hide fix already in the working tree
+
+Bud: the `.black` fix above still didn't clear the translucent bar; asked
+to move on (scale instead -- see below), then asked for one more
+build/install. `git status` at that point showed `ModebiFreeRDPLauncher.m`
+(both trees) already modified with a real, targeted fix not covered by any
+entry above: `[navigationController setNavigationBarHidden:YES animated:NO]`
+added right after `RDPSessionViewController` is wrapped in a
+`UINavigationController` and before it's presented, with the comment
+"Hide before presentation, rather than waiting for the child
+viewWillAppear: the translucent navigation bar otherwise flashes/overlays
+the RDP viewport." A stock `UIKit` nav bar is exactly the kind of
+translucent horizontal strip Bud's arrow screenshots pointed at -- plausibly
+the real fix, independent of the SwiftUI `DesktopSurfacePlaceholder` change
+two entries up (which may turn out to have been addressing a real but
+different/lesser issue).
+
+**Separate, modebi-phone-specific scale request:** Bud set the modebi-phone
+account's GNOME display scale to 200% manually via Settings > Displays on
+his current live session (`loginctl` confirmed session 1115, uid 1002,
+active). Explained that GNOME persists per-monitor scale to
+`~/.config/monitors.xml` automatically on "Apply -> Keep Changes," so 200%
+should already be the default for future modebi-phone logins -- this
+agent has no read access to `/home/modebi-phone/.config/` (permission
+denied, no passwordless sudo available) to verify directly, and no safe way
+to accept Bud's password over this channel to escalate. The one real risk:
+if GRD assigns the headless/RDP virtual monitor a fresh synthetic connector
+identity per session, the saved scale might not carry over to a genuinely
+fresh login (as opposed to reconnecting the same still-active session).
+Left as: Bud to confirm after a real logout/login, not just a reconnect.
+
+**Verified:** mirror check (`ModebiFreeRDPLauncher.m` and
+`ModebiFreeRDPDiagnosticSessionViewController.m`, both native/Linux-cross
+pairs) byte-identical; `test_track_c_bridge.py` 2/2;
+`validate_structure.py` `VALIDATION_OK`. Real iOS SDK build:
+`Build complete!`. `xtool install` succeeded on the connected iPhone.
+
+**Not yet verified on-device:** whether the nav-bar-hide fix actually clears
+the translucent bar Bud's been pointing at across four rounds now. Track
+C's on-device phone-mode sizing/rotation pass is still the pending item
+once this is finally settled.

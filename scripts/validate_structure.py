@@ -126,7 +126,7 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Files/FilesBrowserView.swift": ["struct FilesBrowserView", "struct FilePreviewView", "filesCoordinator", "NavigationLink", "Can't preview this file"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/HomeDockView.swift": ["struct HomeDockView", "connectionState", "statusText"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/ModebiAppIcon.swift": ["struct ModebiAppIcon", "isEnabled", "PressScaleButtonStyle"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode", "KeyboardToolbar", "VirtualTrackpadView", "sendShortcut", "sessionControlSupport", ".frame(maxWidth: .infinity)", "@FocusState", "placement: .keyboard"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode", "KeyboardToolbar", "VirtualTrackpadView", "sendShortcut", "sessionControlSupport", "SavedDesktopsView", "HostSetupView", "controlClusterOffset", "dragHandle", "DragGesture"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "InputMode", "onDisconnect", "SessionControlsView"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/SessionControlsView.swift": ["struct SessionControlsView", "isTerminateSupported", "sessionControlSupport == \"supported\"", "onDisconnect"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/InputMode.swift": ["enum InputMode", "directTouch", "trackpad"],

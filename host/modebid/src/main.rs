@@ -30,13 +30,7 @@ async fn main() -> anyhow::Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| state_dir.join("token.json"));
     let control_path = control_socket_path(&state_dir);
-    let public_url = env::var("MODEBID_PUBLIC_URL").ok().or_else(|| {
-        if addr.ip().is_unspecified() {
-            detect_lan_ipv4().map(|ip| format!("http://{ip}:{}", addr.port()))
-        } else {
-            Some(format!("http://{addr}"))
-        }
-    });
+    let public_url = resolve_public_url(addr, env::var("MODEBID_PUBLIC_URL").ok());
 
     let pairing = Arc::new(PairingManager::new(
         token_path,
@@ -69,6 +63,20 @@ fn state_dir(home: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
         .ok_or_else(|| anyhow::anyhow!("HOME or XDG_STATE_HOME is required"))
 }
 
+/// Resolves the URL handed to the phone for pairing: an explicit override
+/// always wins, a specific bind address is used directly, and an unspecified
+/// bind address (e.g. `0.0.0.0`) falls back to auto-detecting the machine's
+/// own LAN IPv4 since there's no single "the" address to report otherwise.
+fn resolve_public_url(addr: SocketAddr, env_override: Option<String>) -> Option<String> {
+    env_override.or_else(|| {
+        if addr.ip().is_unspecified() {
+            detect_lan_ipv4().map(|ip| format!("http://{ip}:{}", addr.port()))
+        } else {
+            Some(format!("http://{addr}"))
+        }
+    })
+}
+
 /// When bound to an unspecified address (e.g. `0.0.0.0`), there's no single
 /// "the" address to hand to the phone for pairing. Ask the OS which local
 /// interface it would route outbound traffic through instead of requiring a
@@ -78,6 +86,51 @@ fn detect_lan_ipv4() -> Option<std::net::IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("1.1.1.1:80").ok()?;
     socket.local_addr().ok().map(|addr| addr.ip())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_override_wins_regardless_of_bind_address() {
+        let addr: SocketAddr = "0.0.0.0:8765".parse().unwrap();
+        assert_eq!(
+            resolve_public_url(addr, Some("http://override.example:9999".to_string())),
+            Some("http://override.example:9999".to_string())
+        );
+    }
+
+    #[test]
+    fn specified_bind_address_is_used_directly() {
+        let addr: SocketAddr = "192.168.1.50:8765".parse().unwrap();
+        assert_eq!(
+            resolve_public_url(addr, None),
+            Some("http://192.168.1.50:8765".to_string())
+        );
+    }
+
+    #[test]
+    fn unspecified_bind_address_falls_back_to_lan_autodetect() {
+        let addr: SocketAddr = "0.0.0.0:8765".parse().unwrap();
+        let resolved = resolve_public_url(addr, None);
+        // detect_lan_ipv4() only fails if the sandbox has no route at all;
+        // when it succeeds the result must carry the bind port and a real,
+        // non-loopback host, not the unspecified 0.0.0.0 we started from.
+        if let Some(url) = resolved {
+            assert!(url.starts_with("http://"));
+            assert!(url.ends_with(":8765"));
+            assert!(!url.contains("0.0.0.0"));
+        }
+    }
+
+    #[test]
+    fn detect_lan_ipv4_returns_a_real_non_loopback_address() {
+        if let Some(ip) = detect_lan_ipv4() {
+            assert!(!ip.is_loopback());
+            assert!(!ip.is_unspecified());
+        }
+    }
 }
 
 fn control_socket_path(state_dir: &std::path::Path) -> PathBuf {

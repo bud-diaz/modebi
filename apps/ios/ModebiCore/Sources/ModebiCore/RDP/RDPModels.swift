@@ -20,8 +20,15 @@ public enum RDPConnectionSecurity: Int, CaseIterable, Equatable, Sendable, Codab
 
 public struct RDPConnectionProfile: Equatable, Sendable, Codable {
   /// Remote framebuffer request, not the phone's point or pixel dimensions.
-  public static let portraitWidth = 720
-  public static let portraitHeight = 1280
+  /// Fixed to the modebi-phone account's dedicated portrait session --
+  /// deliberately not dynamic, see Track C's separate `/v1/display/mode`
+  /// feature for the mirrored-session case. Derived from the iPhone 14's
+  /// native pixel resolution (1170x2532 at 3x scale) minus the rounded
+  /// display's safe area so the remote desktop doesn't render under the
+  /// status bar/home indicator: 44pt top + 34pt bottom = 78pt, * 3x scale =
+  /// 234px removed from the height.
+  public static let portraitWidth = 1170
+  public static let portraitHeight = 2298
   public var host: String
   public var port: Int
   public var username: String

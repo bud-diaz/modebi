@@ -8,8 +8,8 @@ struct PortraitProfileTests {
     let profile = RDPConnectionProfile(savedHost: host)
     let draft = FreeRDPBookmarkDraft(profile: profile, password: "test")
 
-    #expect(draft.width == 720)
-    #expect(draft.height == 1280)
+    #expect(draft.width == 1170)
+    #expect(draft.height == 2298)
     #expect(draft.width % 2 == 0)
     #expect(draft.height % 2 == 0)
     #expect(profile.host == host.host)
@@ -30,6 +30,6 @@ struct PortraitProfileTests {
     let restored = try JSONDecoder().decode(HostProfile.self, from: encoded)
     #expect(restored.preferredWidth == nil)
     #expect(restored.preferredHeight == nil)
-    #expect(RDPConnectionProfile(savedHost: restored).preferredHeight == 1280)
+    #expect(RDPConnectionProfile(savedHost: restored).preferredHeight == 2298)
   }
 }

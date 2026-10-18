@@ -160,6 +160,9 @@ static BOOL ModebiNextPhoneDisplayMode;
 	UINavigationController *navigationController =
 	    [[UINavigationController alloc] initWithRootViewController:sessionViewController];
 	[sessionViewController release];
+	// Hide before presentation, rather than waiting for the child viewWillAppear:
+	// the translucent navigation bar otherwise flashes/overlays the RDP viewport.
+	[navigationController setNavigationBarHidden:YES animated:NO];
 	[navigationController setModalPresentationStyle:UIModalPresentationFullScreen];
 	[presentingViewController presentViewController:navigationController animated:YES completion:nil];
 	[navigationController release];

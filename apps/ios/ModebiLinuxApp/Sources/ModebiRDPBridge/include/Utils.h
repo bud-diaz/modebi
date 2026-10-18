@@ -49,6 +49,16 @@ NSString *TSXAppFullVersion(void);
 
 #pragma mark Touch/Mouse handling
 
+// Plain C linkage: without this, an Objective-C++ (.mm) translation unit
+// compiling Utils.mm mangles these as C++ symbols, which a plain
+// Objective-C (.m) caller (compiled with C linkage by default) can't
+// resolve at link time -- "undefined symbol" even though the function is
+// genuinely linked in. Scoped to just this section rather than the whole
+// header since these are the only functions a plain .m file calls today.
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // set mouse buttons swapped flag
 void SetSwapMouseButtonsFlag(BOOL swapped);
 
@@ -69,6 +79,10 @@ int GetMouseWheelEvent(BOOL down);
 
 // scrolling gesture detection delta
 CGFloat GetScrollGestureDelta(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #pragma mark Connectivity tools
 // activates the iphone's WWAN interface in case it is offline

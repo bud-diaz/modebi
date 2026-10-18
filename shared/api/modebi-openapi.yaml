@@ -88,6 +88,12 @@ paths:
                 $ref: '#/components/schemas/DisplayModeStatus'
         '400': { description: Invalid display mode or malformed JSON }
         '401': { description: Missing or invalid bearer token }
+        '409':
+          description: display_client_connected -- an RDP client is already connected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503': { description: GNOME Remote Desktop display mode unsupported }
         '500': { description: Failed to persist or apply the display mode }
   /v1/apps:

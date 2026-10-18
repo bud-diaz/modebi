@@ -14,15 +14,21 @@
 @interface RDPSessionViewController (ModebiControls)
 - (IBAction)toggleKeyboard:(id)sender;
 - (IBAction)disconnectSession:(id)sender;
+- (BOOL)isKeyboardActive;
 @end
 
 @interface ModebiFreeRDPDiagnosticSessionViewController ()
 {
-	UILabel *_modebiDiagnosticLabel;
-	UILabel *_modebiScalingLabel;
+	UIView *_modebiControlBar;
+	UIView *_modebiControlBarHandle;
 	UIButton *_modebiKeyboardButton;
+	UIButton *_modebiUtilityButton;
 	UIButton *_modebiCloseButton;
-	NSMutableString *_modebiDiagnosticText;
+	UIView *_modebiUtilityPad;
+	UIPanGestureRecognizer *_modebiControlBarPanRecognizer;
+	CGPoint _modebiControlBarCenter; // CGPointZero until the user drags the bar once
+	CGFloat _modebiKeyboardHeight; // 0 while the system keyboard is hidden
+	BOOL _modebiUtilityPadVisible;
 	BOOL _modebiTerminal;
 }
 - (void)modebiEmitEvent:(ModebiRDPSessionEvent)event message:(NSString *)message;
@@ -223,106 +229,423 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[button setBackgroundColor:[[UIColor blackColor] colorWithAlphaComponent:0.72]];
 	[[button layer] setCornerRadius:10.0];
 	[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-	[button setAutoresizingMask:UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin];
 	return button;
 }
 
+// The bar's own size is fixed for its lifetime (three buttons plus a grab
+// handle, laid out once); only its on-screen *position* ever changes, via
+// -modebiPositionControlBar. Kept as one bar, not independently-placed
+// buttons like the original overlay, specifically so dragging moves every
+// button together.
 - (void)modebiInstallOverlayControls
 {
-	CGFloat top = MAX(self.view.safeAreaInsets.top, 12.0) + 8.0;
-	CGFloat right = MAX(self.view.safeAreaInsets.right, 12.0) + 12.0;
 	CGFloat buttonWidth = 96.0;
 	CGFloat buttonHeight = 40.0;
 	CGFloat gap = 8.0;
-	CGFloat closeX = self.view.bounds.size.width - right - buttonWidth;
-	CGFloat keyboardX = closeX - gap - buttonWidth;
+	CGFloat handleHeight = 5.0;
+	CGFloat handleGap = 6.0;
+	CGFloat barWidth = buttonWidth * 3.0 + gap * 2.0;
+	CGFloat barHeight = handleHeight + handleGap + buttonHeight;
+
+	_modebiControlBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, barWidth, barHeight)];
+	[_modebiControlBar setBackgroundColor:[UIColor clearColor]];
+
+	_modebiControlBarHandle = [[UIView alloc] initWithFrame:CGRectMake((barWidth - 44.0) / 2.0, 0, 44.0, handleHeight)];
+	[_modebiControlBarHandle setBackgroundColor:[[UIColor whiteColor] colorWithAlphaComponent:0.6]];
+	[[_modebiControlBarHandle layer] setCornerRadius:handleHeight / 2.0];
+	[_modebiControlBarHandle setUserInteractionEnabled:YES];
+	[_modebiControlBar addSubview:_modebiControlBarHandle];
+
+	_modebiControlBarPanRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self
+	                                                                         action:@selector(modebiControlBarPanned:)];
+	[_modebiControlBarHandle addGestureRecognizer:_modebiControlBarPanRecognizer];
 
 	_modebiKeyboardButton = [[self modebiOverlayButtonWithTitle:@"Keyboard"
 	                                                   action:@selector(modebiToggleKeyboard:)] retain];
-	[_modebiKeyboardButton setFrame:CGRectMake(keyboardX, top, buttonWidth, buttonHeight)];
-	[self.view addSubview:_modebiKeyboardButton];
+	[_modebiKeyboardButton setFrame:CGRectMake(0, handleHeight + handleGap, buttonWidth, buttonHeight)];
+	[_modebiControlBar addSubview:_modebiKeyboardButton];
+
+	_modebiUtilityButton = [[self modebiOverlayButtonWithTitle:@"Keys"
+	                                                   action:@selector(modebiToggleUtilityPad:)] retain];
+	[_modebiUtilityButton setFrame:CGRectMake(buttonWidth + gap, handleHeight + handleGap, buttonWidth, buttonHeight)];
+	[_modebiControlBar addSubview:_modebiUtilityButton];
 
 	_modebiCloseButton = [[self modebiOverlayButtonWithTitle:@"End"
 	                                                action:@selector(modebiEndSession:)] retain];
-	[_modebiCloseButton setFrame:CGRectMake(closeX, top, buttonWidth, buttonHeight)];
-	[self.view addSubview:_modebiCloseButton];
-	[self.view bringSubviewToFront:_modebiKeyboardButton];
-	[self.view bringSubviewToFront:_modebiCloseButton];
+	[_modebiCloseButton setFrame:CGRectMake((buttonWidth + gap) * 2.0, handleHeight + handleGap, buttonWidth, buttonHeight)];
+	[_modebiControlBar addSubview:_modebiCloseButton];
+
+	[self.view addSubview:_modebiControlBar];
+	[self modebiPositionControlBar];
+	[self.view bringSubviewToFront:_modebiControlBar];
+
+	[self modebiInstallUtilityPad];
+
+	[[NSNotificationCenter defaultCenter] addObserver:self
+	                                          selector:@selector(modebiKeyboardWillChangeFrame:)
+	                                              name:UIKeyboardWillShowNotification
+	                                            object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self
+	                                          selector:@selector(modebiKeyboardWillChangeFrame:)
+	                                              name:UIKeyboardWillChangeFrameNotification
+	                                            object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self
+	                                          selector:@selector(modebiKeyboardWillHide:)
+	                                              name:UIKeyboardWillHideNotification
+	                                            object:nil];
 }
 
-- (void)modebiUpdateScalingLabel
+- (UIButton *)modebiUtilityKeyButtonWithTitle:(NSString *)title tag:(NSInteger)tag action:(SEL)action
 {
-	rdpSettings *settings = _session ? [_session getSessionParams] : NULL;
-	UINT32 desktopWidth = settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth) : 0;
-	UINT32 desktopHeight = settings ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight) : 0;
-	if (self.modebiPhoneDisplayEnabled && desktopWidth >= 200 && desktopHeight >= 200)
-		[_modebiScalingLabel setText:[NSString stringWithFormat:@"Phone display %ux%u", desktopWidth, desktopHeight]];
-	else
-		[_modebiScalingLabel setText:[NSString stringWithFormat:
-		    @"Fixed %ux%u — scaled to fit, not resized", desktopWidth, desktopHeight]];
+	UIButton *button = [self modebiOverlayButtonWithTitle:title action:action];
+	[[button titleLabel] setFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
+	[button setTag:tag];
+	return button;
+}
+
+// Modifier (Ctrl/Alt/Shift) buttons are held-down toggles, not one-shot
+// presses -- tinted while active so e.g. a real Ctrl+click elsewhere still
+// reads as "Ctrl is down" at a glance. Looked up by tag rather than kept as
+// dedicated ivars since nothing outside this one method needs them.
+- (void)modebiSetUtilityModifierButton:(NSInteger)tag active:(BOOL)active
+{
+	UIButton *button = (UIButton *)[_modebiUtilityPad viewWithTag:tag];
+	[button setBackgroundColor:active ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.85]
+	                                  : [[UIColor blackColor] colorWithAlphaComponent:0.72]];
+}
+
+// A fixed-position panel, hidden by default and toggled by the bar's "Keys"
+// button: Esc/Tab/Enter and an arrow cluster reuse `modebiSendShortcut:`
+// (already implemented below for the Swift-facing keyboard toolbar); Ctrl/
+// Alt/Shift are real held-down toggles via `RDPKeyboard`'s own
+// toggleCtrlKey/toggleAltKey/toggleShiftKey -- standalone modifier buttons
+// were explicitly left out of the earlier Swift-only toolbar for lack of
+// exactly this bridge wiring (see `KeyboardToolbar.swift`'s doc comment);
+// this closes that gap natively. Not draggable, same reasoning as the
+// control bar's handle would otherwise require -- not requested here.
+- (void)modebiInstallUtilityPad
+{
+	CGFloat buttonW = 58.0;
+	CGFloat buttonH = 32.0;
+	CGFloat gap = 6.0;
+	CGFloat padding = 12.0;
+	CGFloat arrowSize = 32.0;
+
+	CGFloat keysWidth = buttonW * 3.0 + gap * 2.0;
+	CGFloat keysHeight = buttonH * 3.0 + gap * 2.0;
+	CGFloat arrowsWidth = arrowSize * 3.0 + gap * 2.0;
+	CGFloat arrowsHeight = arrowSize * 3.0 + gap * 2.0;
+	CGFloat contentHeight = MAX(keysHeight, arrowsHeight);
+	CGFloat panelWidth = padding * 3.0 + keysWidth + arrowsWidth;
+	CGFloat panelHeight = padding * 2.0 + contentHeight;
+
+	_modebiUtilityPad = [[UIView alloc] initWithFrame:CGRectMake(0, 0, panelWidth, panelHeight)];
+	// No enclosing panel fill -- same transparent-container convention as
+	// `_modebiControlBar` itself; only the individual key buttons below have
+	// their own (already-existing) rounded-rect backgrounds.
+	[_modebiUtilityPad setBackgroundColor:[UIColor clearColor]];
+	[_modebiUtilityPad setHidden:YES];
+
+	CGFloat col0 = padding;
+	CGFloat col1 = col0 + buttonW + gap;
+	CGFloat col2 = col1 + buttonW + gap;
+	CGFloat row0 = padding;
+	CGFloat row1 = row0 + buttonH + gap;
+	CGFloat row2 = row1 + buttonH + gap;
+
+	UIButton *escButton = [self modebiUtilityKeyButtonWithTitle:@"Esc" tag:0 action:@selector(modebiUtilityPressEscape:)];
+	[escButton setFrame:CGRectMake(col0, row0, buttonW, buttonH)];
+	[_modebiUtilityPad addSubview:escButton];
+
+	UIButton *tabButton = [self modebiUtilityKeyButtonWithTitle:@"Tab" tag:0 action:@selector(modebiUtilityPressTab:)];
+	[tabButton setFrame:CGRectMake(col1, row0, buttonW, buttonH)];
+	[_modebiUtilityPad addSubview:tabButton];
+
+	UIButton *enterButton = [self modebiUtilityKeyButtonWithTitle:@"Enter" tag:0 action:@selector(modebiUtilityPressEnter:)];
+	[enterButton setFrame:CGRectMake(col2, row0, buttonW, buttonH)];
+	[_modebiUtilityPad addSubview:enterButton];
+
+	UIButton *ctrlButton = [self modebiUtilityKeyButtonWithTitle:@"Ctrl" tag:1001 action:@selector(modebiUtilityToggleCtrl:)];
+	[ctrlButton setFrame:CGRectMake(col0, row1, buttonW, buttonH)];
+	[_modebiUtilityPad addSubview:ctrlButton];
+
+	UIButton *altButton = [self modebiUtilityKeyButtonWithTitle:@"Alt" tag:1002 action:@selector(modebiUtilityToggleAlt:)];
+	[altButton setFrame:CGRectMake(col1, row1, buttonW, buttonH)];
+	[_modebiUtilityPad addSubview:altButton];
+
+	UIButton *shiftButton = [self modebiUtilityKeyButtonWithTitle:@"Shift" tag:1003 action:@selector(modebiUtilityToggleShift:)];
+	[shiftButton setFrame:CGRectMake(col2, row1, buttonW, buttonH)];
+	[_modebiUtilityPad addSubview:shiftButton];
+
+	UIButton *ctrlAltDelButton = [self modebiUtilityKeyButtonWithTitle:@"Ctrl+Alt+Del" tag:0 action:@selector(modebiUtilityPressCtrlAltDel:)];
+	[ctrlAltDelButton setFrame:CGRectMake(col0, row2, keysWidth, buttonH)];
+	[_modebiUtilityPad addSubview:ctrlAltDelButton];
+
+	CGFloat arrowsX = padding + keysWidth + padding;
+	CGFloat arrowsY = padding + (contentHeight - arrowsHeight) / 2.0;
+	CGFloat arrowCol0 = arrowsX;
+	CGFloat arrowCol1 = arrowCol0 + arrowSize + gap;
+	CGFloat arrowCol2 = arrowCol1 + arrowSize + gap;
+	CGFloat arrowRow0 = arrowsY;
+	CGFloat arrowRow1 = arrowRow0 + arrowSize + gap;
+
+	UIButton *upButton = [self modebiUtilityKeyButtonWithTitle:@"^" tag:0 action:@selector(modebiUtilityPressArrowUp:)];
+	[upButton setFrame:CGRectMake(arrowCol1, arrowRow0, arrowSize, arrowSize)];
+	[_modebiUtilityPad addSubview:upButton];
+
+	UIButton *leftButton = [self modebiUtilityKeyButtonWithTitle:@"<" tag:0 action:@selector(modebiUtilityPressArrowLeft:)];
+	[leftButton setFrame:CGRectMake(arrowCol0, arrowRow1, arrowSize, arrowSize)];
+	[_modebiUtilityPad addSubview:leftButton];
+
+	UIButton *rightButton = [self modebiUtilityKeyButtonWithTitle:@">" tag:0 action:@selector(modebiUtilityPressArrowRight:)];
+	[rightButton setFrame:CGRectMake(arrowCol2, arrowRow1, arrowSize, arrowSize)];
+	[_modebiUtilityPad addSubview:rightButton];
+
+	UIButton *downButton = [self modebiUtilityKeyButtonWithTitle:@"v" tag:0 action:@selector(modebiUtilityPressArrowDown:)];
+	[downButton setFrame:CGRectMake(arrowCol1, arrowRow1 + arrowSize + gap, arrowSize, arrowSize)];
+	[_modebiUtilityPad addSubview:downButton];
+
+	[self.view addSubview:_modebiUtilityPad];
+	[self modebiPositionUtilityPad];
+}
+
+// Bottom-center, right at the safe area -- the bar's bottom edge lands
+// exactly where the home indicator's exclusion zone starts, no extra
+// padding. Expressed as a clamp of an unreachably-low candidate point so it
+// shares the exact same bound `modebiClampedControlBarCenter:` already uses
+// for the system keyboard -- the default position rises above the keyboard
+// automatically, not via separate logic. Only used until the user drags the
+// bar for the first time.
+- (CGPoint)modebiDefaultControlBarCenter
+{
+	CGFloat x = self.view.bounds.size.width / 2.0;
+	return [self modebiClampedControlBarCenter:CGPointMake(x, CGFLOAT_MAX)];
+}
+
+// The lower bound also accounts for the system keyboard, kept in
+// `_modebiKeyboardHeight` by the notification handlers below -- 0 while it's
+// hidden, so this collapses to the plain safe-area clamp in that case.
+- (CGPoint)modebiClampedControlBarCenter:(CGPoint)center
+{
+	CGSize barSize = _modebiControlBar.bounds.size;
+	UIEdgeInsets insets = self.view.safeAreaInsets;
+	CGFloat bottomInset = MAX(insets.bottom, _modebiKeyboardHeight);
+	CGFloat minX = insets.left + barSize.width / 2.0;
+	CGFloat maxX = self.view.bounds.size.width - insets.right - barSize.width / 2.0;
+	CGFloat minY = insets.top + barSize.height / 2.0;
+	CGFloat maxY = self.view.bounds.size.height - bottomInset - barSize.height / 2.0;
+	return CGPointMake(MIN(MAX(center.x, minX), maxX), MIN(MAX(center.y, minY), maxY));
+}
+
+// Anchored to wherever the control bar currently is (directly above it,
+// horizontally centered on it) rather than independently computing its own
+// "near the bottom" position -- the two used to overlap whenever the bar
+// sat at its new bottom-center default. Clamped to the safe area so it
+// still stays fully on-screen if the bar has been dragged near an edge.
+- (void)modebiPositionUtilityPad
+{
+	CGSize panelSize = _modebiUtilityPad.bounds.size;
+	UIEdgeInsets insets = self.view.safeAreaInsets;
+	CGFloat gap = 12.0;
+
+	CGFloat x = CGRectGetMidX(_modebiControlBar.frame) - panelSize.width / 2.0;
+	CGFloat minX = insets.left;
+	CGFloat maxX = self.view.bounds.size.width - insets.right - panelSize.width;
+	x = MIN(MAX(x, minX), maxX);
+
+	CGFloat y = CGRectGetMinY(_modebiControlBar.frame) - gap - panelSize.height;
+	y = MAX(y, insets.top);
+
+	[_modebiUtilityPad setFrame:CGRectMake(x, y, panelSize.width, panelSize.height)];
+}
+
+// Re-clamps the bar above the keyboard (or lets it fall back down once the
+// keyboard hides) by just re-running the normal clamp with the new
+// `_modebiKeyboardHeight` -- `viewDidLayoutSubviews` doesn't reliably fire
+// when the keyboard appears/disappears, so these are driven by
+// `UIKeyboardWillShowNotification`/`UIKeyboardWillChangeFrameNotification`/
+// `UIKeyboardWillHideNotification` directly instead.
+- (void)modebiKeyboardWillChangeFrame:(NSNotification *)notification
+{
+	NSValue *frameValue = [[notification userInfo] objectForKey:UIKeyboardFrameEndUserInfoKey];
+	CGRect keyboardFrame = frameValue ? [frameValue CGRectValue] : CGRectZero;
+	CGRect localFrame = [self.view convertRect:keyboardFrame fromView:nil];
+	_modebiKeyboardHeight = MAX(self.view.bounds.size.height - localFrame.origin.y, 0.0);
+	[self modebiAnimateControlBarRepositionFromNotification:notification];
+}
+
+- (void)modebiKeyboardWillHide:(NSNotification *)notification
+{
+	_modebiKeyboardHeight = 0.0;
+	[self modebiAnimateControlBarRepositionFromNotification:notification];
+}
+
+- (void)modebiAnimateControlBarRepositionFromNotification:(NSNotification *)notification
+{
+	NSNumber *durationValue = [[notification userInfo] objectForKey:UIKeyboardAnimationDurationUserInfoKey];
+	NSTimeInterval duration = durationValue ? [durationValue doubleValue] : 0.25;
+	[UIView animateWithDuration:duration
+	                 animations:^{
+	                   [self modebiPositionControlBar];
+	                 }];
+}
+
+// Called from both the initial layout and every subsequent layout pass
+// (rotation, safe-area changes): before the first drag, this re-derives the
+// top-right default so it still tracks safe-area changes exactly like the
+// original overlay did; after a drag, it keeps the user's chosen position,
+// just clamped to whatever the current bounds allow.
+- (void)modebiPositionControlBar
+{
+	CGPoint center = CGPointEqualToPoint(_modebiControlBarCenter, CGPointZero)
+		? [self modebiDefaultControlBarCenter]
+		: [self modebiClampedControlBarCenter:_modebiControlBarCenter];
+	[_modebiControlBar setCenter:center];
+}
+
+- (void)modebiControlBarPanned:(UIPanGestureRecognizer *)recognizer
+{
+	CGPoint translation = [recognizer translationInView:self.view];
+	CGPoint base = CGPointEqualToPoint(_modebiControlBarCenter, CGPointZero)
+		? [self modebiDefaultControlBarCenter]
+		: _modebiControlBarCenter;
+	CGPoint candidate = CGPointMake(base.x + translation.x, base.y + translation.y);
+	[_modebiControlBar setCenter:[self modebiClampedControlBarCenter:candidate]];
+	if (_modebiUtilityPadVisible)
+		[self modebiPositionUtilityPad];
+
+	if (recognizer.state == UIGestureRecognizerStateEnded || recognizer.state == UIGestureRecognizerStateCancelled)
+	{
+		_modebiControlBarCenter = _modebiControlBar.center;
+		[recognizer setTranslation:CGPointZero inView:self.view];
+	}
 }
 
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
-	_modebiDiagnosticText = [[NSMutableString alloc] init];
-	_modebiDiagnosticLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 96, self.view.bounds.size.width - 24, 132)];
-	[_modebiDiagnosticLabel setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleBottomMargin];
-	[_modebiDiagnosticLabel setNumberOfLines:0];
-	[_modebiDiagnosticLabel setTextColor:[UIColor whiteColor]];
-	[_modebiDiagnosticLabel setBackgroundColor:[[UIColor blackColor] colorWithAlphaComponent:0.72]];
-	[_modebiDiagnosticLabel setFont:[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightSemibold]];
-	[_modebiDiagnosticLabel setText:@"Modebi RDP debug overlay waiting…"];
-	[self.view addSubview:_modebiDiagnosticLabel];
-
-	_modebiScalingLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 56, self.view.bounds.size.width - 24, 20)];
-	[_modebiScalingLabel setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleBottomMargin];
-	[_modebiScalingLabel setNumberOfLines:1];
-	[_modebiScalingLabel setTextColor:[UIColor whiteColor]];
-	[_modebiScalingLabel setBackgroundColor:[[UIColor blackColor] colorWithAlphaComponent:0.72]];
-	[_modebiScalingLabel setFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
-	[self modebiUpdateScalingLabel];
-	[self.view addSubview:_modebiScalingLabel];
-
+	// The base class's own keyboard accessory toolbar (Esc/Ctrl/Win/Alt/Ext,
+	// shown above the system keyboard) duplicates the "Keys" utility pad
+	// below -- removed so only one modifier-key UI exists.
+	[_dummy_textfield setInputAccessoryView:nil];
 	[self modebiInstallOverlayControls];
-	[self modebiRecord:@"[ModebiRDPDebug] overlayReady file=Documents/ModebiRDPDebug.log controls=keyboard,end"];
+	[self modebiRecord:@"[ModebiRDPDebug] overlayReady file=Documents/ModebiRDPDebug.log controls=keyboard,end,draggable"];
 }
 
 - (void)viewDidLayoutSubviews
 {
 	[super viewDidLayoutSubviews];
-	CGFloat top = MAX(self.view.safeAreaInsets.top, 12.0) + 8.0;
-	CGFloat right = MAX(self.view.safeAreaInsets.right, 12.0) + 12.0;
-	CGFloat buttonWidth = 96.0;
-	CGFloat buttonHeight = 40.0;
-	CGFloat gap = 8.0;
-	CGFloat closeX = self.view.bounds.size.width - right - buttonWidth;
-	CGFloat keyboardX = closeX - gap - buttonWidth;
-	[_modebiKeyboardButton setFrame:CGRectMake(keyboardX, top, buttonWidth, buttonHeight)];
-	[_modebiCloseButton setFrame:CGRectMake(closeX, top, buttonWidth, buttonHeight)];
-	CGFloat scalingLabelTop = top + buttonHeight + 8.0;
-	[_modebiScalingLabel setFrame:CGRectMake(12, scalingLabelTop, self.view.bounds.size.width - 24, 20)];
-	[_modebiDiagnosticLabel setFrame:CGRectMake(12, scalingLabelTop + 24.0, self.view.bounds.size.width - 24, 132)];
-	// fitSessionViewToViewport (inherited) already ran as part of super's call above, so
-	// the remote resolution/scale shown here stays accurate across every rotation.
-	[self modebiUpdateScalingLabel];
+	[self modebiPositionControlBar];
+	[self modebiPositionUtilityPad];
 }
 
 - (void)dealloc
 {
-	[_modebiDiagnosticLabel release];
-	[_modebiScalingLabel release];
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[_modebiControlBarPanRecognizer release];
+	[_modebiControlBarHandle release];
+	[_modebiControlBar release];
 	[_modebiKeyboardButton release];
+	[_modebiUtilityButton release];
 	[_modebiCloseButton release];
-	[_modebiDiagnosticText release];
+	[_modebiUtilityPad release];
 	[_eventHandler release];
 	[super dealloc];
 }
 
+// The system keyboard and the Keys pad both want roughly the same screen
+// real estate, so each one closes the other rather than letting both show
+// at once.
 - (void)modebiToggleKeyboard:(id)sender
 {
 	[self modebiRecord:@"[ModebiRDPDebug] overlayKeyboardButtonTapped"];
+	if (_modebiUtilityPadVisible)
+		[self modebiSetUtilityPadVisible:NO];
 	[self toggleKeyboard:sender];
+}
+
+- (void)modebiToggleUtilityPad:(id)sender
+{
+	BOOL show = !_modebiUtilityPadVisible;
+	if (show && [self isKeyboardActive])
+		[self toggleKeyboard:nil];
+	[self modebiSetUtilityPadVisible:show];
+}
+
+- (void)modebiSetUtilityPadVisible:(BOOL)visible
+{
+	_modebiUtilityPadVisible = visible;
+	[self modebiRecord:[NSString stringWithFormat:@"[ModebiRDPDebug] overlayUtilityPadButtonTapped visible=%@",
+	                                              visible ? @"yes" : @"no"]];
+	if (visible)
+		[self modebiPositionUtilityPad];
+	[_modebiUtilityPad setHidden:!visible];
+	[_modebiUtilityButton setBackgroundColor:visible
+	                                        ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.85]
+	                                        : [[UIColor blackColor] colorWithAlphaComponent:0.72]];
+	if (visible)
+		[self.view bringSubviewToFront:_modebiUtilityPad];
+}
+
+- (void)modebiUtilityPressEscape:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutEscape];
+}
+
+- (void)modebiUtilityPressTab:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutTab];
+}
+
+- (void)modebiUtilityPressEnter:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutEnter];
+}
+
+- (void)modebiUtilityPressCtrlAltDel:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutCtrlAltDelete];
+}
+
+- (void)modebiUtilityPressArrowUp:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutArrowUp];
+}
+
+- (void)modebiUtilityPressArrowDown:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutArrowDown];
+}
+
+- (void)modebiUtilityPressArrowLeft:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutArrowLeft];
+}
+
+- (void)modebiUtilityPressArrowRight:(id)sender
+{
+	[self modebiSendShortcut:ModebiRDPKeyboardShortcutArrowRight];
+}
+
+- (void)modebiUtilityToggleCtrl:(id)sender
+{
+	RDPKeyboard *keyboard = [RDPKeyboard getSharedRDPKeyboard];
+	[keyboard toggleCtrlKey];
+	[self modebiSetUtilityModifierButton:1001 active:[keyboard ctrlPressed]];
+}
+
+- (void)modebiUtilityToggleAlt:(id)sender
+{
+	RDPKeyboard *keyboard = [RDPKeyboard getSharedRDPKeyboard];
+	[keyboard toggleAltKey];
+	[self modebiSetUtilityModifierButton:1002 active:[keyboard altPressed]];
+}
+
+- (void)modebiUtilityToggleShift:(id)sender
+{
+	RDPKeyboard *keyboard = [RDPKeyboard getSharedRDPKeyboard];
+	[keyboard toggleShiftKey];
+	[self modebiSetUtilityModifierButton:1003 active:[keyboard shiftPressed]];
 }
 
 - (void)modebiEndSession:(id)sender
@@ -334,17 +657,6 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 - (void)modebiRecord:(NSString *)line
 {
 	ModebiAppendDebugLine(line);
-	if (!_modebiDiagnosticText)
-		_modebiDiagnosticText = [[NSMutableString alloc] init];
-	[_modebiDiagnosticText appendFormat:@"%@\n", line];
-	NSArray<NSString *> *lines = [_modebiDiagnosticText componentsSeparatedByString:@"\n"];
-	NSUInteger start = lines.count > 10 ? lines.count - 10 : 0;
-	NSArray<NSString *> *tail = [lines subarrayWithRange:NSMakeRange(start, lines.count - start)];
-	NSString *visible = [tail componentsJoinedByString:@"\n"];
-	dispatch_async(dispatch_get_main_queue(), ^{
-		[_modebiDiagnosticLabel setText:visible];
-		[self.view bringSubviewToFront:_modebiDiagnosticLabel];
-	});
 }
 
 - (void)sessionWillConnect:(RDPSession *)session
@@ -375,7 +687,6 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self modebiRecord:@"[ModebiRDPDebug] sessionBitmapContextDidChange"];
 	[self modebiRecord:ModebiSessionGeometryLine(@"bitmapDidChange", session)];
 	[super sessionBitmapContextDidChange:session];
-	[self modebiUpdateScalingLabel];
 }
 
 - (void)session:(RDPSession *)session needsRedrawInRect:(CGRect)rect
