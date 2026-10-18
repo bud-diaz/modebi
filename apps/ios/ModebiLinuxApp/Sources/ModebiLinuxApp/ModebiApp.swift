@@ -22,6 +22,9 @@ struct ModebiApp: App {
       },
       configurePhoneDisplay: { enabled in
         ModebiFreeRDPLauncher.setPhoneDisplayModeForNextSession(enabled)
+      },
+      setInputModeOnSession: { mode in
+        ModebiFreeRDPSessionLauncher.setInputMode(mode)
       }
     )
   )

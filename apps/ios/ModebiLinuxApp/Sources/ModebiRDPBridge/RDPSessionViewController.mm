@@ -51,9 +51,31 @@
 @end
 
 @interface RDPSessionViewController ()
+{
+	// Stored so input-mode changes can enable/disable exactly these
+	// recognizers without re-running the whole setup.
+	UITapGestureRecognizer *_modebiSingleTapRecognizer;
+	UILongPressGestureRecognizer *_modebiLongPressRecognizer;
+	UIPanGestureRecognizer *_modebiMousePanRecognizer;
+	UILongPressGestureRecognizer *_modebiDoubleLongPressRecognizer;
+	UITapGestureRecognizer *_modebiSingle3FingersTapRecognizer;
+	// Direct Touch's labeled absolute-mouse fallback -- active only while
+	// Direct Touch is selected and RDPEI has decisively failed to negotiate.
+	UITapGestureRecognizer *_modebiDirectFallbackTapRecognizer;
+	UIPanGestureRecognizer *_modebiDirectFallbackPanRecognizer;
+	UILongPressGestureRecognizer *_modebiDirectFallbackLongPressRecognizer;
+}
 - (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize;
 - (void)modebiSendPendingMonitorLayout;
 - (void)modebiScrollCursorIntoViewIfNeeded;
+- (void)modebiApplyInputModeGestureConfiguration;
+- (void)modebiApplyCursorVisibilityPolicy;
+- (BOOL)modebiShouldShowRemoteCursor;
+- (BOOL)modebiDirectTouchFallbackActive;
+- (void)modebiReleaseHeldInputForTransition;
+- (void)modebiHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture;
+- (void)modebiHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture;
+- (void)modebiHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture;
 @end
 
 // Protect completion with the worker's condition to prevent lost wakeups.
@@ -69,6 +91,12 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 @implementation RDPSessionViewController
 @synthesize modebiPhoneDisplayEnabled = _modebiPhoneDisplayEnabled;
+@synthesize modebiShowCursorInDirectTouchOverride = _modebiShowCursorInDirectTouchOverride;
+@synthesize modebiTouchTransportState = _modebiTouchTransportState;
+@synthesize modebiTouchTransportVersion = _modebiTouchTransportVersion;
+@synthesize modebiTouchTransportFeatures = _modebiTouchTransportFeatures;
+@synthesize modebiTouchTransportReason = _modebiTouchTransportReason;
+@synthesize modebiInputMode = _modebiInputMode;
 
 #pragma mark class methods
 
@@ -96,6 +124,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_long_press_active = NO;
 		_mouse_drag_active = NO;
 		_pointer_is_indirect = NO;
+		_modebiInputMode = ModebiInputModeDirectTouch;
+		_modebiTouchTransportState = ModebiTouchTransportStateNegotiating;
+		_modebiShowCursorInDirectTouchOverride = NO;
 	}
 
 	return self;
@@ -175,6 +206,11 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
 	[super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+#if MODEBI_LINUX_BRIDGE
+	// An in-flight contact's coordinates are meaningless once the remote
+	// bitmap's geometry is about to change under it.
+	[_session_view modebiCancelAllDirectContacts];
+#endif
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(modebiSendPendingMonitorLayout) object:nil];
 	if (_modebiPhoneDisplayEnabled)
 	{
@@ -263,11 +299,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 - (void)viewWillDisappear:(BOOL)animated
 {
 	[super viewWillDisappear:animated];
-	if (_mouse_drag_active)
-		[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(NO)];
-	_mouse_drag_active = NO;
-	_mouse_pan_active = NO;
-	_long_press_active = NO;
+	// Session teardown: never leave a held button or in-flight contact
+	// behind for whatever comes next.
+	[self modebiReleaseHeldInputForTransition];
 
 	[[self navigationController] setNeedsStatusBarAppearanceUpdate];
 	[[self navigationController] setNavigationBarHidden:NO animated:animated];
@@ -295,6 +329,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 	[_advanced_keyboard_view release];
 	[_keyboard_toolbar release];
+	[_modebiTouchTransportReason release];
 	[_session release];
 	[super dealloc];
 }
@@ -549,6 +584,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	(void)session;
 	[_session_view setRemoteCursor:cursor];
+	[self modebiApplyCursorVisibilityPolicy];
 
 	if (!_has_user_moved_cursor &&
 	    (!_has_cursor_view_position || CGPointEqualToPoint(_cursor_view_position, CGPointZero)))
@@ -584,6 +620,47 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	(void)session;
 	[_session_view setDefaultRemoteCursor];
+	[self modebiApplyCursorVisibilityPolicy];
+}
+
+- (void)session:(RDPSession *)session didUpdateTouchTransport:(NSDictionary *)info
+{
+	(void)session;
+	NSString *state = [info objectForKey:@"state"];
+	if ([state isEqualToString:@"native"])
+	{
+		_modebiTouchTransportState = ModebiTouchTransportStateNative;
+		_modebiTouchTransportVersion = [[info objectForKey:@"version"] integerValue];
+		_modebiTouchTransportFeatures = [[info objectForKey:@"features"] integerValue];
+		[_modebiTouchTransportReason release];
+		_modebiTouchTransportReason = nil;
+	}
+	else if ([state isEqualToString:@"fallback"])
+	{
+		_modebiTouchTransportState = ModebiTouchTransportStateFallback;
+		[_modebiTouchTransportReason release];
+		_modebiTouchTransportReason = [[info objectForKey:@"reason"] copy];
+	}
+	else if ([state isEqualToString:@"unavailable"])
+	{
+		_modebiTouchTransportState = ModebiTouchTransportStateUnavailable;
+		[_modebiTouchTransportReason release];
+		_modebiTouchTransportReason = [[info objectForKey:@"reason"] copy];
+	}
+	else
+	{
+		_modebiTouchTransportState = ModebiTouchTransportStateNegotiating;
+		[_modebiTouchTransportReason release];
+		_modebiTouchTransportReason = nil;
+	}
+
+	// A transport transition mid-session (e.g. negotiating -> fallback right
+	// after connect) must hand off as cleanly as a manual mode switch: never
+	// leave a button/contact held by whichever path is being left.
+	[self modebiReleaseHeldInputForTransition];
+	[self modebiApplyInputModeGestureConfiguration];
+	[self modebiApplyCursorVisibilityPolicy];
+	[self modebiTouchTransportDidChange];
 }
 
 - (void)session:(RDPSession *)session requestsAuthenticationWithParams:(NSMutableDictionary *)params
@@ -1222,6 +1299,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[singleTapRecognizer setNumberOfTapsRequired:1];
 	[singleTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[singleTapRecognizer setDelegate:self];
+	_modebiSingleTapRecognizer = singleTapRecognizer;
 
 	// Primary mouse/trackpad clicks do not reliably arrive as direct touch taps on iOS.
 	// Give indirect pointer primary-button clicks their own recognizer so a visible
@@ -1241,6 +1319,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[longPressRecognizer setMinimumPressDuration:0.45];
 	[longPressRecognizer setAllowableMovement:12.0];
 	[longPressRecognizer setDelegate:self];
+	_modebiLongPressRecognizer = longPressRecognizer;
 
 	// One-finger movement behaves like a trackpad and moves the remote cursor relatively.
 	UIPanGestureRecognizer *mousePanRecognizer =
@@ -1249,6 +1328,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[mousePanRecognizer setMinimumNumberOfTouches:1];
 	[mousePanRecognizer setMaximumNumberOfTouches:1];
 	[mousePanRecognizer setDelegate:self];
+	_modebiMousePanRecognizer = mousePanRecognizer;
 
 	// A connected mouse/trackpad moves the remote cursor absolutely while hovering.
 	UIHoverGestureRecognizer *hoverRecognizer =
@@ -1279,6 +1359,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	            action:@selector(handleDoubleLongPress:)] autorelease];
 	[doubleLongPressRecognizer setNumberOfTouchesRequired:2];
 	[doubleLongPressRecognizer setMinimumPressDuration:0.5];
+	_modebiDoubleLongPressRecognizer = doubleLongPressRecognizer;
 
 	// 3 finger, single tap gesture for showing/hiding the toolbar
 	UITapGestureRecognizer *single3FingersTapRecognizer = [[[UITapGestureRecognizer alloc]
@@ -1287,24 +1368,53 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[single3FingersTapRecognizer setNumberOfTapsRequired:1];
 	[single3FingersTapRecognizer setNumberOfTouchesRequired:3];
 	[singleTapRecognizer requireGestureRecognizerToFail:longPressRecognizer];
+	_modebiSingle3FingersTapRecognizer = single3FingersTapRecognizer;
 
-	// Reserve both one and two fingers for real RDPEI touch (see
-	// RDPSessionView's handleDirectTouches:phase:); only three+ fingers
-	// pan/zoom the local viewport now. Gated on MODEBI_LINUX_BRIDGE because
-	// this file is shared with the native build, which links an external,
-	// unpatched FreeRDP without RDPEI -- RDPSessionView never forwards
-	// anything there regardless, but freeing these fingers up would be a
-	// no-op at best and a regression in local zoom at worst.
-#if MODEBI_LINUX_BRIDGE
-	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:3];
-	// UIScrollView's zoom is driven by its own built-in pinch recognizer,
-	// separate from panGestureRecognizer above -- it still claims any
-	// 2-finger touch (to zoom the local rendered image) unless disabled
-	// here too, pre-empting real touch forwarding to the remote desktop.
-	[[_session_scrollview pinchGestureRecognizer] setEnabled:NO];
-#else
+	// The scrollview's own pan (local viewport drag) and pinch (local zoom)
+	// recognizers are Mouse Compatibility-only: Direct Touch must not reserve
+	// any finger count for local viewport control, so
+	// -modebiApplyInputModeGestureConfiguration fully disables both there on
+	// the Linux-cross target. The native target links an external, unpatched
+	// FreeRDP without RDPEI -- RDPSessionView never forwards anything there
+	// regardless -- so it keeps the original two-finger pan/pinch
+	// unconditionally instead of taking on the mode-aware toggle.
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:2];
-#endif
+
+	// Direct Touch's labeled absolute-mouse fallback: only engaged once
+	// -modebiApplyInputModeGestureConfiguration confirms Direct Touch is
+	// selected and RDPEI has decisively failed to negotiate. Direct-only so
+	// they never compete with the indirect-pointer recognizers above, and a
+	// single finger only -- additional concurrent fingers are silently
+	// ignored, matching the fallback's documented limits.
+	UITapGestureRecognizer *directFallbackTapRecognizer = [[[UITapGestureRecognizer alloc]
+	    initWithTarget:self
+	            action:@selector(modebiHandleDirectFallbackTap:)] autorelease];
+	[directFallbackTapRecognizer setNumberOfTapsRequired:1];
+	[directFallbackTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
+	[directFallbackTapRecognizer setDelegate:self];
+	[directFallbackTapRecognizer setEnabled:NO];
+	_modebiDirectFallbackTapRecognizer = directFallbackTapRecognizer;
+
+	UIPanGestureRecognizer *directFallbackPanRecognizer = [[[UIPanGestureRecognizer alloc]
+	    initWithTarget:self
+	            action:@selector(modebiHandleDirectFallbackPan:)] autorelease];
+	[directFallbackPanRecognizer setMinimumNumberOfTouches:1];
+	[directFallbackPanRecognizer setMaximumNumberOfTouches:1];
+	[directFallbackPanRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
+	[directFallbackPanRecognizer setDelegate:self];
+	[directFallbackPanRecognizer setEnabled:NO];
+	_modebiDirectFallbackPanRecognizer = directFallbackPanRecognizer;
+
+	UILongPressGestureRecognizer *directFallbackLongPressRecognizer = [[[UILongPressGestureRecognizer alloc]
+	    initWithTarget:self
+	            action:@selector(modebiHandleDirectFallbackLongPress:)] autorelease];
+	[directFallbackLongPressRecognizer setMinimumPressDuration:0.45];
+	[directFallbackLongPressRecognizer setAllowableMovement:12.0];
+	[directFallbackLongPressRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
+	[directFallbackLongPressRecognizer setDelegate:self];
+	[directFallbackLongPressRecognizer setEnabled:NO];
+	_modebiDirectFallbackLongPressRecognizer = directFallbackLongPressRecognizer;
+	[directFallbackTapRecognizer requireGestureRecognizerToFail:directFallbackLongPressRecognizer];
 
 	// add gestures to scroll view
 	[_session_scrollview addGestureRecognizer:singleTapRecognizer];
@@ -1316,11 +1426,162 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[_session_scrollview addGestureRecognizer:scrollRecognizer];
 	[_session_scrollview addGestureRecognizer:doubleLongPressRecognizer];
 	[_session_scrollview addGestureRecognizer:single3FingersTapRecognizer];
+	[_session_scrollview addGestureRecognizer:directFallbackTapRecognizer];
+	[_session_scrollview addGestureRecognizer:directFallbackPanRecognizer];
+	[_session_scrollview addGestureRecognizer:directFallbackLongPressRecognizer];
 
 	// Hide the system pointer over the session so only the remote cursor is visible.
 	UIPointerInteraction *pointerInteraction =
 	    [[[UIPointerInteraction alloc] initWithDelegate:self] autorelease];
 	[_session_view addInteraction:pointerInteraction];
+
+	[self modebiApplyInputModeGestureConfiguration];
+	[self modebiApplyCursorVisibilityPolicy];
+}
+
+#pragma mark - Modebi input mode
+
+- (void)setModebiInputMode:(ModebiInputMode)mode
+{
+	if (_modebiInputMode == mode)
+		return;
+
+	[self modebiReleaseHeldInputForTransition];
+	_modebiInputMode = mode;
+	[self modebiApplyInputModeGestureConfiguration];
+	[self modebiApplyCursorVisibilityPolicy];
+	[self modebiInputModeDidChange:mode];
+}
+
+- (void)setModebiShowCursorInDirectTouchOverride:(BOOL)override
+{
+	if (_modebiShowCursorInDirectTouchOverride == override)
+		return;
+	_modebiShowCursorInDirectTouchOverride = override;
+	[self modebiApplyCursorVisibilityPolicy];
+}
+
+/// Default no-op; ModebiFreeRDPDiagnosticSessionViewController overrides
+/// this to update its overlay label and forward the change to Swift.
+- (void)modebiInputModeDidChange:(ModebiInputMode)mode
+{
+	(void)mode;
+}
+
+- (void)modebiTouchTransportDidChange
+{
+}
+
+- (BOOL)modebiShouldShowRemoteCursor
+{
+	if (_modebiInputMode == ModebiInputModeMouseCompatibility)
+		return YES;
+	return _modebiShowCursorInDirectTouchOverride;
+}
+
+- (void)modebiApplyCursorVisibilityPolicy
+{
+	if ([self modebiShouldShowRemoteCursor])
+		[_session_view showRemoteCursor];
+	else
+		[_session_view hideRemoteCursor];
+}
+
+/// YES once Direct Touch is selected and the session has decisively failed
+/// to negotiate RDPEI (fallback or unavailable) -- NO while still
+/// negotiating, since input before that point is a no-op anyway (the event
+/// pipe only sends once the session is connected) and jumping straight to
+/// fallback would flash mouse semantics for a channel that's about to come
+/// up native.
+- (BOOL)modebiDirectTouchFallbackActive
+{
+	return (_modebiInputMode == ModebiInputModeDirectTouch) &&
+	    (_modebiTouchTransportState == ModebiTouchTransportStateFallback ||
+	     _modebiTouchTransportState == ModebiTouchTransportStateUnavailable);
+}
+
+/// Direct Touch sends every direct finger over RDPEI once native, or routes
+/// the first finger through the labeled absolute-mouse fallback otherwise,
+/// and must not let any local relative-pointer recognizer compete for the
+/// same contacts. Mouse Compatibility restores every legacy
+/// relative-pointer recognizer instead.
+- (void)modebiApplyInputModeGestureConfiguration
+{
+	BOOL directTouch = (_modebiInputMode == ModebiInputModeDirectTouch);
+	BOOL fallbackActive = [self modebiDirectTouchFallbackActive];
+
+	[_modebiSingleTapRecognizer setEnabled:!directTouch];
+	[_modebiLongPressRecognizer setEnabled:!directTouch];
+	[_modebiMousePanRecognizer setEnabled:!directTouch];
+	[_modebiDoubleLongPressRecognizer setEnabled:!directTouch];
+	[_modebiSingle3FingersTapRecognizer setEnabled:!directTouch];
+
+	[_modebiDirectFallbackTapRecognizer setEnabled:fallbackActive];
+	[_modebiDirectFallbackPanRecognizer setEnabled:fallbackActive];
+	[_modebiDirectFallbackLongPressRecognizer setEnabled:fallbackActive];
+
+#if MODEBI_LINUX_BRIDGE
+	[[_session_scrollview panGestureRecognizer] setEnabled:!directTouch];
+	[[_session_scrollview pinchGestureRecognizer] setEnabled:!directTouch];
+
+	// RDPSessionView only exists on the Linux-cross target; the native
+	// target's own (unpatched, externally supplied) session view has no
+	// such flag and never forwards direct touches regardless of mode.
+	// Only actually forward over RDPEI once the channel is confirmed native
+	// -- while negotiating or on fallback, the view must stay quiet so the
+	// fallback recognizers above are the only thing moving the cursor.
+	[_session_view setModebiDirectTouchEnabled:(directTouch && _modebiTouchTransportState == ModebiTouchTransportStateNative)];
+#endif
+}
+
+- (void)modebiHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture
+{
+	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
+	[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(YES)];
+	[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(NO)];
+}
+
+- (void)modebiHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture
+{
+	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
+
+	if ([gesture state] == UIGestureRecognizerStateBegan)
+	{
+		[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(YES)];
+		_mouse_drag_active = YES;
+	}
+	else if ([gesture state] == UIGestureRecognizerStateEnded ||
+	         [gesture state] == UIGestureRecognizerStateCancelled ||
+	         [gesture state] == UIGestureRecognizerStateFailed)
+	{
+		if (_mouse_drag_active)
+			[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(NO)];
+		_mouse_drag_active = NO;
+	}
+}
+
+- (void)modebiHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture
+{
+	if ([gesture state] != UIGestureRecognizerStateBegan)
+		return;
+	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
+	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(YES)];
+	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(NO)];
+}
+
+/// Releases whatever the mode being left was holding down -- a mouse button
+/// from Mouse Compatibility, or native/fallback contacts from Direct Touch --
+/// so the next mode never inherits a stuck gesture.
+- (void)modebiReleaseHeldInputForTransition
+{
+	if (_mouse_drag_active)
+		[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(NO)];
+	_mouse_drag_active = NO;
+	_mouse_pan_active = NO;
+	_long_press_active = NO;
+#if MODEBI_LINUX_BRIDGE
+	[_session_view modebiCancelAllDirectContacts];
+#endif
 }
 
 - (void)suspendSession
@@ -1403,7 +1664,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_has_cursor_view_position = YES;
 		[_session_view setRemoteCursorPosition:_cursor_view_position];
 	}
-	[_session_view showRemoteCursor];
+	[self modebiApplyCursorVisibilityPolicy];
 
 	return _cursor_view_position;
 }
@@ -1484,7 +1745,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// Local prediction keeps the cursor responsive while the RDP event is in flight.
 	[_session_view setRemoteCursorPosition:position];
 	[self modebiScrollCursorIntoViewIfNeeded];
-	[_session_view showRemoteCursor];
+	[self modebiApplyCursorVisibilityPolicy];
 	[self handleMouseMoveForPosition:position];
 }
 

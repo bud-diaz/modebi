@@ -91,10 +91,23 @@ int ios_run_freerdp(freerdp *instance);
 void ios_freerdp_free(freerdp *instance);
 void ios_send_clipboard_data(void *context, const void *data, UINT32 size);
 BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height);
-// Forwards one finger's RDPEI touch contact. phase: 0 = begin, 1 = update,
-// 2 = end/cancel. externalId identifies one finger's contact for its
-// lifetime; RDPSessionView only ever forwards once 2+ direct touches are
-// concurrently down (see its activeDirectTouchCount), capped at two
-// contacts (externalId 0/1) -- a lone finger goes through the existing
-// mouse-emulation gesture path instead, never both at once.
-BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, int phase);
+
+// Named phase values shared by RDPSessionView.mm (produces these over the
+// event pipe), ios_freerdp_events.mm (decodes them off the pipe), and
+// ios_freerdp.mm (maps them to the matching RdpeiClientContext callback).
+// Cancel is distinct from End: it maps to RdpeiClientContext.TouchCancel,
+// not TouchEnd, so a cancelled gesture (mode switch, resize, teardown) is
+// never reported to the remote side as a clean lift.
+typedef enum
+{
+	ModebiTouchPhaseBegin = 0,
+	ModebiTouchPhaseUpdate = 1,
+	ModebiTouchPhaseEnd = 2,
+	ModebiTouchPhaseCancel = 3,
+} ModebiTouchPhase;
+
+// Forwards one finger's RDPEI touch contact for its current phase.
+// externalId identifies one finger's contact for its lifetime and is
+// assigned by RDPSessionView's stable contact tracker, not a transient
+// array index.
+BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, ModebiTouchPhase phase);

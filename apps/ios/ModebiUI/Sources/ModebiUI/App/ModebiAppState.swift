@@ -12,7 +12,6 @@ public enum ModebiTab: Hashable {
 public final class ModebiAppState {
   public var selectedTab: ModebiTab = .home
   public var rdpState: RDPConnectionState = .disconnected
-  public var inputMode: InputMode = .directTouch
   public var hostProfile: HostProfile?
   public private(set) var savedProfiles: [HostProfile] = []
   public let connectionCoordinator: ConnectionCoordinator
@@ -67,6 +66,25 @@ public final class ModebiAppState {
     if let hostProfile { await companionCoordinator.endDisplay(for: hostProfile) }
   }
 
+  /// The preferred mode for the next session, and the live mode for the
+  /// current one -- mirrors `ConnectionCoordinator.inputMode`. Defaults to
+  /// whatever the underlying `RDPClient` was constructed with (Direct Touch
+  /// everywhere except a bridge build with no RDPEI capability reporting at
+  /// all, which starts in Mouse Compatibility instead).
+  public var inputMode: RDPInputMode { connectionCoordinator.inputMode }
+  /// What the active (or most recently active) session actually negotiated
+  /// for direct-finger input.
+  public var touchTransport: RDPTouchTransport { connectionCoordinator.touchTransport }
+
+  /// Changes the preferred mode and persists it as the default for future
+  /// launches. Pushes the change live if a session is already connected.
+  public func setInputMode(_ mode: RDPInputMode) async {
+    await connectionCoordinator.setInputMode(mode)
+    UserDefaults.standard.set(mode.rawValue, forKey: Self.inputModeDefaultsKey)
+  }
+
+  private static let inputModeDefaultsKey = "modebi.inputMode"
+
   public init(
     client: RDPClient,
     nativePhoneDisplaySupported: Bool = true,
@@ -100,6 +118,11 @@ public final class ModebiAppState {
       ?? snapshot.profiles.first
     if let hostProfile {
       companionCoordinator.restoreSavedPairing(for: hostProfile)
+    }
+    if let savedRawMode = UserDefaults.standard.string(forKey: Self.inputModeDefaultsKey),
+       let savedMode = RDPInputMode(rawValue: savedRawMode) {
+      let coordinator = connectionCoordinator
+      Task { await coordinator.setInputMode(savedMode) }
     }
   }
 

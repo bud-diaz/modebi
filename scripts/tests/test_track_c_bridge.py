@@ -24,3 +24,89 @@ def test_native_bridge_mirrors_modified_sources():
     for name in ('RDPSessionViewController.mm', 'ios_freerdp_ui.mm',
                  'ModebiFreeRDPDiagnosticSessionViewController.m', 'ModebiFreeRDPLauncher.m'):
         assert (LINUX / name).read_bytes() == (NATIVE / name).read_bytes(), name
+
+
+def test_named_touch_phase_values_shared_across_files():
+    header = (LINUX / 'include/ios_freerdp.h').read_text()
+    assert 'ModebiTouchPhaseBegin' in header
+    assert 'ModebiTouchPhaseUpdate' in header
+    assert 'ModebiTouchPhaseEnd' in header
+    assert 'ModebiTouchPhaseCancel' in header
+
+    view = (LINUX / 'RDPSessionView.mm').read_text()
+    assert 'ModebiTouchPhaseBegin' in view
+    assert 'ModebiTouchPhaseCancel' in view
+
+    events = (LINUX / 'ios_freerdp_events.mm').read_text()
+    assert 'ModebiTouchPhase' in events
+
+    freerdp = (LINUX / 'ios_freerdp.mm').read_text()
+    assert 'ModebiTouchPhaseBegin' in freerdp
+    assert 'ModebiTouchPhaseCancel' in freerdp
+
+
+def test_touch_cancel_is_distinct_from_end():
+    freerdp = (LINUX / 'ios_freerdp.mm').read_text()
+    # Cancel must route to TouchCancel, not reuse TouchEnd as a stand-in --
+    # each named phase picks a distinct RdpeiClientContext callback.
+    cancel_case = freerdp.index('case ModebiTouchPhaseCancel:')
+    next_case_or_close = freerdp.index('\n\t}', cancel_case)
+    cancel_body = freerdp[cancel_case:next_case_or_close]
+    assert 'send = mfi->rdpei->TouchCancel;' in cancel_body
+
+    end_case = freerdp.index('case ModebiTouchPhaseEnd:')
+    end_body = freerdp[end_case:cancel_case]
+    assert 'send = mfi->rdpei->TouchEnd;' in end_body
+
+    view = (LINUX / 'RDPSessionView.mm').read_text()
+    assert 'touchesCancelled' in view
+    cancelled_body_start = view.index('touchesCancelled:')
+    assert 'ModebiTouchPhaseCancel' in view[cancelled_body_start:cancelled_body_start + 200]
+
+
+def test_rdpei_capability_reported_on_connect_and_disconnect():
+    freerdp = (LINUX / 'ios_freerdp.mm').read_text()
+    assert 'GetVersion' in freerdp
+    assert 'GetFeatures' in freerdp
+    assert '@"native"' in freerdp
+    assert '@"unavailable"' in freerdp
+    assert '@"fallback"' in freerdp
+    assert 'setTouchTransportInfo:' in freerdp
+
+    session_header = (LINUX / 'include/RDPSession.h').read_text()
+    assert 'didUpdateTouchTransport' in session_header
+
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    assert 'didUpdateTouchTransport' in controller
+    assert 'ModebiTouchTransportStateNative' in controller
+    assert 'ModebiTouchTransportStateFallback' in controller
+    assert 'ModebiTouchTransportStateUnavailable' in controller
+
+
+def _modebi_apply_input_mode_gesture_configuration_body(controller: str) -> str:
+    # The symbol appears twice: once as the forward declaration in the
+    # private category, once as the real implementation -- find the latter.
+    marker = '- (void)modebiApplyInputModeGestureConfiguration\n{'
+    config_start = controller.index(marker)
+    config_end = controller.index('\n}', config_start)
+    return controller[config_start:config_end]
+
+
+def test_direct_touch_disables_every_competing_relative_pointer_recognizer():
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    body = _modebi_apply_input_mode_gesture_configuration_body(controller)
+    for recognizer in (
+        '_modebiSingleTapRecognizer',
+        '_modebiLongPressRecognizer',
+        '_modebiMousePanRecognizer',
+        '_modebiDoubleLongPressRecognizer',
+        '_modebiSingle3FingersTapRecognizer',
+    ):
+        assert recognizer in body, f'{recognizer} must be gated by input mode'
+
+
+def test_rdpei_forwarding_only_enabled_once_transport_is_confirmed_native():
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    body = _modebi_apply_input_mode_gesture_configuration_body(controller)
+    assert 'setModebiDirectTouchEnabled:' in body
+    assert 'ModebiTouchTransportStateNative' in body

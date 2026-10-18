@@ -25,6 +25,13 @@ enum ModebiFreeRDPSessionLauncher {
       throw ModebiFreeRDPSessionLauncherError.noPresenter
     }
 
+    // This Xcode target links an external, unpatched FreeRDP without RDPEI --
+    // the touch transport never reports anything but .negotiating here, same
+    // caveat as nativePhoneDisplaySupported. Still forwarded so the mode and
+    // the eventual touchTransportHandler call stay source-compatible with the
+    // Linux-cross launcher.
+    ModebiFreeRDPLauncher.setInputModeForNextSession(objcInputMode(for: draft.inputMode))
+
     do {
       try ModebiFreeRDPLauncher.present(
         from: presenter,
@@ -36,6 +43,9 @@ enum ModebiFreeRDPSessionLauncher {
         width: draft.width,
         height: draft.height,
         security: draft.security.rawValue,
+        touchTransportHandler: { state, version, features, reason in
+          eventSink(.touchTransport(coreTouchTransport(state: state, version: version, features: features, reason: reason)))
+        },
         eventHandler: { event, message in
           // The Objective-C bridge serializes callbacks onto the main queue.
           switch event {
@@ -48,6 +58,32 @@ enum ModebiFreeRDPSessionLauncher {
       )
     } catch {
       throw ModebiFreeRDPSessionLauncherError.launchFailed(error.localizedDescription)
+    }
+  }
+
+  static func setInputMode(_ mode: RDPInputMode) {
+    ModebiFreeRDPLauncher.setInputModeOnActiveSession(objcInputMode(for: mode))
+  }
+
+  static func objcInputMode(for mode: RDPInputMode) -> ModebiInputMode {
+    switch mode {
+    case .directTouch: .directTouch
+    case .mouseCompatibility: .mouseCompatibility
+    }
+  }
+
+  static func coreTouchTransport(
+    state: ModebiTouchTransportState,
+    version: Int,
+    features: Int,
+    reason: String?
+  ) -> RDPTouchTransport {
+    switch state {
+    case .negotiating: .negotiating
+    case .native: .nativeRDPEI(version: version, features: features)
+    case .fallback: .absoluteMouseFallback(reason: reason ?? "RDPEI unavailable")
+    case .unavailable: .unavailable(reason: reason ?? "unknown reason")
+    @unknown default: .unavailable(reason: "unknown transport state")
     }
   }
 

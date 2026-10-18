@@ -24,6 +24,8 @@ public final class ConnectionCoordinator {
   public private(set) var userWantsConnection = false
   public private(set) var state: RDPConnectionState = .disconnected
   public private(set) var retryExhausted = false
+  public private(set) var inputMode: RDPInputMode = .directTouch
+  public private(set) var touchTransport: RDPTouchTransport = .negotiating
 
   public init(
     client: RDPClient,
@@ -42,9 +44,14 @@ public final class ConnectionCoordinator {
         self.state = state
         self.noteOutcome(state)
       }
+      adapter.onTouchTransportChange = { [weak self] transport in
+        self?.touchTransport = transport
+      }
     } else {
       reportsOutcomeAsynchronously = false
     }
+    inputMode = client.inputMode
+    touchTransport = client.touchTransport
   }
 
   public func connect(_ profile: RDPConnectionProfile, password: String) async {
@@ -105,6 +112,11 @@ public final class ConnectionCoordinator {
 
   public func sendKeyboardShortcut(_ shortcut: RDPKeyboardShortcut) async {
     await client.sendKeyboardShortcut(shortcut)
+  }
+
+  public func setInputMode(_ mode: RDPInputMode) async {
+    await client.setInputMode(mode)
+    inputMode = client.inputMode
   }
 
   /// User-visible manual retry after bounded auto-retry gives up.

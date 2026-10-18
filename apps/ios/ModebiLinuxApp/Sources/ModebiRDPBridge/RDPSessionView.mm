@@ -44,11 +44,12 @@
 	UIImageView *_cursorImageView;
 	CGPoint _cursorPosition;
 	CGPoint _cursorHotspot;
-	// A lone finger stays nil here and goes through the mouse-emulation
-	// gesture path untouched; _multiTouchContacts only gets contacts once a
-	// second finger joins, at which point the pending one is promoted too.
-	UITouch *_pendingSingleTouch;
-	NSMutableArray<UITouch *> *_multiTouchContacts;
+	// touch -> externalId (NSNumber). externalId is a stable identifier
+	// assigned from _freeContactIDs on touch-begin and only returned to the
+	// pool on end/cancel -- never a mutable array index, so removing one
+	// contact can never renumber another still in flight.
+	NSMapTable<UITouch *, NSNumber *> *_directContactIDs;
+	NSMutableIndexSet *_freeContactIDs;
 }
 
 - (void)configureMetal;
@@ -118,7 +119,9 @@
 	// UIView.multipleTouchEnabled defaults to NO -- without this, UIKit only
 	// ever tracks the first finger of a multi-touch sequence.
 	[self setMultipleTouchEnabled:YES];
-	_multiTouchContacts = [[NSMutableArray alloc] initWithCapacity:2];
+	_directContactIDs = [[NSMapTable strongToStrongObjectsMapTable] retain];
+	_freeContactIDs = [[NSMutableIndexSet alloc] initWithIndexesInRange:NSMakeRange(0, kModebiMaxDirectContacts)];
+	_modebiDirectTouchEnabled = YES;
 	[self configureMetal];
 }
 
@@ -265,6 +268,9 @@
 
 - (void)prepareForBitmapContextChange
 {
+	// The remote content view's bounds are about to be re-sized; no contact
+	// in flight maps to anything meaningful across that change.
+	[self modebiCancelAllDirectContacts];
 	[_displayLink setPaused:YES];
 	_hasPendingDirtyRect = NO;
 	_pendingDirtyRect = CGRectNull;
@@ -508,20 +514,19 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 
 #pragma mark - Multi-touch (RDPEI)
 //
-// A lone finger is never forwarded over RDPEI -- it's held in
-// _pendingSingleTouch and the existing single-pointer gesture recognizers
-// in RDPSessionViewController.mm handle it exactly as before (tap, drag,
-// long-press, etc). Only once a second concurrent direct touch arrives
-// does this promote to a genuine multi-touch gesture: the pending finger
-// is sent retroactively as externalId 0, the new one as externalId 1, and
-// both keep forwarding until every finger lifts. Capped at two contacts.
-// Known limitation: the pending finger may have already nudged the mouse
-// cursor via its gesture recognizer in the brief window before a second
-// finger joins; that recognizer isn't forcibly reset on promotion.
+// Direct Touch mode forwards every direct UITouch starting from the first
+// finger -- there is no mouse-emulation path to fall back to here; that
+// choice lives one level up, in whether modebiDirectTouchEnabled is YES at
+// all (RDPSessionViewController flips it with the active input mode). Up to
+// kModebiMaxDirectContacts concurrent contacts are tracked, each keyed by
+// its own UITouch and holding a stable externalId assigned from the free
+// list on touch-begin and only returned to the pool on end/cancel -- so
+// lifting one finger can never renumber another still down.
+static const NSUInteger kModebiMaxDirectContacts = 10;
 
 - (NSUInteger)activeDirectTouchCount
 {
-	return [_multiTouchContacts count] + (_pendingSingleTouch ? 1 : 0);
+	return [_directContactIDs count];
 }
 
 - (CGPoint)remotePointForTouchPoint:(CGPoint)point
@@ -536,10 +541,20 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 		point.x = point.x * desktopWidth / viewSize.width;
 	if ((viewSize.height > 0.0f) && (desktopHeight > 0.0f))
 		point.y = point.y * desktopHeight / viewSize.height;
+	// Clamped into the remote desktop's own bounds -- this view's frame is
+	// always sized to exactly the remote content area (see
+	// RDPSessionViewController's sessionBitmapContextWillChange:), so a touch
+	// reaching here has already been excluded from any letterbox/overlay
+	// region by ordinary UIKit hit-testing; this clamp only guards float
+	// rounding at the far edge.
+	if (desktopWidth > 0.0f)
+		point.x = MIN(MAX(point.x, 0.0f), desktopWidth - 1.0f);
+	if (desktopHeight > 0.0f)
+		point.y = MIN(MAX(point.y, 0.0f), desktopHeight - 1.0f);
 	return point;
 }
 
-- (void)sendTouchContact:(UITouch *)touch externalId:(NSUInteger)externalId phase:(int)phase
+- (void)sendTouchContact:(UITouch *)touch externalId:(NSInteger)externalId phase:(ModebiTouchPhase)phase
 {
 	CGPoint remote = [self remotePointForTouchPoint:[touch locationInView:self]];
 	[_session sendInputEvent:@{
@@ -551,79 +566,90 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 	}];
 }
 
-- (void)handleDirectTouches:(NSSet<UITouch *> *)touches phase:(int)phase
+- (void)setModebiDirectTouchEnabled:(BOOL)enabled
 {
+	if (_modebiDirectTouchEnabled == enabled)
+		return;
+	// Never carry contacts across a mode switch -- the gesture recognizers
+	// on the other side of that switch must see a clean slate.
+	[self modebiCancelAllDirectContacts];
+	_modebiDirectTouchEnabled = enabled;
+}
+
+- (void)modebiCancelAllDirectContacts
+{
+	if ([_directContactIDs count] == 0)
+		return;
+
+	NSArray<UITouch *> *touches = [[_directContactIDs keyEnumerator] allObjects];
+	for (UITouch *touch in touches)
+	{
+		NSInteger externalId = [[_directContactIDs objectForKey:touch] integerValue];
+		[self sendTouchContact:touch externalId:externalId phase:ModebiTouchPhaseCancel];
+		[_freeContactIDs addIndex:externalId];
+	}
+	[_directContactIDs removeAllObjects];
+}
+
+- (void)handleDirectTouches:(NSSet<UITouch *> *)touches phase:(ModebiTouchPhase)phase
+{
+	if (!_modebiDirectTouchEnabled)
+		return;
+
 	for (UITouch *touch in touches)
 	{
 		if ([touch type] != UITouchTypeDirect)
 			continue;
 
-		NSUInteger multiIndex = [_multiTouchContacts indexOfObject:touch];
-		if (multiIndex != NSNotFound)
+		NSNumber *existingId = [_directContactIDs objectForKey:touch];
+		if (existingId == nil)
 		{
-			[self sendTouchContact:touch externalId:multiIndex phase:phase];
-			if (phase == 2)
-				[_multiTouchContacts removeObject:touch];
+			// An untracked touch; only a begin phase starts tracking it.
+			if (phase != ModebiTouchPhaseBegin)
+				continue;
+			if ([_freeContactIDs count] == 0)
+				// At the negotiated/client contact limit -- this finger is
+				// silently dropped rather than claiming a reused ID.
+				continue;
+
+			NSUInteger externalId = [_freeContactIDs firstIndex];
+			[_freeContactIDs removeIndex:externalId];
+			[_directContactIDs setObject:@(externalId) forKey:touch];
+			[self sendTouchContact:touch externalId:externalId phase:ModebiTouchPhaseBegin];
 			continue;
 		}
 
-		if (touch == _pendingSingleTouch)
-		{
-			// Still a lone finger -- never forwarded.
-			if (phase == 2)
-			{
-				[_pendingSingleTouch release];
-				_pendingSingleTouch = nil;
-			}
-			continue;
-		}
+		[self sendTouchContact:touch externalId:[existingId integerValue] phase:phase];
 
-		// An untracked touch; only a begin phase starts tracking it.
-		if (phase != 0)
-			continue;
-
-		if (_pendingSingleTouch == nil && [_multiTouchContacts count] == 0)
+		if (phase == ModebiTouchPhaseEnd || phase == ModebiTouchPhaseCancel)
 		{
-			_pendingSingleTouch = [touch retain];
-			continue;
+			[_freeContactIDs addIndex:[existingId integerValue]];
+			[_directContactIDs removeObjectForKey:touch];
 		}
-
-		if (_pendingSingleTouch != nil && [_multiTouchContacts count] == 0)
-		{
-			UITouch *first = _pendingSingleTouch;
-			_pendingSingleTouch = nil;
-			[_multiTouchContacts addObject:first]; // array takes its own retain
-			[first release]; // balance the retain taken when it became pending
-			[self sendTouchContact:first externalId:0 phase:0];
-			[_multiTouchContacts addObject:touch];
-			[self sendTouchContact:touch externalId:1 phase:0];
-			continue;
-		}
-		// Already two contacts tracked; a third finger is ignored.
 	}
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self handleDirectTouches:touches phase:0];
+	[self handleDirectTouches:touches phase:ModebiTouchPhaseBegin];
 	[super touchesBegan:touches withEvent:event];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self handleDirectTouches:touches phase:1];
+	[self handleDirectTouches:touches phase:ModebiTouchPhaseUpdate];
 	[super touchesMoved:touches withEvent:event];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self handleDirectTouches:touches phase:2];
+	[self handleDirectTouches:touches phase:ModebiTouchPhaseEnd];
 	[super touchesEnded:touches withEvent:event];
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	[self handleDirectTouches:touches phase:2];
+	[self handleDirectTouches:touches phase:ModebiTouchPhaseCancel];
 	[super touchesCancelled:touches withEvent:event];
 }
 
@@ -638,8 +664,8 @@ static int VKFromHIDUsage(UIKeyboardHIDUsage usage)
 	[_commandQueue release];
 	[_metalDevice release];
 	[_cursorImageView release];
-	[_pendingSingleTouch release];
-	[_multiTouchContacts release];
+	[_directContactIDs release];
+	[_freeContactIDs release];
 	[super dealloc];
 }
 

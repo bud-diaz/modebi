@@ -20,12 +20,18 @@ public final class FreeRDPAdapter: RDPClient {
     case connected
     case failed(message: String)
     case disconnected
+    /// Reported by the native bridge whenever the RDPEI channel's negotiated
+    /// state changes (connect, disconnect, or a failed contact send). Routed
+    /// through the same per-attempt sink as the other cases, so a stale
+    /// session from a superseded `connect()` can never clobber live state.
+    case touchTransport(RDPTouchTransport)
   }
   public typealias SessionEventSink = @MainActor (SessionEvent) -> Void
   public typealias SessionLauncher = @MainActor (FreeRDPBookmarkDraft, @escaping SessionEventSink) async throws -> Void
 
   public typealias ResizeSink = @MainActor (Int, Int) -> Void
   public typealias ShortcutSink = @MainActor (RDPKeyboardShortcut) -> Void
+  public typealias InputModeSink = @MainActor (RDPInputMode) -> Void
 
   private var generation = 0
   private let certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy
@@ -35,6 +41,7 @@ public final class FreeRDPAdapter: RDPClient {
   private let sendShortcut: ShortcutSink?
   private let resizeSession: ResizeSink?
   private let configurePhoneDisplay: (@MainActor (Bool) -> Void)?
+  private let setInputModeOnSession: InputModeSink?
 
   /// Configures the next native session before `connect` invokes the bridge launcher.
   public func setPhoneDisplayModeForNextSession(_ enabled: Bool) {
@@ -45,6 +52,14 @@ public final class FreeRDPAdapter: RDPClient {
     didSet { onStateChange?(state) }
   }
   public var onStateChange: (@MainActor (RDPConnectionState) -> Void)?
+  public private(set) var inputMode: RDPInputMode = .directTouch {
+    didSet { onInputModeChange?(inputMode) }
+  }
+  public var onInputModeChange: (@MainActor (RDPInputMode) -> Void)?
+  public private(set) var touchTransport: RDPTouchTransport = .negotiating {
+    didSet { onTouchTransportChange?(touchTransport) }
+  }
+  public var onTouchTransportChange: (@MainActor (RDPTouchTransport) -> Void)?
   public private(set) var lastBookmarkDraft: FreeRDPBookmarkDraft?
   /// Records the requested size and forwards it to the active bridge callback when
   /// supplied. Hosts in mirror mode may ignore the DISP monitor-layout request.
@@ -52,12 +67,18 @@ public final class FreeRDPAdapter: RDPClient {
 
   public init(
     certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy = .prompt,
+    /// Overrides the default mode for targets that cannot act on Direct
+    /// Touch at all -- e.g. a bridge build with no RDPEI capability
+    /// reporting, where Direct Touch would otherwise negotiate forever and
+    /// never fall back. Defaults to `.directTouch` everywhere else.
+    initialInputMode: RDPInputMode = .directTouch,
     launchSession: SessionLauncher? = nil,
     dismissSession: (@MainActor () -> Void)? = nil,
     toggleKeyboard: (@MainActor () -> Void)? = nil,
     sendShortcut: ShortcutSink? = nil,
     resizeSession: ResizeSink? = nil,
-    configurePhoneDisplay: (@MainActor (Bool) -> Void)? = nil
+    configurePhoneDisplay: (@MainActor (Bool) -> Void)? = nil,
+    setInputModeOnSession: InputModeSink? = nil
   ) {
     self.certificatePolicy = certificatePolicy
     self.launchSession = launchSession
@@ -66,6 +87,8 @@ public final class FreeRDPAdapter: RDPClient {
     self.sendShortcut = sendShortcut
     self.resizeSession = resizeSession
     self.configurePhoneDisplay = configurePhoneDisplay
+    self.setInputModeOnSession = setInputModeOnSession
+    self.inputMode = initialInputMode
   }
 
   public func connect(_ profile: RDPConnectionProfile, password: String) async throws {
@@ -75,10 +98,12 @@ public final class FreeRDPAdapter: RDPClient {
     let draft = FreeRDPBookmarkDraft(
       profile: profile,
       password: password,
-      certificatePolicy: certificatePolicy
+      certificatePolicy: certificatePolicy,
+      inputMode: inputMode
     )
     lastBookmarkDraft = draft
     state = .connecting
+    touchTransport = .negotiating
 
     guard draft.isLocalNetworkOnly || certificatePolicy != .prompt else {
       let error = FreeRDPAdapterError.nonLocalHostRequiresExplicitTrust(profile.host)
@@ -99,6 +124,7 @@ public final class FreeRDPAdapter: RDPClient {
         case .connected: self.state = .connected
         case .failed(let message): self.state = .failed(message: message)
         case .disconnected: self.state = .disconnected
+        case .touchTransport(let transport): self.touchTransport = transport
         }
       }
     } catch {
@@ -110,7 +136,18 @@ public final class FreeRDPAdapter: RDPClient {
   public func disconnect() async {
     generation += 1
     state = .disconnected
+    touchTransport = .negotiating
     dismissSession?()
+  }
+
+  /// Sets the preferred mode for the next session. If a session is already
+  /// connected, also pushes the change to the live native overlay immediately --
+  /// the bridge is responsible for releasing any held buttons/contacts from the
+  /// mode being left before it adopts the new one.
+  public func setInputMode(_ mode: RDPInputMode) async {
+    inputMode = mode
+    guard state == .connected else { return }
+    setInputModeOnSession?(mode)
   }
 
   public func toggleKeyboard() async {

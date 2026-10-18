@@ -104,10 +104,10 @@ struct DesktopView: View {
     .buttonStyle(.bordered)
   }
 
-  private var inputModeBinding: Binding<InputMode> {
+  private var inputModeBinding: Binding<RDPInputMode> {
     Binding(
       get: { appState.inputMode },
-      set: { appState.inputMode = $0 }
+      set: { newMode in Task { await appState.setInputMode(newMode) } }
     )
   }
 
@@ -164,7 +164,7 @@ struct DesktopView: View {
 
 struct DesktopSurfacePlaceholder: View {
   var state: RDPConnectionState
-  var inputMode: InputMode
+  var inputMode: RDPInputMode
 
   var body: some View {
     Rectangle()
@@ -177,15 +177,13 @@ struct DesktopSurfacePlaceholder: View {
             .font(.headline)
           Text("Input: \(inputMode.title)")
             .font(.callout.weight(.medium))
-
-          if inputMode == .trackpad {
-            VirtualTrackpadView()
-              .padding(.horizontal, 24)
-          } else {
-            Text("The next launch mounts iFreeRDP's session view over this screen.")
-              .font(.callout)
-              .foregroundStyle(.secondary)
-          }
+          // The native iFreeRDP session view covers this entire screen once
+          // connected -- its own control bar has a live mode menu with the
+          // actual native/fallback status, which this placeholder can't see
+          // while disconnected.
+          Text("The next launch mounts iFreeRDP's session view over this screen. Switch modes live from its own control bar once connected.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)

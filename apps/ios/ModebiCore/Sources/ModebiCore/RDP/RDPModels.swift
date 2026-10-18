@@ -78,6 +78,66 @@ public enum RDPConnectionState: Equatable, Sendable {
   case failed(message: String)
 }
 
+/// Which input transport a live (or about-to-start) RDP session should prefer.
+/// `directTouch` is the default everywhere: every direct `UITouch` is sent as a
+/// native RDPEI contact when the channel negotiates, falling back to absolute
+/// mouse emulation (never relative movement) when it doesn't. `mouseCompatibility`
+/// is the separate, explicit opt-in that keeps the legacy relative pointer/
+/// click/drag/wheel behavior for apps or hosts that don't handle touch well.
+public enum RDPInputMode: String, CaseIterable, Identifiable, Sendable, Codable {
+  case directTouch
+  case mouseCompatibility
+
+  public var id: String { rawValue }
+
+  public var title: String {
+    switch self {
+    case .directTouch: "Direct Touch"
+    case .mouseCompatibility: "Mouse Compatibility"
+    }
+  }
+
+  public var systemImage: String {
+    switch self {
+    case .directTouch: "hand.tap"
+    case .mouseCompatibility: "rectangle.and.hand.point.up.left"
+    }
+  }
+}
+
+/// What the negotiated RDP session actually offers for direct-finger input, as
+/// reported by the native bridge after the RDPEI channel attempts to connect.
+/// This is session state, not a static capability -- `modebid` cannot know
+/// what a particular RDP server will negotiate, so this always starts at
+/// `.negotiating` and is only ever set by the live bridge callback.
+public enum RDPTouchTransport: Equatable, Sendable {
+  case negotiating
+  case nativeRDPEI(version: Int, features: Int)
+  case absoluteMouseFallback(reason: String)
+  case unavailable(reason: String)
+
+  public var isNative: Bool {
+    if case .nativeRDPEI = self { return true }
+    return false
+  }
+
+  /// Short label for the live session's mode control. Deliberately never claims
+  /// multi-touch/native behavior while on the fallback or unavailable paths.
+  public func statusTitle(for mode: RDPInputMode) -> String {
+    switch mode {
+    case .mouseCompatibility:
+      return RDPInputMode.mouseCompatibility.title
+    case .directTouch:
+      switch self {
+      case .negotiating: return "Direct Touch · Negotiating"
+      case .nativeRDPEI: return "Direct Touch"
+      case .absoluteMouseFallback: return "Direct Touch · Mouse fallback"
+      case .unavailable: return "Direct Touch · Unavailable"
+      }
+    }
+  }
+}
+
 public enum RDPKeyboardShortcut: Equatable, Sendable {
   case escape
   case tab

@@ -1,5 +1,146 @@
 # Modebi Handoff
 
+## 2026-10-18 Direct Touch implementation (Phases 1-4 of the plan): code complete, partial on-device PASS
+
+Implemented `docs/2026-10-18_155045-modebi-direct-touch-implementation-plan.md`
+(itself implementing `docs/direct-touch.md`) end to end in source, following
+its phase breakdown. Initially landed with no device testing at all; this
+was then closed partway in the same session -- see
+`docs/host-compatibility-matrix.md`'s 2026-10-18 entry for the full
+account. Short version: real build verification via
+`scripts/linux-cross/assemble-modebi-app.sh` (compiles every `.mm`/`.m` file
+this feature touched against the real iOS SDK, not just structural text
+checks) plus standalone `swift build --build-system swiftbuild --triple
+arm64-apple-ios` against `ModebiCore`/`ModebiUI` individually (confirms the
+SwiftUI-side rewrite actually compiles, which plain Linux `swift build`
+can't check since `ModebiUI` imports `SwiftUI`/`UIKit`), then installed via
+`xtool install` on Bud's iPhone. Bud tested live on the **mirrored session
+only (port 3390)**: tapped icons, dragged a window, pinched to zoom,
+switched input modes live via the overlay's new mode button -- "works
+perfectly as far as I can tell." The plan's own stop gate ("No acceptance
+claim is made from `CHANNEL_RC_OK` alone") still applies to everything
+*not* in that list: the independent `modebi-phone` session (port 3389),
+double-tap, long-press/context-menu, native kinetic scrolling, the
+labeled absolute-mouse fallback path, keyboard-under-Direct-Touch, and
+behavior across rotation are all still unverified. The native-Xcode target
+remains entirely unevaluated (see below for why).
+
+**ModebiCore (Swift, `swift test` green, 98 tests):**
+- `RDPInputMode` (`directTouch` default / `mouseCompatibility`) and
+  `RDPTouchTransport` (`negotiating` / `nativeRDPEI(version:features:)` /
+  `absoluteMouseFallback(reason:)` / `unavailable(reason:)`) added to
+  `RDPModels.swift`.
+- `RDPClient` protocol gained `inputMode`/`touchTransport` and
+  `setInputMode(_:) async`. `FreeRDPAdapter` forwards mode changes to the
+  native bridge only while connected, resets `touchTransport` to
+  `.negotiating` on every new connect/disconnect, and routes capability
+  reports through the same per-attempt `SessionEventSink` closure the
+  existing `connected`/`failed`/`disconnected` cases use -- a superseded
+  `connect()` attempt's stale callback can never clobber live state (same
+  generation-counter guard as before, now covering touch capability too).
+  `FakeRDPClient` got matching test seams (`simulateTouchTransport`,
+  `inputModeChangesWhileConnected`). `ConnectionCoordinator` exposes both and
+  a `setInputMode(_:)` passthrough. `FreeRDPAdapter` also takes an
+  `initialInputMode` override (used by the native-Xcode target, see below).
+
+**Native bridge (Objective-C++, Linux-cross target --
+`apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/`):**
+- `RDPSessionView`: replaced the old "lone finger never forwarded, second
+  finger promotes both to externalId 0/1, capped at two" scheme with a
+  stable ID/free-list contact tracker (`kModebiMaxDirectContacts = 10`).
+  Every direct touch forwards from the first finger when Direct Touch is
+  active and RDPEI is confirmed native. `touchesCancelled` now sends
+  `RdpeiClientContext.TouchCancel`, distinct from a clean `TouchEnd`.
+  `modebiCancelAllDirectContacts` fires before any bitmap/geometry change
+  and on mode/transport switches.
+- `ios_freerdp.mm`/`.h`: named `ModebiTouchPhase` (Begin/Update/End/Cancel)
+  replaces the old int magic shared across `RDPSessionView.mm`,
+  `ios_freerdp_events.mm`, `ios_freerdp.mm`. RDPEI channel connect reads
+  `GetVersion`/`GetFeatures` and reports `"native"`; channel disconnect
+  reports `"unavailable"`; if the channel never shows up by the time
+  `PostConnect` finishes, reports `"fallback"` -- all via a new
+  `RDPSession`/`RDPSessionDelegate` method, `didUpdateTouchTransport:`.
+- `RDPSessionViewController`: new `ModebiInputMode`/`ModebiTouchTransportState`
+  model. Direct Touch disables every relative-pointer recognizer (tap,
+  long-press, one-finger pan, two-finger wheel-emulation long-press,
+  three-finger toolbar tap) and the scrollview's own local pan/pinch: no
+  finger count is reserved for local viewport control. A labeled
+  absolute-mouse fallback (tap = move+click, pan = move+drag, long-press =
+  right-click, direct-touch-only, single-finger-only) engages only once the
+  transport is decisively `fallback`/`unavailable` -- never while still
+  `negotiating`, so it doesn't flash mouse semantics for a channel about to
+  come up native. Mouse Compatibility restores the original recognizer set
+  unchanged. Cursor visibility is centralized in one policy method: hidden
+  in Direct Touch unless a new debug override is set, always shown in Mouse
+  Compatibility. One `modebiReleaseHeldInputForTransition` helper (release
+  any held mouse button, cancel any in-flight RDPEI contacts) runs on every
+  mode change, transport change, and session teardown.
+- `ModebiFreeRDPDiagnosticSessionViewController`: the floating control bar
+  grew a fourth compact button (bar narrowed from 96pt to 72pt buttons to
+  fit it without exceeding phone width) that opens an action-sheet mode
+  menu (Direct Touch / Mouse Compatibility / debug cursor-in-Direct-Touch
+  toggle) and shows live status (`Touch` / `Fallback` / `No Touch` /
+  `Touch…` / `Mouse`).
+- `ModebiFreeRDPLauncher`: new `setInputModeForNextSession:`/
+  `setInputModeOnActiveSession:` statics and a `touchTransportHandler:`
+  block parameter on `presentFromViewController:...`, mirroring the
+  existing phone-display-mode plumbing pattern.
+- Mirrored byte-for-byte into `apps/ios/Modebi/RDP/Bridge/` (the four files
+  `scripts/tests/test_track_c_bridge.py` already enforced, plus the two
+  touched headers for consistency with the pre-existing, not-test-enforced
+  convention). **This does not mean the native-Xcode target builds** --
+  its `RDPSessionViewController.h`/`RDPSession.h` resolve via
+  `HEADER_SEARCH_PATHS` to a sibling `freerdp-ios-spike` checkout that does
+  not exist in this environment and was never buildable here; the plan's
+  own stop gate already disclaims native-Xcode support until that external,
+  unpatched FreeRDP checkout is separately patched. The native target's
+  `FreeRDPAdapter` now starts in `.mouseCompatibility` (via the new
+  `initialInputMode` override) rather than `.directTouch`, since that
+  target's bridge never calls `didUpdateTouchTransport:` at all and Direct
+  Touch would otherwise negotiate forever with no input working.
+
+**ModebiUI (Swift, not compilable on this Linux box -- SwiftUI/UIKit is
+Apple-only, so this is reviewed but not type-checked locally):**
+- Deleted `InputMode.swift` (the ModebiUI-local `directTouch`/`trackpad`
+  enum that only ever changed placeholder SwiftUI state) and
+  `VirtualTrackpadView.swift` (explicitly visual-only per its own doc
+  comment, output never wired anywhere). `DesktopToolbar`'s picker and
+  `DesktopView`'s placeholder now use `ModebiCore.RDPInputMode` directly and
+  the picker's setter calls `ModebiAppState.setInputMode(_:)`, which pushes
+  the change live through `ConnectionCoordinator`/`FreeRDPAdapter` and
+  persists it to `UserDefaults` (`modebi.inputMode`) as the default for the
+  next launch -- fresh installs still default to Direct Touch (or Mouse
+  Compatibility on the native target, per above). The SwiftUI picker only
+  actually reaches the live session before the native full-screen
+  controller takes over the Desktop tab; the real live control is the new
+  overlay menu described above, per the plan's explicit call-out that the
+  SwiftUI Desktop tab is covered by the native controller while connected.
+- `scripts/validate_structure.py` updated to match (dropped the two deleted
+  files' checks, fixed the `DesktopToolbar.swift` needle from `InputMode`
+  to `RDPInputMode`).
+
+**Tests added, `python3 -m pytest scripts/tests` green (8 tests), `python3
+scripts/validate_structure.py` green:** extended
+`scripts/tests/test_track_c_bridge.py` with source-level guards for the
+named phase constants, `TouchCancel` being distinct from `TouchEnd`,
+`GetVersion`/`GetFeatures`/`didUpdateTouchTransport:` capability reporting,
+and that Direct Touch mode disables every competing relative-pointer
+recognizer and only enables RDPEI forwarding once transport is confirmed
+native (UIKit isn't buildable on Linux, so these are structural/text
+assertions over the `.mm`/`.h` sources, not behavioral UIKit tests).
+
+**Still not done, and explicitly not claimed** (see
+`docs/host-compatibility-matrix.md`'s 2026-10-18 entry for the up-to-date
+list): the independent `modebi-phone` session (port 3389) was not
+re-tested with this rewrite; double-tap, long-press/context-menu, native
+kinetic scroll in a touch-aware app, the labeled absolute-mouse fallback
+path (forcing RDPEI off), keyboard focus/typing under Direct Touch, and
+post-rotation accuracy are all untested this round. The keyboard/viewport
+integration in Phase 4 of the plan was audited (RDPKeyboard's
+scancode+Unicode path, AdvancedKeyboardView's arrows/function
+keys/forward-delete, the overlay's utility pad) and found already
+adequate; no code changes were made there.
+
 ## Current status
 
 As of 2026-10-16, all six MVP phases in the implementation plan have been

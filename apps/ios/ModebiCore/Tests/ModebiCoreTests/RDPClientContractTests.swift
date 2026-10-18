@@ -184,6 +184,120 @@ struct RDPClientContractTests {
     #expect(shortcuts.isEmpty)
   }
 
+  @Test func defaultInputModeIsDirectTouchForBothClients() async {
+    #expect(FakeRDPClient().inputMode == .directTouch)
+    #expect(FreeRDPAdapter().inputMode == .directTouch)
+  }
+
+  @Test func inputModePassesIntoBookmarkDraftForNextSession() async throws {
+    var launchedDraft: FreeRDPBookmarkDraft?
+    let client = FreeRDPAdapter(launchSession: { draft, _ in launchedDraft = draft })
+    await client.setInputMode(.mouseCompatibility)
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
+
+    #expect(launchedDraft?.inputMode == .mouseCompatibility)
+  }
+
+  @Test func liveModeChangeOnlyReachesSessionWhileConnected() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    var liveChanges: [RDPInputMode] = []
+    let client = FreeRDPAdapter(
+      launchSession: { _, callback in sink = callback },
+      setInputModeOnSession: { mode in liveChanges.append(mode) }
+    )
+
+    // Before connecting: recorded as the new default, not forwarded live.
+    await client.setInputMode(.mouseCompatibility)
+    #expect(client.inputMode == .mouseCompatibility)
+    #expect(liveChanges.isEmpty)
+
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    try await client.connect(profile, password: "secret")
+    sink?(.connected)
+
+    await client.setInputMode(.directTouch)
+    #expect(liveChanges == [.directTouch])
+
+    await client.disconnect()
+    await client.setInputMode(.mouseCompatibility)
+    #expect(liveChanges == [.directTouch])
+  }
+
+  @Test func touchTransportResetsToNegotiatingOnConnectAndDisconnect() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    let client = FreeRDPAdapter(launchSession: { _, callback in sink = callback })
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    #expect(client.touchTransport == .negotiating)
+
+    try await client.connect(profile, password: "secret")
+    sink?(.connected)
+    sink?(.touchTransport(.nativeRDPEI(version: 1, features: 3)))
+    #expect(client.touchTransport == .nativeRDPEI(version: 1, features: 3))
+
+    await client.disconnect()
+    #expect(client.touchTransport == .negotiating)
+  }
+
+  @Test func staleSessionCannotReportTouchTransportAfterSupersededConnect() async throws {
+    var sinks: [FreeRDPAdapter.SessionEventSink] = []
+    let client = FreeRDPAdapter(launchSession: { _, sink in sinks.append(sink) })
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+
+    try await client.connect(profile, password: "secret")
+    sinks[0](.connected)
+    await client.disconnect()
+    try await client.connect(profile, password: "secret")
+    #expect(sinks.count == 2)
+
+    sinks[1](.connected)
+    // A late event from the superseded first attempt must never reach live state.
+    sinks[0](.touchTransport(.nativeRDPEI(version: 1, features: 0)))
+    #expect(client.touchTransport == .negotiating)
+
+    sinks[1](.touchTransport(.absoluteMouseFallback(reason: "RDPEI not negotiated")))
+    #expect(client.touchTransport == .absoluteMouseFallback(reason: "RDPEI not negotiated"))
+  }
+
+  @Test func connectionCoordinatorForwardsInputModeAndTouchTransport() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    var liveChanges: [RDPInputMode] = []
+    let client = FreeRDPAdapter(
+      launchSession: { _, callback in sink = callback },
+      setInputModeOnSession: { mode in liveChanges.append(mode) }
+    )
+    let coordinator = ConnectionCoordinator(client: client)
+    #expect(coordinator.inputMode == .directTouch)
+    #expect(coordinator.touchTransport == .negotiating)
+
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+    await coordinator.connect(profile, password: "secret")
+    sink?(.connected)
+    sink?(.touchTransport(.nativeRDPEI(version: 1, features: 0)))
+    #expect(coordinator.touchTransport == .nativeRDPEI(version: 1, features: 0))
+
+    await coordinator.setInputMode(.mouseCompatibility)
+    #expect(coordinator.inputMode == .mouseCompatibility)
+    #expect(liveChanges == [.mouseCompatibility])
+  }
+
+  @Test func fakeClientRecordsLiveModeChangesOnlyWhileConnected() async throws {
+    let client = FakeRDPClient()
+    let profile = RDPConnectionProfile(host: "ubuntu.local", username: "bud", displayName: "Ubuntu")
+
+    await client.setInputMode(.mouseCompatibility)
+    #expect(client.inputModeChangesWhileConnected.isEmpty)
+
+    try await client.connect(profile, password: "secret")
+    client.simulateTouchTransport(.nativeRDPEI(version: 1, features: 0))
+    await client.setInputMode(.directTouch)
+    #expect(client.inputModeChangesWhileConnected == [.directTouch])
+    #expect(client.touchTransport == .nativeRDPEI(version: 1, features: 0))
+
+    await client.disconnect()
+    #expect(client.touchTransport == .negotiating)
+  }
+
   @Test func freeRDPAdapterFailsClosedWhenEngineIsNotLinked() async {
     let client = FreeRDPAdapter()
     let profile = RDPConnectionProfile(

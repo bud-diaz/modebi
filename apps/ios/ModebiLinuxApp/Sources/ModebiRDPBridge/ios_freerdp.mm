@@ -80,6 +80,18 @@ static void ios_OnChannelConnectedEventHandler(void *context, const ChannelConne
 	else if (strcmp(e->name, RDPEI_DVC_CHANNEL_NAME) == 0)
 	{
 		afc->mfi->rdpei = (RdpeiClientContext *)e->pInterface;
+		RdpeiClientContext *rdpei = afc->mfi->rdpei;
+		UINT32 version = (rdpei && rdpei->GetVersion) ? rdpei->GetVersion(rdpei) : 0;
+		UINT32 features = (rdpei && rdpei->GetFeatures) ? rdpei->GetFeatures(rdpei) : 0;
+		NSDictionary *info = @{
+			@"state" : @"native",
+			@"version" : @(version),
+			@"features" : @(features),
+		};
+		if (afc->mfi->session)
+			[afc->mfi->session performSelectorOnMainThread:@selector(setTouchTransportInfo:)
+			                                     withObject:info
+			                                  waitUntilDone:NO];
 	}
 }
 
@@ -122,6 +134,14 @@ static void ios_OnChannelDisconnectedEventHandler(void *context,
 	else if (strcmp(e->name, RDPEI_DVC_CHANNEL_NAME) == 0)
 	{
 		afc->mfi->rdpei = NULL;
+		NSDictionary *info = @{
+			@"state" : @"unavailable",
+			@"reason" : @"RDPEI channel disconnected",
+		};
+		if (afc->mfi->session)
+			[afc->mfi->session performSelectorOnMainThread:@selector(setTouchTransportInfo:)
+			                                     withObject:info
+			                                  waitUntilDone:NO];
 	}
 }
 
@@ -145,23 +165,39 @@ BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
 	return result == CHANNEL_RC_OK;
 }
 
-BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, int phase)
+BOOL ios_send_touch_contact(mfInfo *mfi, INT32 externalId, INT32 x, INT32 y, ModebiTouchPhase phase)
 {
 	// Called on the FreeRDP run-loop thread by ios_events_check_handle, same
 	// as ios_send_monitor_layout.
 	if (!mfi || !mfi->rdpei || mfi->connection_state != TSXConnectionConnected)
 		return FALSE;
 
-	pcRdpeiTouchEvent send = (phase == 0) ? mfi->rdpei->TouchBegin
-	                         : (phase == 2) ? mfi->rdpei->TouchEnd
-	                                        : mfi->rdpei->TouchUpdate;
+	pcRdpeiTouchEvent send = nullptr;
+	switch (phase)
+	{
+		case ModebiTouchPhaseBegin:
+			send = mfi->rdpei->TouchBegin;
+			break;
+		case ModebiTouchPhaseUpdate:
+			send = mfi->rdpei->TouchUpdate;
+			break;
+		case ModebiTouchPhaseEnd:
+			send = mfi->rdpei->TouchEnd;
+			break;
+		case ModebiTouchPhaseCancel:
+			// Distinct from End: a cancelled gesture (mode switch, resize,
+			// teardown) must never be reported to the remote side as a clean
+			// lift.
+			send = mfi->rdpei->TouchCancel;
+			break;
+	}
 	if (!send)
 		return FALSE;
 
 	INT32 contactId = 0;
 	UINT result = send(mfi->rdpei, externalId, x, y, &contactId);
 	if (result != CHANNEL_RC_OK)
-		WLog_WARN(TAG, "RDPEI touch contact send failed: %u", result);
+		WLog_WARN(TAG, "RDPEI touch contact send failed: %u (phase=%d)", result, (int)phase);
 	return result == CHANNEL_RC_OK;
 }
 
@@ -385,6 +421,24 @@ static BOOL ios_post_connect(freerdp *instance)
 	instance->context->update->BeginPaint = ios_ui_begin_paint;
 	instance->context->update->EndPaint = ios_ui_end_paint;
 	instance->context->update->DesktopResize = ios_ui_resize_window;
+
+	// The RDPEI channel, if the host negotiates it, connects earlier during
+	// freerdp_connect() and already reported "native" via
+	// ios_OnChannelConnectedEventHandler. If it never showed up by the time
+	// the session is otherwise fully connected, the host doesn't support it
+	// for this session -- report the fallback decisively rather than leaving
+	// the UI on "negotiating" forever.
+	if (!mfi->rdpei)
+	{
+		NSDictionary *info = @{
+			@"state" : @"fallback",
+			@"reason" : @"RDPEI channel not negotiated by host",
+		};
+		[mfi->session performSelectorOnMainThread:@selector(setTouchTransportInfo:)
+		                               withObject:info
+		                            waitUntilDone:YES];
+	}
+
 	[mfi->session performSelectorOnMainThread:@selector(sessionDidConnect)
 	                               withObject:nil
 	                            waitUntilDone:YES];

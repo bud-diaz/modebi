@@ -232,6 +232,44 @@ line appears promptly on backgrounding.
 - Same session, the Desktop tab's old ad-hoc manual-connect form (`DesktopView`'s "RDP runtime spike" host/port/username/password card) was replaced with the same saved-desktop-profile UI Home already uses (`SavedDesktopsView` + an "Add Desktop" sheet to `HostSetupView`), and the keyboard/End control toolbar was made user-draggable via a `DragGesture`-driven floating position instead of being pinned to the bottom of the screen. Connecting to `modebi-phone` going forward requires saving it as a profile via "Add Desktop" (host/port/username/password, no explicit width/height field exists yet) rather than typing it into a one-off form each time -- it still gets `1170×2298` by default since nothing sets explicit `preferredWidth`/`preferredHeight`.
 - Verified without a device: `swift test` (Docker `swift:6.0-noble`) 91/91 in `ModebiCore` including updated `PortraitProfileTests` assertions; `python3 scripts/validate_structure.py` `VALIDATION_OK`; real iOS SDK compile via `scripts/linux-cross/assemble-modebi-app.sh` (`Build complete!`) and `xtool install` succeeded on the connected iPhone (`CJ's iPhone (2)`, `00008110-000974400A23A01E`). **Not yet verified:** the new Desktop tab layout, the draggable toolbar, and the final `1170×2298` resolution have not been seen on the phone yet -- next step is Bud reinstalling/relaunching and confirming all three live.
 
+### 2026-10-18 — Direct Touch implementation on-device: PASS (tap/drag/pinch/mode-switch, mirrored session only)
+
+- Follows the same-day HANDOFF entry implementing
+  `docs/2026-10-18_155045-modebi-direct-touch-implementation-plan.md`. That
+  entry recorded the code as compiled but device-unverified; this closes
+  part of that gap.
+- Real build verification done first: `swift build --build-system
+  swiftbuild --triple arm64-apple-ios` against `ModebiCore` and `ModebiUI`
+  individually (confirms the SwiftUI-side rewrite -- `RDPInputMode`
+  replacing the old `InputMode`/`VirtualTrackpadView` placeholders --
+  actually compiles, which plain Linux `swift build` can't check at all
+  since `ModebiUI` imports `SwiftUI`/`UIKit`); then the full
+  `scripts/linux-cross/assemble-modebi-app.sh` against the already-built
+  FreeRDP checkout and already-compiled nibs, which compiles every `.mm`/
+  `.m` file this feature touched (`RDPSessionView.mm`'s new stable-ID
+  contact tracker, `RDPSessionViewController.mm`'s mode/fallback/cursor
+  logic, `ios_freerdp.mm`/`ios_freerdp_events.mm`'s capability reporting,
+  the overlay's new mode menu) -- `Build complete!`, installed via `xtool
+  install` on the same physical iPhone (`CJ's iPhone (2)`,
+  `00008110-000974400A23A01E`) used throughout this file's other entries.
+- Bud then tested live on the **mirrored session only (port 3390,
+  `bud`'s own account)**: tapped app icons, dragged a window, pinched to
+  zoom with two fingers, and switched input modes live via the overlay's
+  new mode button. Reported: "works perfectly as far as I can tell."
+- **Result: PASS for what was tested.** Tap, one-finger drag, two-finger
+  pinch, and live mode switching all work on 3390 with the rewritten
+  from-the-first-finger contact tracker and the mode-aware gesture gating.
+- **Not tested, do not claim:** the independent `modebi-phone` session
+  (port 3389) -- unlike Track B Phase 1 above, this round was not re-run on
+  3389. Also untested this round: double-tap, long-press/context-menu,
+  native kinetic scrolling in a touch-aware app, the labeled absolute-mouse
+  fallback path (forcing RDPEI off), keyboard focus/typing under Direct
+  Touch, and behavior across an orientation change. The native-Xcode
+  target remains entirely unevaluated, same as every prior entry -- its
+  `RDPSessionViewController.h`/`RDPSession.h` resolve to a sibling
+  `freerdp-ios-spike` checkout that isn't present in the agent's
+  environment and was never built there.
+
 ## Test notes template
 
 ```markdown

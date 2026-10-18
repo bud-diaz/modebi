@@ -25,11 +25,15 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
   public var height: Int
   public var security: RDPConnectionSecurity
   public var certificatePolicy: CertificatePolicy
+  /// The mode the native bridge should start the session in. Can still change live
+  /// afterward via `RDPClient.setInputMode(_:)`.
+  public var inputMode: RDPInputMode
 
   public init(
     profile: RDPConnectionProfile,
     password: String,
-    certificatePolicy: CertificatePolicy = .prompt
+    certificatePolicy: CertificatePolicy = .prompt,
+    inputMode: RDPInputMode = .directTouch
   ) {
     self.host = profile.host
     self.port = profile.port
@@ -40,6 +44,7 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
     self.height = profile.preferredHeight
     self.security = profile.security
     self.certificatePolicy = certificatePolicy
+    self.inputMode = inputMode
   }
 
   public var endpoint: String {

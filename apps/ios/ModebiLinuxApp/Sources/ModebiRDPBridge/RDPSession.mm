@@ -419,6 +419,12 @@ out_free:
 		[[self delegate] sessionDidSetDefaultRemoteCursor:self];
 }
 
+- (void)setTouchTransportInfo:(NSDictionary *)info
+{
+	if ([[self delegate] respondsToSelector:@selector(session:didUpdateTouchTransport:)])
+		[[self delegate] session:self didUpdateTouchTransport:info];
+}
+
 #pragma mark -
 #pragma mark interface functions
 

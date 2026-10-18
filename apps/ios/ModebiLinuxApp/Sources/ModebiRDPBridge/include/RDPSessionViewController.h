@@ -15,6 +15,25 @@
 #import "RDPCursor.h"
 #import "AdvancedKeyboardView.h"
 
+/// Which input transport the live session should prefer. Direct Touch is the
+/// default everywhere; Mouse Compatibility is the explicit opt-in that keeps
+/// the legacy relative-pointer gesture recognizers active instead.
+typedef NS_ENUM(NSInteger, ModebiInputMode) {
+	ModebiInputModeDirectTouch,
+	ModebiInputModeMouseCompatibility,
+};
+
+/// What the negotiated session actually offers for direct-finger input, as
+/// reported by the native bridge (see RDPSession's
+/// -session:didUpdateTouchTransport:). Session state, not a static
+/// capability -- always starts at ModebiTouchTransportStateNegotiating.
+typedef NS_ENUM(NSInteger, ModebiTouchTransportState) {
+	ModebiTouchTransportStateNegotiating,
+	ModebiTouchTransportStateNative,
+	ModebiTouchTransportStateFallback,
+	ModebiTouchTransportStateUnavailable,
+};
+
 @interface RDPSessionViewController
     : UIViewController <RDPSessionDelegate, AdvancedKeyboardDelegate, RDPKeyboardDelegate,
                         UIScrollViewDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate,
@@ -61,6 +80,12 @@
 	BOOL _pointer_is_indirect;
 	BOOL _modebiPhoneDisplayEnabled;
 	CGSize _modebiPendingViewSize;
+	ModebiInputMode _modebiInputMode;
+	ModebiTouchTransportState _modebiTouchTransportState;
+	NSInteger _modebiTouchTransportVersion;
+	NSInteger _modebiTouchTransportFeatures;
+	NSString *_modebiTouchTransportReason;
+	BOOL _modebiShowCursorInDirectTouchOverride;
 }
 
 - (id)initWithNibName:(NSString *)nibNameOrNil
@@ -69,5 +94,26 @@
 
 @property (nonatomic, assign) BOOL modebiPhoneDisplayEnabled;
 - (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize;
+
+/// The live input mode. Defaults to ModebiInputModeDirectTouch. Setting this
+/// releases any mouse button/native contact held by the mode being left,
+/// re-applies gesture-recognizer and cursor-visibility policy for the new
+/// mode, and -- in Direct Touch -- updates the session view's forwarding
+/// flag. Safe to call whether or not a session is connected yet.
+@property (nonatomic, assign) ModebiInputMode modebiInputMode;
+/// Debug/compatibility override: shows the server cursor even while in
+/// Direct Touch mode. Off by default -- Direct Touch never draws a cursor or
+/// an artificial finger marker on its own.
+@property (nonatomic, assign) BOOL modebiShowCursorInDirectTouchOverride;
+@property (nonatomic, readonly) ModebiTouchTransportState modebiTouchTransportState;
+@property (nonatomic, readonly) NSInteger modebiTouchTransportVersion;
+@property (nonatomic, readonly) NSInteger modebiTouchTransportFeatures;
+@property (nonatomic, readonly, nullable) NSString *modebiTouchTransportReason;
+
+/// Hook for subclasses (the live overlay) to react to a mode or transport
+/// change -- e.g. updating a status label or forwarding it to Swift. Default
+/// implementation does nothing.
+- (void)modebiInputModeDidChange:(ModebiInputMode)mode;
+- (void)modebiTouchTransportDidChange;
 
 @end

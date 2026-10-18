@@ -110,7 +110,7 @@ static BOOL ios_events_handle_event(mfInfo *mfi, NSDictionary *event_description
 		    [[event_description objectForKey:@"externalId"] intValue],
 		    [[event_description objectForKey:@"x"] intValue],
 		    [[event_description objectForKey:@"y"] intValue],
-		    [[event_description objectForKey:@"phase"] intValue]);
+		    (ModebiTouchPhase)[[event_description objectForKey:@"phase"] intValue]);
 	else
 		NSLog(@"%s: unrecognized event type: %@", __func__, event_type);
 

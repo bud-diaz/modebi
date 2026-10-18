@@ -39,6 +39,12 @@ extern NSString *TSXSessionDidFailToConnectNotification;
 - (void)sessionDidHideRemoteCursor:(RDPSession *)session;
 - (void)sessionDidSetDefaultRemoteCursor:(RDPSession *)session;
 - (CGSize)sizeForFitScreenForSession:(RDPSession *)session;
+/// Reported whenever the negotiated RDPEI touch transport changes: on RDPEI
+/// channel connect/disconnect and once post-connect concludes with no RDPEI
+/// channel at all. `info` keys: "state" (one of "native", "fallback",
+/// "unavailable"), plus "version"/"features" (NSNumber, native only) or
+/// "reason" (NSString, fallback/unavailable only).
+- (void)session:(RDPSession *)session didUpdateTouchTransport:(NSDictionary *)info;
 
 - (void)session:(RDPSession *)session
     requestsAuthenticationWithParams:(NSMutableDictionary *)params;
@@ -107,6 +113,9 @@ extern NSString *TSXSessionDidFailToConnectNotification;
 - (void)setRemoteCursorPositionValue:(NSValue *)positionValue;
 - (void)hideRemoteCursor;
 - (void)setDefaultRemoteCursor;
+
+// forwards a touch-transport capability change to the delegate (main thread)
+- (void)setTouchTransportInfo:(NSDictionary *)info;
 
 // get a small session screenshot
 - (UIImage *)getScreenshotWithSize:(CGSize)size;

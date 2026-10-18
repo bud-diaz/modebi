@@ -23,6 +23,7 @@
 	UIView *_modebiControlBarHandle;
 	UIButton *_modebiKeyboardButton;
 	UIButton *_modebiUtilityButton;
+	UIButton *_modebiModeButton;
 	UIButton *_modebiCloseButton;
 	UIView *_modebiUtilityPad;
 	UIPanGestureRecognizer *_modebiControlBarPanRecognizer;
@@ -145,6 +146,7 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 @implementation ModebiFreeRDPDiagnosticSessionViewController
 
 @synthesize eventHandler = _eventHandler;
+@synthesize touchTransportHandler = _touchTransportHandler;
 
 - (void)modebiEmitEvent:(ModebiRDPSessionEvent)event message:(NSString *)message
 {
@@ -220,6 +222,111 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	}
 }
 
+#pragma mark - Input mode control
+
+// Short enough to fit the compact mode button without the bar growing wider
+// than a phone's screen; the action sheet presented by -modebiTapModeButton:
+// carries the full status in its title instead.
+- (NSString *)modebiModeButtonTitle
+{
+	if (self.modebiInputMode == ModebiInputModeMouseCompatibility)
+		return @"Mouse";
+	switch (self.modebiTouchTransportState)
+	{
+		case ModebiTouchTransportStateNative:
+			return @"Touch";
+		case ModebiTouchTransportStateFallback:
+			return @"Fallback";
+		case ModebiTouchTransportStateUnavailable:
+			return @"No Touch";
+		case ModebiTouchTransportStateNegotiating:
+		default:
+			return @"Touch…";
+	}
+}
+
+- (NSString *)modebiModeStatusLine
+{
+	if (self.modebiInputMode == ModebiInputModeMouseCompatibility)
+		return @"Mouse Compatibility";
+	switch (self.modebiTouchTransportState)
+	{
+		case ModebiTouchTransportStateNative:
+			return @"Direct Touch — native multi-touch active";
+		case ModebiTouchTransportStateFallback:
+			return [NSString stringWithFormat:@"Direct Touch — Mouse fallback (%@)",
+			                                  self.modebiTouchTransportReason ?: @"RDPEI unavailable"];
+		case ModebiTouchTransportStateUnavailable:
+			return [NSString stringWithFormat:@"Direct Touch — unavailable (%@)",
+			                                  self.modebiTouchTransportReason ?: @"unknown reason"];
+		case ModebiTouchTransportStateNegotiating:
+		default:
+			return @"Direct Touch — negotiating";
+	}
+}
+
+- (void)modebiUpdateModeButtonTitle
+{
+	[_modebiModeButton setTitle:[self modebiModeButtonTitle] forState:UIControlStateNormal];
+}
+
+- (void)modebiTapModeButton:(id)sender
+{
+	UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[self modebiModeStatusLine]
+	                                                                message:nil
+	                                                         preferredStyle:UIAlertControllerStyleActionSheet];
+
+	NSString *directTitle = (self.modebiInputMode == ModebiInputModeDirectTouch) ? @"✓ Direct Touch" : @"Direct Touch";
+	[sheet addAction:[UIAlertAction actionWithTitle:directTitle
+	                                           style:UIAlertActionStyleDefault
+	                                         handler:^(UIAlertAction *action) {
+		                                         [self setModebiInputMode:ModebiInputModeDirectTouch];
+	                                         }]];
+
+	NSString *mouseTitle = (self.modebiInputMode == ModebiInputModeMouseCompatibility) ? @"✓ Mouse Compatibility" : @"Mouse Compatibility";
+	[sheet addAction:[UIAlertAction actionWithTitle:mouseTitle
+	                                           style:UIAlertActionStyleDefault
+	                                         handler:^(UIAlertAction *action) {
+		                                         [self setModebiInputMode:ModebiInputModeMouseCompatibility];
+	                                         }]];
+
+	NSString *cursorTitle = self.modebiShowCursorInDirectTouchOverride
+	    ? @"Hide cursor in Direct Touch (debug)"
+	    : @"Show cursor in Direct Touch (debug)";
+	[sheet addAction:[UIAlertAction actionWithTitle:cursorTitle
+	                                           style:UIAlertActionStyleDefault
+	                                         handler:^(UIAlertAction *action) {
+		                                         [self setModebiShowCursorInDirectTouchOverride:!self.modebiShowCursorInDirectTouchOverride];
+	                                         }]];
+
+	[sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+
+	// Action sheets need a source for their popover anchor on iPad; this
+	// overlay is iPhone-only today, but anchoring defensively costs nothing.
+	sheet.popoverPresentationController.sourceView = _modebiModeButton;
+	sheet.popoverPresentationController.sourceRect = _modebiModeButton.bounds;
+	[self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)modebiInputModeDidChange:(ModebiInputMode)mode
+{
+	[super modebiInputModeDidChange:mode];
+	[self modebiUpdateModeButtonTitle];
+	[self modebiRecord:[NSString stringWithFormat:@"[ModebiRDPDebug] inputModeChanged mode=%ld", (long)mode]];
+}
+
+- (void)modebiTouchTransportDidChange
+{
+	[super modebiTouchTransportDidChange];
+	[self modebiUpdateModeButtonTitle];
+	[self modebiRecord:[NSString stringWithFormat:@"[ModebiRDPDebug] touchTransportChanged state=%ld reason=%@",
+	                                              (long)self.modebiTouchTransportState,
+	                                              self.modebiTouchTransportReason ?: @"-"]];
+	if (_touchTransportHandler)
+		_touchTransportHandler(self.modebiTouchTransportState, self.modebiTouchTransportVersion,
+		                       self.modebiTouchTransportFeatures, self.modebiTouchTransportReason);
+}
+
 - (UIButton *)modebiOverlayButtonWithTitle:(NSString *)title action:(SEL)action
 {
 	UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -232,19 +339,21 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	return button;
 }
 
-// The bar's own size is fixed for its lifetime (three buttons plus a grab
+// The bar's own size is fixed for its lifetime (four buttons plus a grab
 // handle, laid out once); only its on-screen *position* ever changes, via
 // -modebiPositionControlBar. Kept as one bar, not independently-placed
 // buttons like the original overlay, specifically so dragging moves every
-// button together.
+// button together. Buttons are narrower than the original three-button bar
+// (72pt vs. 96pt) specifically so a fourth -- the mode control -- fits
+// without the bar growing wider than a phone's own screen.
 - (void)modebiInstallOverlayControls
 {
-	CGFloat buttonWidth = 96.0;
+	CGFloat buttonWidth = 72.0;
 	CGFloat buttonHeight = 40.0;
 	CGFloat gap = 8.0;
 	CGFloat handleHeight = 5.0;
 	CGFloat handleGap = 6.0;
-	CGFloat barWidth = buttonWidth * 3.0 + gap * 2.0;
+	CGFloat barWidth = buttonWidth * 4.0 + gap * 3.0;
 	CGFloat barHeight = handleHeight + handleGap + buttonHeight;
 
 	_modebiControlBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, barWidth, barHeight)];
@@ -270,9 +379,15 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiUtilityButton setFrame:CGRectMake(buttonWidth + gap, handleHeight + handleGap, buttonWidth, buttonHeight)];
 	[_modebiControlBar addSubview:_modebiUtilityButton];
 
+	_modebiModeButton = [[self modebiOverlayButtonWithTitle:[self modebiModeButtonTitle]
+	                                                  action:@selector(modebiTapModeButton:)] retain];
+	[[_modebiModeButton titleLabel] setFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
+	[_modebiModeButton setFrame:CGRectMake((buttonWidth + gap) * 2.0, handleHeight + handleGap, buttonWidth, buttonHeight)];
+	[_modebiControlBar addSubview:_modebiModeButton];
+
 	_modebiCloseButton = [[self modebiOverlayButtonWithTitle:@"End"
 	                                                action:@selector(modebiEndSession:)] retain];
-	[_modebiCloseButton setFrame:CGRectMake((buttonWidth + gap) * 2.0, handleHeight + handleGap, buttonWidth, buttonHeight)];
+	[_modebiCloseButton setFrame:CGRectMake((buttonWidth + gap) * 3.0, handleHeight + handleGap, buttonWidth, buttonHeight)];
 	[_modebiControlBar addSubview:_modebiCloseButton];
 
 	[self.view addSubview:_modebiControlBar];
@@ -547,9 +662,11 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiControlBar release];
 	[_modebiKeyboardButton release];
 	[_modebiUtilityButton release];
+	[_modebiModeButton release];
 	[_modebiCloseButton release];
 	[_modebiUtilityPad release];
 	[_eventHandler release];
+	[_touchTransportHandler release];
 	[super dealloc];
 }
 

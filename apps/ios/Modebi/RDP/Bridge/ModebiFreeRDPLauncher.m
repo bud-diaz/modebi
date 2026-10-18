@@ -9,6 +9,7 @@ static NSString *const ModebiFreeRDPLauncherErrorDomain = @"systems.paperweight.
 // Weak references: the presented navigation controller owns the session controller.
 static NSHashTable<ModebiFreeRDPDiagnosticSessionViewController *> *ModebiActiveSessions;
 static BOOL ModebiNextPhoneDisplayMode;
+static ModebiInputMode ModebiNextInputMode = ModebiInputModeDirectTouch;
 
 @implementation ModebiFreeRDPLauncher
 
@@ -16,6 +17,17 @@ static BOOL ModebiNextPhoneDisplayMode;
 {
 	NSAssert([NSThread isMainThread], @"Display mode must be set on main thread");
 	ModebiNextPhoneDisplayMode = enabled;
+}
+
++ (void)setInputModeForNextSession:(ModebiInputMode)mode
+{
+	NSAssert([NSThread isMainThread], @"Input mode must be set on main thread");
+	ModebiNextInputMode = mode;
+}
+
++ (void)setInputModeOnActiveSession:(ModebiInputMode)mode
+{
+	[[ModebiActiveSessions anyObject] setModebiInputMode:mode];
 }
 
 + (void)resizeActiveSessionToWidth:(NSInteger)width height:(NSInteger)height
@@ -50,6 +62,7 @@ static BOOL ModebiNextPhoneDisplayMode;
                              width:(NSInteger)width
                             height:(NSInteger)height
                           security:(NSInteger)security
+             touchTransportHandler:(ModebiRDPTouchTransportHandler)touchTransportHandler
                       eventHandler:(ModebiRDPSessionEventHandler)eventHandler
                              error:(NSError **)error
 {
@@ -65,6 +78,7 @@ static BOOL ModebiNextPhoneDisplayMode;
 	}
 	BOOL phoneDisplay = ModebiNextPhoneDisplayMode;
 	ModebiNextPhoneDisplayMode = NO;
+	ModebiInputMode inputMode = ModebiNextInputMode;
 
 	if (host.length == 0)
 	{
@@ -155,7 +169,9 @@ static BOOL ModebiNextPhoneDisplayMode;
 	}
 
 	[sessionViewController setModebiPhoneDisplayEnabled:phoneDisplay];
+	[sessionViewController setModebiInputMode:inputMode];
 	[sessionViewController setEventHandler:eventHandler];
+	[sessionViewController setTouchTransportHandler:touchTransportHandler];
 	[ModebiActiveSessions addObject:sessionViewController];
 	UINavigationController *navigationController =
 	    [[UINavigationController alloc] initWithRootViewController:sessionViewController];

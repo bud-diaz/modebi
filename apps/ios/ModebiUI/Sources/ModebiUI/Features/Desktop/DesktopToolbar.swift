@@ -1,7 +1,8 @@
+import ModebiCore
 import SwiftUI
 
 struct DesktopToolbar: View {
-  @Binding var inputMode: InputMode
+  @Binding var inputMode: RDPInputMode
   var sessionControlSupport: String?
   var onKeyboard: () -> Void
   var onDisconnect: () -> Void
@@ -9,7 +10,7 @@ struct DesktopToolbar: View {
   var body: some View {
     HStack(spacing: 10) {
       Picker("Input", selection: $inputMode) {
-        ForEach(InputMode.allCases) { mode in
+        ForEach(RDPInputMode.allCases) { mode in
           Label(mode.title, systemImage: mode.systemImage)
             .tag(mode)
         }
