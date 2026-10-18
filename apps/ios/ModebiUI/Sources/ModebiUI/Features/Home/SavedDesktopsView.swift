@@ -1,5 +1,6 @@
 import ModebiCore
 import SwiftUI
+import UIKit
 
 /// Lists every saved desktop profile so switching hosts never means
 /// retyping credentials -- tap connects with that profile's saved
@@ -102,9 +103,20 @@ private struct SwipeToDeleteRow<Content: View>: View {
       .background(Color.red)
 
       content
-        .background(.regularMaterial)
+        // Opaque, not `.regularMaterial` -- a translucent background here
+        // sits directly over the solid red delete button in the ZStack
+        // below, so its blur lets red bleed through across the whole row
+        // at rest, not just the swiped-open portion.
+        .background(Color(uiColor: .systemBackground))
         .offset(x: dragOffset)
-        .gesture(
+        // `content` is itself a `Button` (tap-to-connect) -- a plain
+        // `.gesture()` here never gets a chance to recognize because the
+        // nested button's own tap recognizer claims the touch first, so
+        // swiping did nothing at all. `.highPriorityGesture` gives the drag
+        // first refusal: once it crosses `minimumDistance` it wins and the
+        // button's tap is cancelled; a touch that never moves that far
+        // still falls through to the button as an ordinary tap.
+        .highPriorityGesture(
           DragGesture(minimumDistance: 10)
             .onChanged { value in
               dragOffset = min(0, max(-deleteButtonWidth, value.translation.width))
