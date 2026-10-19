@@ -3,7 +3,7 @@ import Testing
 @testable import ModebiCore
 
 struct PortraitProfileTests {
-  @Test func savedHostUsesConservativeRemotePortraitFramebuffer() {
+  @Test func savedHostWithNoLiveViewportFallsBackToConservativeFramebuffer() {
     let host = HostProfile(displayName: "Potna", host: "potna.local", username: "bud")
     let profile = RDPConnectionProfile(savedHost: host)
     let draft = FreeRDPBookmarkDraft(profile: profile, password: "test")
@@ -15,11 +15,19 @@ struct PortraitProfileTests {
     #expect(profile.host == host.host)
   }
 
-  @Test func explicitSavedHostGeometrySurvivesRoundTripAndSelection() throws {
+  @Test func savedHostWithNoExplicitSizeUsesLiveViewerPixelSize() {
+    let host = HostProfile(displayName: "Potna", host: "potna.local", username: "bud")
+    let profile = RDPConnectionProfile(savedHost: host, viewerPixelSize: (width: 1170, height: 2460))
+
+    #expect(profile.preferredWidth == 1170)
+    #expect(profile.preferredHeight == 2460)
+  }
+
+  @Test func explicitSavedHostGeometrySurvivesRoundTripAndSelectionEvenWithViewerPixelSize() throws {
     let host = HostProfile(displayName: "Custom", host: "ubuntu.local", username: "bud",
                            preferredWidth: 1600, preferredHeight: 900)
     let restored = try JSONDecoder().decode(HostProfile.self, from: JSONEncoder().encode(host))
-    let profile = RDPConnectionProfile(savedHost: restored)
+    let profile = RDPConnectionProfile(savedHost: restored, viewerPixelSize: (width: 1170, height: 2460))
     #expect(profile.preferredWidth == 1600)
     #expect(profile.preferredHeight == 900)
   }

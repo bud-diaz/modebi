@@ -20,7 +20,11 @@
 @interface ModebiFreeRDPDiagnosticSessionViewController ()
 {
 	UIView *_modebiControlBar;
-	UIView *_modebiControlBarHandle;
+	UIView *_modebiControlBarRow;
+	UIButton *_modebiExpandButton;
+	UIButton *_modebiCollapseButton;
+	UIViewPropertyAnimator *_modebiBarAnimator;
+	UIViewPropertyAnimator *_modebiDockAnimator;
 	UIButton *_modebiKeyboardButton;
 	UIButton *_modebiUtilityButton;
 	UIButton *_modebiModeButton;
@@ -28,7 +32,10 @@
 	UIView *_modebiUtilityPad;
 	UIPanGestureRecognizer *_modebiControlBarPanRecognizer;
 	CGPoint _modebiControlBarCenter; // CGPointZero until the user drags the bar once
+	CGPoint _modebiPanStartCenter;
 	CGFloat _modebiKeyboardHeight; // 0 while the system keyboard is hidden
+	CGFloat _modebiControlBarAvailableWidth; // last safe-area width used to lay out the row
+	BOOL _modebiControlBarCollapsed;
 	BOOL _modebiUtilityPadVisible;
 	BOOL _modebiTerminal;
 }
@@ -339,56 +346,75 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	return button;
 }
 
-// The bar's own size is fixed for its lifetime (four buttons plus a grab
-// handle, laid out once); only its on-screen *position* ever changes, via
-// -modebiPositionControlBar. Kept as one bar, not independently-placed
-// buttons like the original overlay, specifically so dragging moves every
-// button together. Buttons are narrower than the original three-button bar
-// (72pt vs. 96pt) specifically so a fourth -- the mode control -- fits
-// without the bar growing wider than a phone's own screen.
+// One material surface carries both states; the gesture belongs to the surface
+// so the collapsed button stays draggable without a separate grab handle.
 - (void)modebiInstallOverlayControls
 {
-	CGFloat buttonWidth = 72.0;
+	CGFloat barWidth = MIN(304.0, MAX(44.0, self.view.bounds.size.width - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right));
+	_modebiControlBarAvailableWidth = barWidth;
+	CGFloat barHeight = 52.0;
+	_modebiControlBarCollapsed = [[NSUserDefaults standardUserDefaults] boolForKey:@"ui.control_bar_collapsed"];
+	UIVisualEffectView *material = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+	_modebiControlBar = material;
+	[_modebiControlBar setFrame:CGRectMake(0, 0, _modebiControlBarCollapsed ? 44.0 : barWidth,
+	                                           _modebiControlBarCollapsed ? 44.0 : barHeight)];
+	[_modebiControlBar layer].cornerRadius = _modebiControlBarCollapsed ? 22.0 : 26.0;
+	[_modebiControlBar setClipsToBounds:YES];
+	UIView *content = [material contentView];
+	_modebiControlBarRow = [[UIView alloc] initWithFrame:CGRectMake(0, 0, barWidth, barHeight)];
+	[content addSubview:_modebiControlBarRow];
+	CGFloat gap = 4.0;
+	CGFloat buttonWidth = (barWidth - 12.0 - 32.0 - gap * 4.0) / 4.0;
 	CGFloat buttonHeight = 40.0;
-	CGFloat gap = 8.0;
-	CGFloat handleHeight = 5.0;
-	CGFloat handleGap = 6.0;
-	CGFloat barWidth = buttonWidth * 4.0 + gap * 3.0;
-	CGFloat barHeight = handleHeight + handleGap + buttonHeight;
-
-	_modebiControlBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, barWidth, barHeight)];
-	[_modebiControlBar setBackgroundColor:[UIColor clearColor]];
-
-	_modebiControlBarHandle = [[UIView alloc] initWithFrame:CGRectMake((barWidth - 44.0) / 2.0, 0, 44.0, handleHeight)];
-	[_modebiControlBarHandle setBackgroundColor:[[UIColor whiteColor] colorWithAlphaComponent:0.6]];
-	[[_modebiControlBarHandle layer] setCornerRadius:handleHeight / 2.0];
-	[_modebiControlBarHandle setUserInteractionEnabled:YES];
-	[_modebiControlBar addSubview:_modebiControlBarHandle];
+	CGFloat y = 6.0;
 
 	_modebiControlBarPanRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self
 	                                                                         action:@selector(modebiControlBarPanned:)];
-	[_modebiControlBarHandle addGestureRecognizer:_modebiControlBarPanRecognizer];
+	[_modebiControlBar addGestureRecognizer:_modebiControlBarPanRecognizer];
 
 	_modebiKeyboardButton = [[self modebiOverlayButtonWithTitle:@"Keyboard"
 	                                                   action:@selector(modebiToggleKeyboard:)] retain];
-	[_modebiKeyboardButton setFrame:CGRectMake(0, handleHeight + handleGap, buttonWidth, buttonHeight)];
-	[_modebiControlBar addSubview:_modebiKeyboardButton];
+	[[_modebiKeyboardButton titleLabel] setFont:[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold]];
+	[_modebiKeyboardButton setFrame:CGRectMake(6.0, y, buttonWidth, buttonHeight)];
+	[_modebiControlBarRow addSubview:_modebiKeyboardButton];
 
 	_modebiUtilityButton = [[self modebiOverlayButtonWithTitle:@"Keys"
 	                                                   action:@selector(modebiToggleUtilityPad:)] retain];
-	[_modebiUtilityButton setFrame:CGRectMake(buttonWidth + gap, handleHeight + handleGap, buttonWidth, buttonHeight)];
-	[_modebiControlBar addSubview:_modebiUtilityButton];
+	[_modebiUtilityButton setFrame:CGRectMake(6.0 + buttonWidth + gap, y, buttonWidth, buttonHeight)];
+	[_modebiControlBarRow addSubview:_modebiUtilityButton];
 
 	_modebiModeButton = [[self modebiOverlayButtonWithTitle:[self modebiModeButtonTitle]
 	                                                  action:@selector(modebiTapModeButton:)] retain];
 	[[_modebiModeButton titleLabel] setFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
-	[_modebiModeButton setFrame:CGRectMake((buttonWidth + gap) * 2.0, handleHeight + handleGap, buttonWidth, buttonHeight)];
-	[_modebiControlBar addSubview:_modebiModeButton];
+	[_modebiModeButton setFrame:CGRectMake(6.0 + (buttonWidth + gap) * 2.0, y, buttonWidth, buttonHeight)];
+	[_modebiControlBarRow addSubview:_modebiModeButton];
 
 	_modebiCloseButton = [[self modebiOverlayButtonWithTitle:@"End"
 	                                                action:@selector(modebiEndSession:)] retain];
-	[_modebiCloseButton setFrame:CGRectMake((buttonWidth + gap) * 3.0, handleHeight + handleGap, buttonWidth, buttonHeight)];
-	[_modebiControlBar addSubview:_modebiCloseButton];
+	[_modebiCloseButton setFrame:CGRectMake(6.0 + (buttonWidth + gap) * 3.0, y, buttonWidth, buttonHeight)];
+	[_modebiControlBarRow addSubview:_modebiCloseButton];
+	for (UIButton *button in @[_modebiKeyboardButton, _modebiUtilityButton, _modebiModeButton, _modebiCloseButton])
+		[button setBackgroundColor:[UIColor clearColor]];
+
+	_modebiCollapseButton = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
+	[_modebiCollapseButton setImage:[UIImage systemImageNamed:@"chevron.compact.down"] forState:UIControlStateNormal];
+	[_modebiCollapseButton setTintColor:[UIColor whiteColor]];
+	[_modebiCollapseButton setFrame:CGRectMake(barWidth - 38.0, 4.0, 32.0, 44.0)];
+	[_modebiCollapseButton setAccessibilityLabel:@"Collapse session controls"];
+	[_modebiCollapseButton addTarget:self action:@selector(modebiCollapseControlBar:) forControlEvents:UIControlEventTouchUpInside];
+	[_modebiControlBarRow addSubview:_modebiCollapseButton];
+
+	_modebiExpandButton = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
+	[_modebiExpandButton setImage:[UIImage systemImageNamed:@"rectangle.expand.vertical"] forState:UIControlStateNormal];
+	[_modebiExpandButton setTintColor:[UIColor whiteColor]];
+	[_modebiExpandButton setFrame:CGRectMake(0, 0, 44.0, 44.0)];
+	[_modebiExpandButton setAccessibilityLabel:@"Expand session controls"];
+	[_modebiExpandButton addTarget:self action:@selector(modebiExpandControlBar:) forControlEvents:UIControlEventTouchUpInside];
+	[content addSubview:_modebiExpandButton];
+	[_modebiControlBarRow setAlpha:_modebiControlBarCollapsed ? 0.0 : 1.0];
+	[_modebiExpandButton setAlpha:_modebiControlBarCollapsed ? 1.0 : 0.0];
+	[_modebiControlBarRow setUserInteractionEnabled:!_modebiControlBarCollapsed];
+	[_modebiExpandButton setUserInteractionEnabled:_modebiControlBarCollapsed];
 
 	[self.view addSubview:_modebiControlBar];
 	[self modebiPositionControlBar];
@@ -408,6 +434,88 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	                                          selector:@selector(modebiKeyboardWillHide:)
 	                                              name:UIKeyboardWillHideNotification
 	                                            object:nil];
+}
+
+- (void)modebiCollapseControlBar:(id)sender { [self modebiSetControlBarCollapsed:YES]; }
+- (void)modebiExpandControlBar:(id)sender { [self modebiSetControlBarCollapsed:NO]; }
+
+- (void)modebiStopBarAnimations
+{
+	// UIKit's model geometry may already equal the destination while the
+	// presentation layer is still in flight. Pick up at the visible frame.
+	CALayer *visible = [_modebiControlBar.layer presentationLayer];
+	CGRect bounds = visible ? visible.bounds : _modebiControlBar.bounds;
+	CGPoint center = visible ? visible.position : _modebiControlBar.center;
+	CGFloat radius = visible ? visible.cornerRadius : _modebiControlBar.layer.cornerRadius;
+	if (_modebiBarAnimator) {
+		[_modebiBarAnimator stopAnimation:YES];
+		[_modebiBarAnimator release];
+		_modebiBarAnimator = nil;
+	}
+	if (_modebiDockAnimator) {
+		[_modebiDockAnimator stopAnimation:YES];
+		[_modebiDockAnimator release];
+		_modebiDockAnimator = nil;
+	}
+	if (visible) {
+		[CATransaction begin];
+		[CATransaction setDisableActions:YES];
+		[_modebiControlBar setBounds:bounds];
+		[_modebiControlBar setCenter:center];
+		[_modebiControlBar layer].cornerRadius = radius;
+		[CATransaction commit];
+	}
+}
+
+- (void)modebiSetControlBarCollapsed:(BOOL)collapsed
+{
+	if (_modebiControlBarCollapsed == collapsed) return;
+	if (collapsed && _modebiUtilityPadVisible) [self modebiSetUtilityPadVisible:NO];
+	[self modebiStopBarAnimations];
+	_modebiControlBarCollapsed = collapsed;
+	[[NSUserDefaults standardUserDefaults] setBool:collapsed forKey:@"ui.control_bar_collapsed"];
+	[_modebiControlBarRow setUserInteractionEnabled:!collapsed];
+	[_modebiExpandButton setUserInteractionEnabled:collapsed];
+	CGFloat width = MIN(304.0, MAX(44.0, self.view.bounds.size.width - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right));
+	CGSize size = collapsed ? CGSizeMake(44.0, 44.0) : CGSizeMake(width, 52.0);
+	CGPoint center = _modebiControlBar.center;
+	center.y += (_modebiControlBar.bounds.size.height - size.height) / 2.0;
+	CGFloat minX = self.view.safeAreaInsets.left + size.width / 2.0;
+	CGFloat maxX = self.view.bounds.size.width - self.view.safeAreaInsets.right - size.width / 2.0;
+	center.x = MIN(MAX(center.x, minX), MAX(minX, maxX));
+	CGFloat bottom = MAX(self.view.safeAreaInsets.bottom, _modebiKeyboardHeight);
+	center.y = MIN(center.y, self.view.bounds.size.height - bottom - size.height / 2.0);
+	BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+	if (reduceMotion) {
+		// Reduced motion changes geometry immediately; only opacity animates.
+		[_modebiControlBar setBounds:(CGRect){CGPointZero, size}];
+		[_modebiControlBar setCenter:center];
+		[_modebiControlBar layer].cornerRadius = size.height / 2.0;
+	}
+	id<UITimingCurveProvider> timing = reduceMotion
+		? [[[UICubicTimingParameters alloc] initWithAnimationCurve:UIViewAnimationCurveEaseInOut] autorelease]
+		: [[[UISpringTimingParameters alloc] initWithDampingRatio:1.0] autorelease];
+	_modebiBarAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:reduceMotion ? 0.18 : 0.36 timingParameters:timing];
+	[_modebiBarAnimator addAnimations:^{
+		if (!reduceMotion) {
+			[_modebiControlBar setBounds:(CGRect){CGPointZero, size}];
+			[_modebiControlBar setCenter:center];
+			[_modebiControlBar layer].cornerRadius = size.height / 2.0;
+		}
+		[_modebiControlBarRow setAlpha:collapsed ? 0.0 : 1.0];
+		[_modebiExpandButton setAlpha:collapsed ? 1.0 : 0.0];
+	}];
+	[_modebiBarAnimator addCompletion:^(UIViewAnimatingPosition position) {
+		if (position == UIViewAnimatingPositionEnd && _modebiControlBarCollapsed == collapsed) {
+			UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+			[feedback impactOccurred];
+			[feedback release];
+			_modebiControlBarCenter = _modebiControlBar.center;
+		}
+		[_modebiBarAnimator release];
+		_modebiBarAnimator = nil;
+	}];
+	[_modebiBarAnimator startAnimation];
 }
 
 - (UIButton *)modebiUtilityKeyButtonWithTitle:(NSString *)title tag:(NSInteger)tag action:(SEL)action
@@ -549,7 +657,8 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	CGFloat maxX = self.view.bounds.size.width - insets.right - barSize.width / 2.0;
 	CGFloat minY = insets.top + barSize.height / 2.0;
 	CGFloat maxY = self.view.bounds.size.height - bottomInset - barSize.height / 2.0;
-	return CGPointMake(MIN(MAX(center.x, minX), maxX), MIN(MAX(center.y, minY), maxY));
+	return CGPointMake(MIN(MAX(center.x, minX), MAX(minX, maxX)),
+	                   MIN(MAX(center.y, minY), MAX(minY, maxY)));
 }
 
 // Anchored to wherever the control bar currently is (directly above it,
@@ -620,19 +729,45 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 
 - (void)modebiControlBarPanned:(UIPanGestureRecognizer *)recognizer
 {
-	CGPoint translation = [recognizer translationInView:self.view];
-	CGPoint base = CGPointEqualToPoint(_modebiControlBarCenter, CGPointZero)
-		? [self modebiDefaultControlBarCenter]
-		: _modebiControlBarCenter;
-	CGPoint candidate = CGPointMake(base.x + translation.x, base.y + translation.y);
-	[_modebiControlBar setCenter:[self modebiClampedControlBarCenter:candidate]];
-	if (_modebiUtilityPadVisible)
-		[self modebiPositionUtilityPad];
-
-	if (recognizer.state == UIGestureRecognizerStateEnded || recognizer.state == UIGestureRecognizerStateCancelled)
-	{
-		_modebiControlBarCenter = _modebiControlBar.center;
+	if (recognizer.state == UIGestureRecognizerStateBegan) {
+		[self modebiStopBarAnimations];
+		_modebiPanStartCenter = _modebiControlBar.center;
 		[recognizer setTranslation:CGPointZero inView:self.view];
+	}
+	if (recognizer.state == UIGestureRecognizerStateChanged) {
+		CGPoint translation = [recognizer translationInView:self.view];
+		CGPoint candidate = CGPointMake(_modebiPanStartCenter.x + translation.x,
+		                                 _modebiPanStartCenter.y + translation.y);
+		[_modebiControlBar setCenter:[self modebiClampedControlBarCenter:candidate]];
+		if (_modebiUtilityPadVisible) [self modebiPositionUtilityPad];
+	}
+	if (recognizer.state == UIGestureRecognizerStateEnded || recognizer.state == UIGestureRecognizerStateCancelled) {
+		CGPoint velocity = recognizer.state == UIGestureRecognizerStateCancelled ? CGPointZero : [recognizer velocityInView:self.view];
+		CGFloat projectedX = _modebiControlBar.center.x + (velocity.x / 1000.0) * 0.998 / (1.0 - 0.998);
+		CGPoint left = [self modebiClampedControlBarCenter:CGPointMake(-CGFLOAT_MAX, CGFLOAT_MAX)];
+		CGPoint right = [self modebiClampedControlBarCenter:CGPointMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+		CGPoint target = CGPointMake(fabs(projectedX - left.x) <= fabs(projectedX - right.x) ? left.x : right.x, left.y);
+		CGPoint start = _modebiControlBar.center;
+		_modebiControlBarCenter = target;
+		if (UIAccessibilityIsReduceMotionEnabled()) {
+			[_modebiControlBar setCenter:target];
+			[self modebiPositionUtilityPad];
+			return;
+		}
+		CGVector initialVelocity = CGVectorMake(velocity.x / MAX(fabs(target.x - start.x), 1.0),
+		                                        velocity.y / MAX(fabs(target.y - start.y), 1.0));
+		UISpringTimingParameters *timing = [[UISpringTimingParameters alloc] initWithDampingRatio:1.0 initialVelocity:initialVelocity];
+		_modebiDockAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.4 timingParameters:timing];
+		[_modebiDockAnimator addAnimations:^{
+			[_modebiControlBar setCenter:target];
+			if (_modebiUtilityPadVisible) [self modebiPositionUtilityPad];
+		}];
+		[_modebiDockAnimator addCompletion:^(UIViewAnimatingPosition position) {
+			[_modebiDockAnimator release];
+			_modebiDockAnimator = nil;
+		}];
+		[_modebiDockAnimator startAnimation];
+		[timing release];
 	}
 }
 
@@ -647,9 +782,30 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[self modebiRecord:@"[ModebiRDPDebug] overlayReady file=Documents/ModebiRDPDebug.log controls=keyboard,end,draggable"];
 }
 
+// Reflow fixed-frame buttons only when the available safe-area width changes.
+// The material's bounds animate during collapse, so do not mistake those
+// intermediate widths for a rotation and interrupt the transition.
+- (void)modebiRelayoutControlBarForWidthChange
+{
+	CGFloat width = MIN(304.0, MAX(44.0, self.view.bounds.size.width - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right));
+	if (fabs(width - _modebiControlBarAvailableWidth) < 0.5) return;
+	[self modebiStopBarAnimations];
+	_modebiControlBarAvailableWidth = width;
+	if (!_modebiControlBarCollapsed)
+		[_modebiControlBar setBounds:CGRectMake(0, 0, width, 52.0)];
+	[_modebiControlBarRow setFrame:CGRectMake(0, 0, width, 52.0)];
+	CGFloat gap = 4.0;
+	CGFloat buttonWidth = (width - 12.0 - 32.0 - gap * 4.0) / 4.0;
+	NSArray *buttons = @[_modebiKeyboardButton, _modebiUtilityButton, _modebiModeButton, _modebiCloseButton];
+	for (NSUInteger index = 0; index < [buttons count]; index++)
+		[[buttons objectAtIndex:index] setFrame:CGRectMake(6.0 + index * (buttonWidth + gap), 6.0, buttonWidth, 40.0)];
+	[_modebiCollapseButton setFrame:CGRectMake(width - 38.0, 4.0, 32.0, 44.0)];
+}
+
 - (void)viewDidLayoutSubviews
 {
 	[super viewDidLayoutSubviews];
+	[self modebiRelayoutControlBarForWidthChange];
 	[self modebiPositionControlBar];
 	[self modebiPositionUtilityPad];
 }
@@ -657,8 +813,11 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 - (void)dealloc
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[self modebiStopBarAnimations];
 	[_modebiControlBarPanRecognizer release];
-	[_modebiControlBarHandle release];
+	[_modebiControlBarRow release];
+	[_modebiExpandButton release];
+	[_modebiCollapseButton release];
 	[_modebiControlBar release];
 	[_modebiKeyboardButton release];
 	[_modebiUtilityButton release];
@@ -698,8 +857,8 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 		[self modebiPositionUtilityPad];
 	[_modebiUtilityPad setHidden:!visible];
 	[_modebiUtilityButton setBackgroundColor:visible
-	                                        ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.85]
-	                                        : [[UIColor blackColor] colorWithAlphaComponent:0.72]];
+	                                        ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.55]
+	                                        : [UIColor clearColor]];
 	if (visible)
 		[self.view bringSubviewToFront:_modebiUtilityPad];
 }

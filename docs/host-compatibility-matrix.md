@@ -259,16 +259,110 @@ line appears promptly on backgrounding.
 - **Result: PASS for what was tested.** Tap, one-finger drag, two-finger
   pinch, and live mode switching all work on 3390 with the rewritten
   from-the-first-finger contact tracker and the mode-aware gesture gating.
-- **Not tested, do not claim:** the independent `modebi-phone` session
-  (port 3389) -- unlike Track B Phase 1 above, this round was not re-run on
-  3389. Also untested this round: double-tap, long-press/context-menu,
-  native kinetic scrolling in a touch-aware app, the labeled absolute-mouse
-  fallback path (forcing RDPEI off), keyboard focus/typing under Direct
-  Touch, and behavior across an orientation change. The native-Xcode
-  target remains entirely unevaluated, same as every prior entry -- its
-  `RDPSessionViewController.h`/`RDPSession.h` resolve to a sibling
-  `freerdp-ios-spike` checkout that isn't present in the agent's
-  environment and was never built there.
+- **Not tested this round, do not claim beyond this:** double-tap,
+  long-press/context-menu, native kinetic scrolling in a touch-aware app,
+  the labeled absolute-mouse fallback path (forcing RDPEI off), keyboard
+  focus/typing under Direct Touch, and behavior across an orientation
+  change. The native-Xcode target remains entirely unevaluated, same as
+  every prior entry -- its `RDPSessionViewController.h`/`RDPSession.h`
+  resolve to a sibling `freerdp-ios-spike` checkout that isn't present in
+  the agent's environment and was never built there.
+
+### 2026-10-18 — Direct Touch independent `modebi-phone` session (3389): PASS
+
+- Closes this file's own "not tested" gap from the entry immediately
+  above, same day, same build/install, same physical iPhone. Bud tested
+  the independent `modebi-phone` remote-login session (port 3389, not the
+  mirrored `bud` account) with the same gesture set as the 3390 pass above
+  and reported "everything checks out."
+- **Result: PASS on both sessions now.** Direct Touch tap/drag/pinch and
+  live mode-switching are confirmed working on both the mirrored (3390)
+  and independent `modebi-phone` (3389) GRD sessions on this host. The
+  remaining untested items from the entry above (double-tap, long-press,
+  kinetic scroll, the forced-fallback path, keyboard-under-Direct-Touch,
+  rotation, native-Xcode) are unchanged by this entry.
+
+### 2026-10-18 — greybar-workaround Track A: safe-area-aware viewport + dynamic resolution (code + build/test verification only; device acceptance NOT yet run)
+
+Implements Track A of `docs/2026-10-18_184858-modebi-greybar-toolbar-redesign-plan.md`
+(itself implementing `docs/greybar-workaround.md`'s viewport/resolution asks). Track B
+(collapsible floating toolbar) is separate, parallel work on different files.
+
+- Root-caused two real bugs rather than taking the doc's framing on faith: (1) the top
+  session toolbar (`_session_toolbar`, vendored `RDPSessionView.xib`) was visible by
+  default and the scrollview was sized to the *full* view bounds, so it was literally
+  overlapping/hiding the top ~44pt+safe-area of remote content rather than just sitting
+  above it; (2) for a normal saved-profile connect, the requested RDP resolution never
+  came from the native viewport-aware `sizeForFitScreenForSession:` at all -- `RDPSession.mm`'s
+  `-connect` only consults it when `FreeRDP_DesktopWidth/Height` is still `0`, and
+  `RDPConnectionProfile`/`FreeRDPBookmarkDraft` always set an explicit non-zero size
+  (falling back to `RDPModels.swift`'s now-renamed `fallbackPortraitWidth/Height` static
+  constant) -- so the real fix had to be Swift-side, not just native UIKit layout.
+- `RDPSessionViewController.mm` (mirrored byte-for-byte into `apps/ios/Modebi/RDP/Bridge/`):
+  new `-modebiTopSafeInset`/`-modebiViewerFrame` shared by `-viewDidLayoutSubviews`
+  (scrollview now sized to the region below the toolbar and above the bottom safe area,
+  not the full view), `-showSessionToolbar:` (toolbar show/hide now animates the
+  viewport's frame in the same animation block, re-fitting at completion), and
+  `-sizeForFitScreenForSession:`/`-modebiPhonePixelsForViewSize:` (both now measure the
+  viewer frame instead of the full screen; the latter's magnitude now actually derives
+  from the passed-in size rather than always re-deriving from `screen.nativeBounds`
+  regardless of what was passed, which is what let the old "two physical pixels per
+  virtual desktop pixel" halving silently ignore any safe-area/toolbar reduction before).
+- `RDPModels.swift`: `portraitWidth`/`portraitHeight` renamed to `fallbackPortraitWidth`/
+  `fallbackPortraitHeight` and now genuinely a *last-resort* fallback -- `init(savedHost:viewerPixelSize:)`
+  takes an optional live viewer size in physical pixels, preferred over the static
+  fallback. New `ModebiUI/App/ModebiViewportMetrics.swift` (`@MainActor`) computes that
+  live size from `UIScreen`/`UIWindowScene.keyWindow`/safe-area insets using the doc's own
+  formula, wired into the one real call site (`ModebiAppState.connectToSavedHostIfNeeded()`).
+- **Verified:** `python3 -m pytest scripts/tests` (8/8) and `python3 scripts/validate_structure.py`
+  (`VALIDATION_OK warnings=0`) green. `ModebiCore`'s full suite green via Docker's
+  `swift:6.0-noble` (99/99, including the updated/added `PortraitProfileTests` cases).
+  `scripts/linux-cross/assemble-modebi-app.sh`: the ObjC++ bridge (including this entry's
+  changes) compiles clean (pre-existing-pattern warnings only, same
+  `-Wincomplete-implementation`/category-vs-primary-class pairing every other private
+  method declared in the `()` extension and implemented in the `(Private)` category
+  already gets in this file -- not new). The full app assembly's later Swift step
+  currently fails, but only on `DesktopView.swift`'s `ControlClusterSizeKey` (Hermes's
+  concurrent, in-progress Track B edit in the same shared working tree, unrelated to any
+  file this entry touches) -- confirmed by stashing this entry's changes and reproducing a
+  clean build, then re-applying and seeing the identical Track-B-only failure.
+- **Not done, and explicitly not claimed:** no device install or on-screen verification
+  that the remote desktop now begins directly under the toolbar and ends at the home
+  indicator with no letterboxing, and no rotation re-check. Per the plan, device
+  acceptance needs a full `xtool install` pass, which needs Track B's concurrent edits to
+  at least compile first since they share the same app target.
+
+### 2026-10-18 — Track B floating toolbar (code/build gate only)
+
+- Implemented the native live-session control bar as a persisted expanded-by-default material capsule with a 44pt collapsed button, explicit collapse control, reduced-motion-aware spring/crossfade, utility-pad dismissal, and velocity-projected snap to either horizontal edge at the keyboard/safe-area-clamped bottom. Its two bridge source copies are byte-identical.
+- The SwiftUI pre-connect Desktop cluster also persists the collapsed state under `ui.control_bar_collapsed`, provides an expandable single material button, keeps shortcuts/mode/session controls in the expanded state, and uses an edge-snap drag gesture with a reduced-motion fallback. It is not the live-session controller.
+- Verification: `scripts/linux-cross/assemble-modebi-app.sh` produced an assembled `.app`; `/usr/bin/python3 -m pytest scripts/tests` passed after implementation. These are code/build gates, **not on-device acceptance**.
+- Device gate still open: `xtool devices` timed out during this run. Do not claim collapse/expand, left/right flick docking near the home indicator, keyboard avoidance, or visual/material quality verified on an iPhone until an install and live session are exercised. Track A viewport/resolution behavior is separate and not covered by this entry.
+
+### 2026-10-18 — greybar-workaround Tracks A+B: first live on-device look (PASS on layout/rendering; collapse/drag interaction confirmed in a follow-up pass, see below)
+
+- Rebuilt via `scripts/linux-cross/assemble-modebi-app.sh` with both tracks' changes merged
+  (Track A's viewport/resolution fix + Track B's toolbar redesign landed in the same shared
+  working tree) and installed with `xtool install` to Bud's iPhone 14
+  (`CJ's iPhone (2)`, `00008110-000974400A23A01E`). Build succeeded clean, no code review
+  needed first since both tracks' own code/build gates were already green.
+- Bud connected a saved desktop (Firefox open on the Ubuntu host) and confirmed by
+  screenshot: the remote desktop content now begins directly below the top session toolbar
+  (status bar/clock/screen-share indicator) with no content hidden behind it -- Track A's
+  core ask. The bottom floating control bar renders as the redesigned translucent material
+  capsule (Keyboard / Keys / Mouse / End + a new collapse chevron), docked near the bottom,
+  not the old flat-black four-button bar -- Track B's core visual ask. Bud's words: "Looks
+  good."
+- **Follow-up, same device/build, Bud's own report:** tapping the chevron collapses the bar
+  to the single button, and that choice persists across reconnects (confirms the
+  `ui.control_bar_collapsed`-style persisted state actually round-trips on-device, not just
+  in code). Flicking the bar docks it to the nearest edge rather than leaving it wherever it
+  was released, confirming the velocity-projected snap -- not just a plain drag-and-drop.
+- **Closing follow-up, same device/build, Bud's own report:** keyboard-clamping (the docked/
+  collapsed bar still clamps above the system keyboard rather than sliding under it) and
+  rotation both work as expected. No open gaps remain against
+  `docs/2026-10-18_184858-modebi-greybar-toolbar-redesign-plan.md`'s device-acceptance bar for
+  either track.
 
 ## Test notes template
 

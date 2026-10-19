@@ -19,16 +19,18 @@ public enum RDPConnectionSecurity: Int, CaseIterable, Equatable, Sendable, Codab
 }
 
 public struct RDPConnectionProfile: Equatable, Sendable, Codable {
-  /// Remote framebuffer request, not the phone's point or pixel dimensions.
-  /// Fixed to the modebi-phone account's dedicated portrait session --
-  /// deliberately not dynamic, see Track C's separate `/v1/display/mode`
-  /// feature for the mirrored-session case. Derived from the iPhone 14's
-  /// native pixel resolution (1170x2532 at 3x scale) minus the rounded
-  /// display's safe area so the remote desktop doesn't render under the
-  /// status bar/home indicator: 44pt top + 34pt bottom = 78pt, * 3x scale =
-  /// 234px removed from the height.
-  public static let portraitWidth = 1170
-  public static let portraitHeight = 2298
+  /// Last-resort remote framebuffer request for a saved host with no
+  /// explicit size, used only when no live on-device viewport metrics are
+  /// available to `init(savedHost:viewerPixelSize:)` -- this package has no
+  /// UIKit (it's exercised on Linux, see `PortraitProfileTests`), so it
+  /// cannot measure the real screen/safe-area/toolbar itself. Real callers
+  /// on-device (`ModebiUI`'s `ModebiAppState`) always pass `viewerPixelSize`
+  /// instead. Value kept as the iPhone 14's own native pixel resolution
+  /// (1170x2532 at 3x scale) minus a conservative safe-area/toolbar
+  /// allowance, purely as a plausible fallback -- not a claim about any
+  /// particular device.
+  public static let fallbackPortraitWidth = 1170
+  public static let fallbackPortraitHeight = 2298
   public var host: String
   public var port: Int
   public var username: String
@@ -55,16 +57,27 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     self.security = security
   }
 
-  /// Selects a conservative portrait request for older hosts without replacing
-  /// explicit saved dimensions. The server may still retain its physical size.
-  public init(savedHost: HostProfile) {
+  /// Selects a portrait request for hosts without an explicit saved size,
+  /// never replacing explicit saved dimensions. The server may still retain
+  /// its physical size.
+  ///
+  /// - Parameter viewerPixelSize: the actual on-screen viewer's size in
+  ///   physical pixels -- i.e. the live device screen minus the session
+  ///   toolbar and safe-area insets, matching
+  ///   `RDPSessionViewController.mm`'s own `modebiViewerFrame` on the native
+  ///   side. UIKit-only callers (`ModebiUI`) should always pass this so the
+  ///   requested framebuffer matches whichever device is actually connected;
+  ///   omitted only by this package's own Linux tests and any caller with no
+  ///   live view hierarchy yet, which fall back to `fallbackPortraitWidth`/
+  ///   `fallbackPortraitHeight`.
+  public init(savedHost: HostProfile, viewerPixelSize: (width: Int, height: Int)? = nil) {
     self.init(
       host: savedHost.host,
       port: savedHost.rdpPort,
       username: savedHost.username,
       displayName: savedHost.displayName,
-      preferredWidth: savedHost.preferredWidth ?? Self.portraitWidth,
-      preferredHeight: savedHost.preferredHeight ?? Self.portraitHeight,
+      preferredWidth: savedHost.preferredWidth ?? viewerPixelSize?.width ?? Self.fallbackPortraitWidth,
+      preferredHeight: savedHost.preferredHeight ?? viewerPixelSize?.height ?? Self.fallbackPortraitHeight,
       security: savedHost.security
     )
   }

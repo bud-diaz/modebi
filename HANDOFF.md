@@ -129,17 +129,36 @@ recognizer and only enables RDPEI forwarding once transport is confirmed
 native (UIKit isn't buildable on Linux, so these are structural/text
 assertions over the `.mm`/`.h` sources, not behavioral UIKit tests).
 
+Bud separately re-tested the same gesture set (tap/drag/pinch/mode-switch)
+on the independent `modebi-phone` session (port 3389), same build, same
+device: "everything checks out." See
+`docs/host-compatibility-matrix.md`'s second 2026-10-18 entry. Both GRD
+sessions on this host are now confirmed for that gesture set.
+
 **Still not done, and explicitly not claimed** (see
-`docs/host-compatibility-matrix.md`'s 2026-10-18 entry for the up-to-date
-list): the independent `modebi-phone` session (port 3389) was not
-re-tested with this rewrite; double-tap, long-press/context-menu, native
-kinetic scroll in a touch-aware app, the labeled absolute-mouse fallback
-path (forcing RDPEI off), keyboard focus/typing under Direct Touch, and
-post-rotation accuracy are all untested this round. The keyboard/viewport
+`docs/host-compatibility-matrix.md`'s 2026-10-18 entries for the
+up-to-date list): double-tap, long-press/context-menu, native kinetic
+scroll in a touch-aware app, the labeled absolute-mouse fallback path
+(forcing RDPEI off), keyboard focus/typing under Direct Touch, and
+post-rotation accuracy are all untested. The keyboard/viewport
 integration in Phase 4 of the plan was audited (RDPKeyboard's
 scancode+Unicode path, AdvancedKeyboardView's arrows/function
 keys/forward-delete, the overlay's utility pad) and found already
 adequate; no code changes were made there.
+
+## 2026-10-18 Saved Desktops swipe-to-delete fix
+
+Unrelated one-off bug report: swiping a row in `SavedDesktopsView` showed a
+plain red gradient and nothing was deletable. Two independent bugs in
+`SwipeToDeleteRow`: the content row's `.background(.regularMaterial)` is
+translucent and sat directly over the solid red delete button in the
+`ZStack`, letting red bleed through the whole row at rest; and the content
+row is itself a `Button` (tap-to-connect), so a plain `.gesture()` never
+got priority over the nested button's own tap recognizer and swiping did
+nothing at all. Fixed with an opaque `Color(uiColor: .systemBackground)`
+and `.highPriorityGesture()`. Verified against the real iOS SDK
+(`swift build --build-system swiftbuild --triple arm64-apple-ios`) and
+confirmed working live on-device by Bud.
 
 ## Current status
 

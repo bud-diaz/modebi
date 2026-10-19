@@ -210,7 +210,10 @@ public final class ModebiAppState {
     let state = connectionCoordinator.state
     guard state != .connected, state != .connecting else { return }
     guard let password = try? credentialStore.readPassword(for: hostProfile.id) else { return }
-    let profile = RDPConnectionProfile(savedHost: hostProfile)
+    let profile = RDPConnectionProfile(
+      savedHost: hostProfile,
+      viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
+    )
     await connect(profile, password: password)
   }
 }

@@ -5,8 +5,12 @@ import UIKit
 struct DesktopView: View {
   @Environment(ModebiAppState.self) private var appState
   @State private var isPresentingAddDesktop = false
+  @AppStorage("ui.control_bar_collapsed") private var isControlClusterCollapsed = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var controlClusterOffset: CGSize = .zero
   @State private var controlClusterDragOffset: CGSize = .zero
+  @State private var controlClusterSize: CGSize = .zero
+  @State private var controlAreaSize: CGSize = .zero
 
   var body: some View {
     NavigationStack {
@@ -32,13 +36,21 @@ struct DesktopView: View {
             }
             .padding()
           }
-        } else {
-          controlCluster
-            .padding(.bottom, 24)
-            .offset(
-              x: controlClusterOffset.width + controlClusterDragOffset.width,
-              y: controlClusterOffset.height + controlClusterDragOffset.height
-            )
+        }
+      }
+      .overlay {
+        if appState.connectionCoordinator.state != .disconnected {
+          GeometryReader { geometry in
+            controlCluster
+              .background {
+                GeometryReader { cluster in
+                  Color.clear.preference(key: ControlClusterSizeKey.self, value: cluster.size)
+                }
+              }
+              .onPreferenceChange(ControlClusterSizeKey.self) { controlClusterSize = $0 }
+              .position(clusterPosition(in: geometry.size))
+              .onChange(of: geometry.size, initial: true) { _, size in controlAreaSize = size }
+          }
         }
       }
       .navigationTitle("Desktop")
@@ -52,19 +64,45 @@ struct DesktopView: View {
   }
 
   private var controlCluster: some View {
-    VStack(spacing: 8) {
-      dragHandle
-      KeyboardToolbar(
-        onSendShortcut: sendShortcut,
-        onToggleKeyboard: showKeyboard
-      )
-      DesktopToolbar(
-        inputMode: inputModeBinding,
-        sessionControlSupport: appState.companionCoordinator.capabilities?.sessionControl,
-        onKeyboard: showKeyboard,
-        onDisconnect: disconnect
-      )
+    Group {
+      if isControlClusterCollapsed {
+        Button(action: toggleControlCluster) {
+          Image(systemName: "rectangle.expand.vertical")
+            .font(.system(size: 18, weight: .semibold))
+            .frame(width: 44, height: 44)
+            .background(.thinMaterial, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Expand desktop controls")
+        // A simultaneous drag lets the glyph remain a real, tappable button.
+        .simultaneousGesture(clusterDragGesture)
+      } else {
+        VStack(spacing: 8) {
+          HStack(spacing: 4) {
+            dragHandle
+            Button(action: toggleControlCluster) {
+              Image(systemName: "chevron.down")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .background(.thinMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Collapse desktop controls")
+          }
+          KeyboardToolbar(
+            onSendShortcut: sendShortcut,
+            onToggleKeyboard: showKeyboard
+          )
+          DesktopToolbar(
+            inputMode: inputModeBinding,
+            sessionControlSupport: appState.companionCoordinator.capabilities?.sessionControl,
+            onKeyboard: showKeyboard,
+            onDisconnect: disconnect
+          )
+        }
+      }
     }
+    .transition(.opacity)
   }
 
   /// A dedicated grab handle, not the whole cluster -- a `DragGesture`
@@ -79,19 +117,58 @@ struct DesktopView: View {
       .frame(width: 44, height: 5)
       .padding(10)
       .contentShape(Rectangle())
-      .gesture(
-        DragGesture()
-          .onChanged { value in controlClusterDragOffset = value.translation }
-          .onEnded { value in
-            controlClusterOffset = clampedOffset(
-              CGSize(
-                width: controlClusterOffset.width + value.translation.width,
-                height: controlClusterOffset.height + value.translation.height
-              )
-            )
-            controlClusterDragOffset = .zero
-          }
-      )
+      .gesture(clusterDragGesture)
+  }
+
+  private var clusterDragGesture: some Gesture {
+    DragGesture(minimumDistance: 10)
+      .onChanged { value in controlClusterDragOffset = value.translation }
+      .onEnded { value in
+        // GeometryReader's live bounds account for rotation and the software
+        // keyboard. Snap horizontally to the edge nearest the projected end.
+        let bounds = controlAreaSize
+        let projectedX = bounds.width / 2 + controlClusterOffset.width
+          + value.predictedEndTranslation.width
+        let edgeX = projectedX < bounds.width / 2
+          ? controlClusterSize.width / 2 + 12
+          : bounds.width - controlClusterSize.width / 2 - 12
+        let halfHeight = controlClusterSize.height / 2
+        let restingY = bounds.height - 24 - halfHeight
+        let projectedY = restingY + controlClusterOffset.height
+          + value.predictedEndTranslation.height
+        let targetY = min(max(projectedY, halfHeight + 12),
+          max(halfHeight + 12, bounds.height - halfHeight - 12))
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.4, dampingFraction: 1)) {
+          controlClusterOffset = CGSize(
+            width: edgeX - bounds.width / 2,
+            height: targetY - restingY
+          )
+          controlClusterDragOffset = .zero
+        }
+      }
+  }
+
+  private func toggleControlCluster() {
+    withAnimation(
+      reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 1),
+      completionCriteria: .logicallyComplete
+    ) {
+      isControlClusterCollapsed.toggle()
+    } completion: {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+  }
+
+  private func clusterPosition(in bounds: CGSize) -> CGPoint {
+    let halfWidth = controlClusterSize.width / 2
+    let halfHeight = controlClusterSize.height / 2
+    let desiredX = bounds.width / 2 + controlClusterOffset.width + controlClusterDragOffset.width
+    let desiredY = bounds.height - 24 - halfHeight
+      + controlClusterOffset.height + controlClusterDragOffset.height
+    return CGPoint(
+      x: min(max(desiredX, halfWidth + 12), max(halfWidth + 12, bounds.width - halfWidth - 12)),
+      y: min(max(desiredY, halfHeight + 12), max(halfHeight + 12, bounds.height - halfHeight - 12))
+    )
   }
 
   private var retryBanner: some View {
@@ -147,18 +224,12 @@ struct DesktopView: View {
       await appState.endSession()
     }
   }
+}
 
-  /// Keeps the floating cluster's drag offset from pushing it fully off the
-  /// screen -- loose by design (half the screen's own bounds as the cap),
-  /// not pixel-exact against the cluster's own measured size.
-  private func clampedOffset(_ offset: CGSize) -> CGSize {
-    let bounds = UIScreen.main.bounds.size
-    let maxX = max(bounds.width / 2 - 40, 0)
-    let maxY = max(bounds.height / 2 - 40, 0)
-    return CGSize(
-      width: min(max(offset.width, -maxX), maxX),
-      height: min(max(offset.height, -maxY), maxY)
-    )
+private struct ControlClusterSizeKey: PreferenceKey {
+  static let defaultValue: CGSize = .zero
+  static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+    value = nextValue()
   }
 }
 

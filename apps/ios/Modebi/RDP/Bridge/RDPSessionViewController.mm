@@ -76,6 +76,8 @@
 - (void)modebiHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture;
 - (void)modebiHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture;
 - (void)modebiHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture;
+- (CGFloat)modebiTopSafeInset;
+- (CGRect)modebiViewerFrame;
 @end
 
 // Protect completion with the worker's condition to prevent lost wakeups.
@@ -114,6 +116,15 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_advanced_keyboard_view = nil;
 		_last_session_viewport_size = CGSizeZero;
 
+		// Starts false even though the toolbar normally shows itself once the
+		// first bitmap context arrives (see -sessionBitmapContextWillChange:)
+		// -- -modebiViewerFrame reads this live, so a -connect that still
+		// needs -sizeForFitScreenForSession: (no saved width/height yet) will
+		// under-reserve by one TOOLBAR_HEIGHT for that single initial
+		// request. Self-corrects on the first real layout/rotation after
+		// connect; harmless in practice since normal saved-profile connects
+		// never hit -sizeForFitScreenForSession: at all (see RDPSession.mm's
+		// -connect).
 		_session_toolbar_visible = NO;
 
 		_cursor_view_position = CGPointZero;
@@ -173,7 +184,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	[super viewDidLayoutSubviews];
 
-	CGRect viewportFrame = [[self view] bounds];
+	CGRect viewportFrame = [self modebiViewerFrame];
 	[_session_scrollview setFrame:viewportFrame];
 
 	CGSize viewportSize = [_session_scrollview bounds].size;
@@ -231,7 +242,13 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 #if MODEBI_LINUX_BRIDGE
 	if ([_session mfi]->connection_state != TSXConnectionConnected)
 		return;
-	CGSize pixels = [self modebiPhonePixelsForViewSize:viewSize];
+	// By the time this debounced call fires (0.3s after the rotation
+	// transition started, see -viewWillTransitionToSize:), the view's own
+	// bounds/safe-area insets already reflect the new orientation -- more
+	// accurate than the transition callback's raw target size, and keeps
+	// this below the session toolbar / above the home indicator like every
+	// other sizing path in this file.
+	CGSize pixels = [self modebiPhonePixelsForViewSize:[self modebiViewerFrame].size];
 	(void)ios_events_send([_session mfi], @{ @"type": @"monitor-layout",
 	    @"width": @((UINT32)pixels.width), @"height": @((UINT32)pixels.height) });
 #else
@@ -768,10 +785,18 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (CGSize)sizeForFitScreenForSession:(RDPSession *)session
 {
+	// Measured against the viewer frame (below the session toolbar, above
+	// the bottom safe area), not the full screen -- this method only runs
+	// when no explicit width/height was requested yet (see RDPSession.mm's
+	// -connect), which is before the first bitmap context exists, so
+	// -modebiViewerFrame's toolbar-visible assumption reflects whatever
+	// -viewDidLoad left it as rather than a live value; harmless here since
+	// the toolbar is TOOLBAR_HEIGHT (44pt) at most and this path only ever
+	// runs for ad-hoc/no-saved-size connects, not normal saved-profile ones.
 	if (_modebiPhoneDisplayEnabled)
-		return [self modebiPhonePixelsForViewSize:[self view].bounds.size];
+		return [self modebiPhonePixelsForViewSize:[self modebiViewerFrame].size];
 	// set remote resolution that matches the on-screen viewport.
-	CGSize size = [self view].bounds.size;
+	CGSize size = [self modebiViewerFrame].size;
 	UIScreen *screen = [[self view] window] ? [[[self view] window] screen] : [UIScreen mainScreen];
 	CGFloat scale =
 	    [screen respondsToSelector:@selector(nativeScale)] ? [screen nativeScale] : [screen scale];
@@ -794,16 +819,25 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	return size;
 }
 
+// `viewSize` is in points and expected to already be the *viewer's* size
+// (below the session toolbar, above the home indicator) -- every caller in
+// this file passes `[self modebiViewerFrame].size`, not the full screen --
+// so the requested framebuffer matches that region's aspect ratio rather
+// than the full physical screen's.
 - (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize
 {
 	UIScreen *screen = [[self view] window] ? [[[self view] window] screen] : [UIScreen mainScreen];
-	CGSize nativePixels = screen.nativeBounds.size;
-	// nativeBounds is portrait-oriented on phones; match the live window orientation.
-	if ((viewSize.width > viewSize.height) != (nativePixels.width > nativePixels.height))
-		nativePixels = CGSizeMake(nativePixels.height, nativePixels.width);
-	// Two physical pixels per virtual desktop pixel, rounded to even dimensions.
-	return CGSizeMake(MAX(200, 2 * floor(nativePixels.width / 4.0)),
-	                  MAX(200, 2 * floor(nativePixels.height / 4.0)));
+	CGFloat scale =
+	    [screen respondsToSelector:@selector(nativeScale)] ? [screen nativeScale] : [screen scale];
+	if (scale <= 0.0f)
+		scale = 1.0f;
+	// Two physical pixels per virtual desktop pixel (half resolution) --
+	// a deliberate bandwidth/perf trade-off for phone-display-mode, not a
+	// precision loss anyone's expected to notice on a phone screen. Rounded
+	// to even dimensions.
+	CGFloat halfScale = scale / 2.0;
+	return CGSizeMake(MAX(200, 2 * floor(viewSize.width * halfScale / 2.0)),
+	                  MAX(200, 2 * floor(viewSize.height * halfScale / 2.0)));
 }
 
 #pragma mark - Keyboard Toolbar Handlers
@@ -1181,6 +1215,34 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	                              MAX(viewportSize.height, sessionFrame.size.height))];
 }
 
+// Devices without a notch (e.g. iPad) have no top inset once the status bar
+// is hidden, so keep at least the system margin to the top edge. Shared by
+// -showSessionToolbar: (positions the toolbar itself) and -modebiViewerFrame
+// (positions the viewport below it) so the two can never disagree about
+// where the toolbar's top edge actually is.
+- (CGFloat)modebiTopSafeInset
+{
+	CGFloat top = [[self view] safeAreaInsets].top;
+	return MAX(top, [self systemMinimumLayoutMargins].leading);
+}
+
+// The on-screen region available for the remote desktop: below the session
+// toolbar (the "gray overlay") when it's visible, and above the bottom
+// safe area (home indicator). Shared by -viewDidLayoutSubviews (so the
+// scrollview never renders content underneath the toolbar) and by
+// -sizeForFitScreenForSession:/-modebiPhonePixelsForViewSize: (so the
+// requested remote framebuffer matches this region's aspect ratio, not the
+// full screen's).
+- (CGRect)modebiViewerFrame
+{
+	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	CGFloat y = [self modebiTopSafeInset] + (_session_toolbar_visible ? TOOLBAR_HEIGHT : 0.0);
+	CGRect bounds = [[self view] bounds];
+	CGFloat width = MAX(bounds.size.width - safe.left - safe.right, 0.0);
+	CGFloat height = MAX(bounds.size.height - y - safe.bottom, 0.0);
+	return CGRectMake(safe.left, y, width, height);
+}
+
 - (void)showSessionToolbar:(BOOL)show
 {
 	// already shown or hidden?
@@ -1191,35 +1253,30 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// the status bar / notch / Dynamic Island on modern devices (and side notch
 	// in landscape).
 	UIEdgeInsets safe = [[self view] safeAreaInsets];
-	// devices without a notch (e.g. iPad) have no top inset once the status bar is hidden,
-	// so keep at least the system margin to the top edge
-	safe.top = MAX(safe.top, [self systemMinimumLayoutMargins].leading);
+	CGFloat topInset = [self modebiTopSafeInset];
 	CGFloat toolbarWidth = [[self view] bounds].size.width - safe.left - safe.right;
 
-	if (show)
-	{
-		[UIView animateWithDuration:0.4
-		                      delay:0.0
-		                    options:UIViewAnimationOptionCurveLinear
-		                 animations:^{
-			                 [_session_toolbar setFrame:CGRectMake(safe.left, safe.top,
-			                                                       toolbarWidth, TOOLBAR_HEIGHT)];
-		                 }
-		                 completion:nil];
-		_session_toolbar_visible = YES;
-	}
-	else
-	{
-		[UIView animateWithDuration:0.4
-		                      delay:0.0
-		                    options:UIViewAnimationOptionCurveLinear
-		                 animations:^{
-			                 [_session_toolbar setFrame:CGRectMake(safe.left, -TOOLBAR_HEIGHT,
-			                                                       toolbarWidth, TOOLBAR_HEIGHT)];
-		                 }
-		                 completion:nil];
-		_session_toolbar_visible = NO;
-	}
+	// Flip first so -modebiViewerFrame (read inside the animation block
+	// below) already reflects the new state -- the viewport and the
+	// toolbar move together in the same animation instead of the viewport
+	// jumping before or after it.
+	_session_toolbar_visible = show;
+
+	[UIView animateWithDuration:0.4
+	                      delay:0.0
+	                    options:UIViewAnimationOptionCurveLinear
+	                 animations:^{
+		                 [_session_toolbar setFrame:CGRectMake(safe.left,
+		                                                       show ? topInset : -TOOLBAR_HEIGHT,
+		                                                       toolbarWidth, TOOLBAR_HEIGHT)];
+		                 [_session_scrollview setFrame:[self modebiViewerFrame]];
+	                 }
+	                 completion:^(BOOL finished) {
+		                 // The viewport's size just changed; re-fit rather than
+		                 // just re-center so the remote content actually uses
+		                 // the reclaimed (or newly reserved) space.
+		                 [self fitSessionViewToViewport];
+	                 }];
 }
 
 - (UIToolbar *)keyboardToolbar
