@@ -19,7 +19,7 @@ struct SessionControlsView: View {
 
   private var terminateUnavailableReason: String {
     guard let sessionControlSupport else {
-      return "Pair with Modebi Host to see session controls."
+      return "Pair with GNOMAD Host to see session controls."
     }
     return sessionControlSupport == "supported"
       ? ""
@@ -31,12 +31,14 @@ struct SessionControlsView: View {
       Button(role: .destructive, action: onDisconnect) {
         Label("Disconnect", systemImage: "xmark.circle")
       }
+      .tint(GnomadPalette.statusError)
 
       Button(role: .destructive) {
         // Unreachable in MVP: isTerminateSupported is always false.
       } label: {
         Label("Terminate Session", systemImage: "poweroff")
       }
+      .tint(GnomadPalette.statusError)
       .disabled(!isTerminateSupported)
       .help(terminateUnavailableReason)
     }

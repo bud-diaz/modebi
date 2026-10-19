@@ -19,10 +19,10 @@ struct ConnectionTestView: View {
       EmptyView()
     case .valid:
       Label("Host and port look valid.", systemImage: "checkmark.circle.fill")
-        .foregroundStyle(.green)
+        .foregroundStyle(GnomadPalette.statusAvailable)
     case .invalid(let message):
       Label(message, systemImage: "xmark.circle.fill")
-        .foregroundStyle(.red)
+        .foregroundStyle(GnomadPalette.statusError)
     }
   }
 }

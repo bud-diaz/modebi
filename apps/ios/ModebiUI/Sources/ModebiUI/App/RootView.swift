@@ -15,8 +15,13 @@ public struct RootView: View {
         OnboardingView()
       } else {
         TabView(selection: selectedTabBinding) {
+          // Tab labels follow the redesign's IA (Machines/Desktop/Setup,
+          // docs/redesign_concept.md section 6) -- only the label text
+          // changes here; `ModebiTab.home`/`.settings` case names stay as
+          // they are to avoid colliding with the separate identifier-
+          // renaming plan's boundary.
           HomeView()
-            .tabItem { Label("Home", systemImage: "square.grid.2x2") }
+            .tabItem { Label("Machines", systemImage: "square.grid.2x2") }
             .tag(ModebiTab.home)
 
           DesktopView()
@@ -24,9 +29,10 @@ public struct RootView: View {
             .tag(ModebiTab.desktop)
 
           SettingsView()
-            .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tabItem { Label("Setup", systemImage: "gearshape") }
             .tag(ModebiTab.settings)
         }
+        .tint(GnomadPalette.primary)
       }
     }
     .task {
@@ -34,6 +40,9 @@ public struct RootView: View {
     }
     .task {
       await refreshCompanionAppsIfPaired()
+    }
+    .task {
+      await appState.refreshReachability()
     }
     .onChange(of: scenePhase) { _, newPhase in
       if newPhase == .background {
@@ -54,6 +63,7 @@ public struct RootView: View {
       }
       if newPhase == .active {
         Task { await refreshCompanionAppsIfPaired() }
+        Task { await appState.refreshReachability() }
       }
     }
   }
@@ -79,7 +89,7 @@ public struct RootView: View {
       host: host,
       port: port,
       username: username,
-      displayName: environment["MODEBI_RDP_AUTOLAUNCH_DISPLAY_NAME"] ?? "Modebi RDP Spike",
+      displayName: environment["MODEBI_RDP_AUTOLAUNCH_DISPLAY_NAME"] ?? "GNOMAD RDP Spike",
       preferredWidth: Int(environment["MODEBI_RDP_AUTOLAUNCH_WIDTH"] ?? "1280") ?? 1280,
       preferredHeight: Int(environment["MODEBI_RDP_AUTOLAUNCH_HEIGHT"] ?? "720") ?? 720,
       security: security

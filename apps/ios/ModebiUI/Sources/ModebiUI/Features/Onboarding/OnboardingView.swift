@@ -6,28 +6,31 @@ import SwiftUI
 struct OnboardingView: View {
   var body: some View {
     NavigationStack {
-      VStack(spacing: 24) {
+      VStack(spacing: GnomadSpacing.xLarge) {
         Spacer()
 
-        VStack(spacing: 12) {
-          Image(systemName: "display")
-            .font(.system(size: 56))
-            .foregroundStyle(.blue)
+        VStack(spacing: GnomadSpacing.medium) {
+          // The simplified mark here, not the full illustrated mascot --
+          // that's deferred, separately-approved future work
+          // (docs/redesign_concept.md section 2).
+          GnomadMark()
+            .frame(width: 72, height: 72)
           Text("Connect to your Ubuntu computer")
-            .font(.title2.weight(.semibold))
+            .font(GnomadTypography.geist(22, weight: .semibold, relativeTo: .title2))
+            .foregroundStyle(GnomadPalette.text)
             .multilineTextAlignment(.center)
-          Text("Modebi gives your iPhone a mobile-first way to use one Ubuntu desktop over RDP.")
-            .font(.body)
-            .foregroundStyle(.secondary)
+          Text("GNOMAD gives your iPhone a mobile-first way to use one Ubuntu desktop over RDP.")
+            .font(GnomadTypography.geist(16, relativeTo: .body))
+            .foregroundStyle(GnomadPalette.text.opacity(0.7))
             .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 32)
 
         Label("Use a LAN or VPN connection only. Do not expose RDP to the public internet.", systemImage: "lock.shield")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+          .font(GnomadTypography.geist(13, relativeTo: .footnote))
+          .foregroundStyle(GnomadPalette.text.opacity(0.7))
           .padding()
-          .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+          .gnomadCardBackground(cornerRadius: GnomadRadius.large)
           .padding(.horizontal, 24)
 
         Spacer()
@@ -39,10 +42,12 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
+        .tint(GnomadPalette.primary)
         .controlSize(.large)
         .padding(.horizontal, 24)
         .padding(.bottom, 32)
       }
+      .background(GnomadPalette.background)
     }
   }
 }

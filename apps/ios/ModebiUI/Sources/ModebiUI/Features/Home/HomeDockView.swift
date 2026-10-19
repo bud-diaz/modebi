@@ -16,27 +16,27 @@ struct HomeDockView: View {
           .frame(width: 10, height: 10)
         VStack(alignment: .leading, spacing: 2) {
           Text(hostProfile?.displayName ?? "No host saved")
-            .font(.subheadline.weight(.semibold))
+            .font(GnomadTypography.geist(15, weight: .semibold))
           Text(statusText)
-            .font(.caption)
+            .font(GnomadTypography.plexMono(12))
             .foregroundStyle(.secondary)
         }
         Spacer()
         Image(systemName: "chevron.right")
           .foregroundStyle(.secondary)
       }
-      .padding(14)
-      .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+      .padding(GnomadSpacing.medium)
+      .gnomadCardBackground()
     }
     .buttonStyle(PressScaleButtonStyle())
   }
 
   private var statusColor: Color {
     switch connectionState {
-    case .connected: .green
-    case .connecting, .reconnecting: .yellow
+    case .connected: GnomadPalette.statusAvailable
+    case .connecting, .reconnecting: GnomadPalette.primary
     case .disconnected: .gray
-    case .failed: .red
+    case .failed: GnomadPalette.statusError
     }
   }
 

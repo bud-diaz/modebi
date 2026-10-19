@@ -121,12 +121,12 @@ def check_swift_seams() -> None:
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/SavedDesktopsView.swift": ["struct SavedDesktopsView", "onSelect", "onDelete", "onAddDesktop", "SwipeToDeleteRow"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Settings/SettingsView.swift": ["struct SettingsView", "companionCoordinator.isPaired", "CompanionCapabilitiesView", "Unpair", "companionCoordinator.unpair"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Shared/CompanionCapabilitiesView.swift": ["struct CompanionCapabilitiesView", "CapabilitiesResponse", "LabeledContent"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/AppGridView.swift": ["struct AppGridView", "isCompanionPaired", "hostApps", "Pair Modebi Host to unlock", "onSelectTerminal", "onSelectFiles"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/AppGridView.swift": ["struct AppGridView", "isCompanionPaired", "hostApps", "Pair GNOMAD Host to unlock", "onSelectTerminal", "onSelectFiles"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Terminal/TerminalView.swift": ["struct TerminalView", "terminalCoordinator", "hasAcknowledgedWarning", "This controls your host's shell"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Files/FilesBrowserView.swift": ["struct FilesBrowserView", "struct FilePreviewView", "filesCoordinator", "NavigationLink", "Can't preview this file"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/HomeDockView.swift": ["struct HomeDockView", "connectionState", "statusText"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Home/ModebiAppIcon.swift": ["struct ModebiAppIcon", "isEnabled", "PressScaleButtonStyle"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "statusText", "inputMode", "KeyboardToolbar", "sendShortcut", "sessionControlSupport", "SavedDesktopsView", "HostSetupView", "controlClusterOffset", "dragHandle", "DragGesture"],
+        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift": ["DesktopSurfacePlaceholder", "ConnectionStageCopy", "inputMode", "KeyboardToolbar", "sendShortcut", "sessionControlSupport", "SavedDesktopsView", "HostSetupView", "controlClusterOffset", "dragHandle", "DragGesture"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopToolbar.swift": ["struct DesktopToolbar", "RDPInputMode", "onDisconnect", "SessionControlsView"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/SessionControlsView.swift": ["struct SessionControlsView", "isTerminateSupported", "sessionControlSupport == \"supported\"", "onDisconnect"],
         "apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/KeyboardToolbar.swift": ["struct KeyboardToolbar", "onSendShortcut", "ctrlAltDelete", "sensoryFeedback"],
@@ -222,7 +222,7 @@ def main() -> int:
     check_host_companion_scaffold()
     parse_project_yml(ROOT / "apps/ios/project.yml")
     info = parse_plist(ROOT / "apps/ios/Modebi/Info.plist", ["CFBundleDisplayName", "CFBundleIdentifier", "UILaunchScreen"])
-    require(info.get("CFBundleDisplayName") == "Modebi", "Info.plist display name must be Modebi")
+    require(info.get("CFBundleDisplayName") == "GNOMAD", "Info.plist display name must be GNOMAD")
     privacy = parse_plist(ROOT / "apps/ios/Modebi/PrivacyInfo.xcprivacy", ["NSPrivacyCollectedDataTypes", "NSPrivacyTracking", "NSPrivacyTrackingDomains", "NSPrivacyAccessedAPITypes"])
     require(privacy.get("NSPrivacyTracking") is False, "PrivacyInfo must declare no tracking")
     parse_asset_jsons(ROOT / "apps/ios/Modebi/Assets.xcassets")

@@ -12,17 +12,32 @@ struct HostSetupView: View {
   @Environment(ModebiAppState.self) private var appState
   @Environment(\.dismiss) private var dismiss
 
-  private let profileID = UUID()
-  @State private var displayName = "Ubuntu Desktop"
-  @State private var host = ""
-  @State private var port = "3389"
-  @State private var username = ""
+  /// Non-`nil` when this view is the Machines dashboard's edit affordance
+  /// for an already-saved profile, rather than the add-a-host flow.
+  private let editingProfile: HostProfile?
+  private let profileID: UUID
+  @State private var displayName: String
+  @State private var host: String
+  @State private var port: String
+  @State private var username: String
   @State private var password = ""
-  @State private var security: RDPConnectionSecurity = .nla
+  @State private var security: RDPConnectionSecurity
   @State private var testResult: ConnectionTestResult = .idle
   @State private var saveError: String?
   @State private var saveSuccessTick = 0
   @State private var saveErrorTick = 0
+
+  init(editingProfile: HostProfile? = nil) {
+    self.editingProfile = editingProfile
+    profileID = editingProfile?.id ?? UUID()
+    _displayName = State(initialValue: editingProfile?.displayName ?? "Ubuntu Desktop")
+    _host = State(initialValue: editingProfile?.host ?? "")
+    _port = State(initialValue: editingProfile.map { String($0.rdpPort) } ?? "3389")
+    _username = State(initialValue: editingProfile?.username ?? "")
+    _security = State(initialValue: editingProfile?.security ?? .nla)
+  }
+
+  private var isEditing: Bool { editingProfile != nil }
 
   var body: some View {
     Form {
@@ -36,7 +51,7 @@ struct HostSetupView: View {
         TextField("Username", text: $username)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
-        SecureField("Password", text: $password)
+        SecureField(isEditing ? "New password (leave blank to keep current)" : "Password", text: $password)
         Picker("Security", selection: $security) {
           ForEach(RDPConnectionSecurity.allCases) { option in
             Text(option.title).tag(option)
@@ -52,7 +67,7 @@ struct HostSetupView: View {
       if let saveError {
         Section {
           Label(saveError, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.red)
+            .foregroundStyle(GnomadPalette.statusError)
         }
       }
 
@@ -60,10 +75,11 @@ struct HostSetupView: View {
         Button {
           save()
         } label: {
-          Label("Save and continue", systemImage: "checkmark.circle.fill")
+          Label(isEditing ? "Save changes" : "Save and continue", systemImage: "checkmark.circle.fill")
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
+        .tint(GnomadPalette.primary)
         .disabled(host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
 
@@ -73,19 +89,28 @@ struct HostSetupView: View {
           .foregroundStyle(.secondary)
       }
     }
-    .navigationTitle("Add Ubuntu host")
+    .scrollContentBackground(.hidden)
+    .background(GnomadPalette.background)
+    .navigationTitle(isEditing ? "Edit host" : "Add Ubuntu host")
     .sensoryFeedback(.success, trigger: saveSuccessTick)
     .sensoryFeedback(.error, trigger: saveErrorTick)
   }
 
   private func makeProfile() -> HostProfile {
+    // Editing must not silently wipe fields this form doesn't expose
+    // (companion bridge port, phone-display preference, preferred
+    // framebuffer size) -- carry them over from the profile being edited.
     HostProfile(
       id: profileID,
       displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? host : displayName,
       host: host.trimmingCharacters(in: .whitespacesAndNewlines),
       rdpPort: Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 3389,
       username: username.trimmingCharacters(in: .whitespacesAndNewlines),
-      security: security
+      security: security,
+      bridgePort: editingProfile?.bridgePort,
+      preferredWidth: editingProfile?.preferredWidth,
+      preferredHeight: editingProfile?.preferredHeight,
+      phoneDisplayEnabled: editingProfile?.phoneDisplayEnabled
     )
   }
 
@@ -105,7 +130,11 @@ struct HostSetupView: View {
   private func save() {
     saveError = nil
     do {
-      try appState.saveProfile(makeProfile(), password: password)
+      if isEditing {
+        try appState.updateProfile(makeProfile(), newPassword: password.isEmpty ? nil : password)
+      } else {
+        try appState.saveProfile(makeProfile(), password: password)
+      }
       saveSuccessTick += 1
       dismiss()
     } catch let error as HostProfileStoreError {

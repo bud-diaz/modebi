@@ -43,8 +43,10 @@ struct KeyboardToolbar: View {
       .labelStyle(.iconOnly)
       .buttonStyle(.bordered)
     }
+    .tint(GnomadPalette.primary)
     .padding(12)
-    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .background(GnomadPalette.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
+    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
     .sensoryFeedback(.impact(weight: .medium), trigger: ctrlAltDeleteTick)
   }
 

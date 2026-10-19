@@ -14,6 +14,11 @@ public final class ModebiAppState {
   public var rdpState: RDPConnectionState = .disconnected
   public var hostProfile: HostProfile?
   public private(set) var savedProfiles: [HostProfile] = []
+  /// Reachability of every *saved* profile, keyed by id -- a bare TCP probe,
+  /// never a real RDP handshake (see `HostReachabilityProbe`). The active
+  /// profile's row should prefer `connectionCoordinator.state` instead;
+  /// this dict only covers hosts nobody is currently connected to.
+  public private(set) var reachability: [UUID: MachineAvailability] = [:]
   public let connectionCoordinator: ConnectionCoordinator
   public let companionCoordinator: CompanionCoordinator
   public let filesCoordinator: FilesCoordinator
@@ -23,6 +28,7 @@ public final class ModebiAppState {
   @ObservationIgnored private let credentialStore: KeychainCredentialStore
   @ObservationIgnored private let rdpClient: RDPClient
   @ObservationIgnored private let nativePhoneDisplaySupported: Bool
+  @ObservationIgnored private let reachabilityProbe = HostReachabilityProbe()
 
   public var phoneDisplayAvailable: Bool {
     nativePhoneDisplaySupported && companionCoordinator.isPaired && companionCoordinator.capabilities?.displayMode == "supported"
@@ -140,6 +146,21 @@ public final class ModebiAppState {
     companionCoordinator.restoreSavedPairing(for: profile)
   }
 
+  /// Edits an existing saved profile's details (host/port/username/etc.)
+  /// without disturbing its stored password unless `newPassword` is given
+  /// -- the Machines dashboard's edit affordance leaves the password field
+  /// blank by default, and a blank field must never silently wipe a saved
+  /// credential. Updates `hostProfile` too if the edited profile is active.
+  public func updateProfile(_ profile: HostProfile, newPassword: String?) throws {
+    try persist(updating: profile, asActive: false)
+    if let newPassword, !newPassword.isEmpty {
+      try credentialStore.savePassword(newPassword, for: profile.id)
+    }
+    if hostProfile?.id == profile.id {
+      hostProfile = profile
+    }
+  }
+
   /// Switches the active profile, ending any current RDP session first
   /// since phone-display state and companion pairing are tied to whichever
   /// profile is active. Does not connect; callers that want "pick and
@@ -215,5 +236,15 @@ public final class ModebiAppState {
       viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
     )
     await connect(profile, password: password)
+  }
+
+  /// Re-probes every saved profile's reachability. Cheap enough to call on
+  /// tab appearance and on every foreground; never blocks the UI since
+  /// results land asynchronously and `reachability` just starts empty
+  /// (rendered as `.unknown`) until the first probe resolves.
+  public func refreshReachability() async {
+    let probe = reachabilityProbe
+    let profiles = savedProfiles
+    reachability = await probe.probeAll(profiles)
   }
 }

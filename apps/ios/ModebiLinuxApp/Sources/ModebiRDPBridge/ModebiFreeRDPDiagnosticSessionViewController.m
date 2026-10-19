@@ -42,6 +42,15 @@
 - (void)modebiEmitEvent:(ModebiRDPSessionEvent)event message:(NSString *)message;
 @end
 
+// GNOMAD OS palette (docs/redesign_concept.md section 3), duplicated here as
+// literal UIColors rather than shared with the SwiftUI-side `GnomadPalette`:
+// this file compiles with `-fno-objc-arc` as part of the native FreeRDP
+// bridge, which has no dependency on the ModebiUI Swift package at all.
+static UIColor *ModebiGnomadSurfaceColor(void) { return [UIColor colorWithRed:0.204 green:0.165 blue:0.263 alpha:1.0]; }
+static UIColor *ModebiGnomadTangerineColor(void) { return [UIColor colorWithRed:1.000 green:0.604 blue:0.333 alpha:1.0]; }
+static UIColor *ModebiGnomadLavenderColor(void) { return [UIColor colorWithRed:0.714 green:0.639 blue:0.890 alpha:1.0]; }
+static UIColor *ModebiGnomadIvoryColor(void) { return [UIColor colorWithRed:1.000 green:0.973 blue:0.937 alpha:1.0]; }
+
 static NSString *ModebiRDPDebugLogPath(void)
 {
 	NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
@@ -277,6 +286,34 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiModeButton setTitle:[self modebiModeButtonTitle] forState:UIControlStateNormal];
 }
 
+// Real session data only -- no "Desktop overview" entry, since no such
+// target exists in this native bridge (docs/redesign_concept.md section 9:
+// omit Node entries that aren't actually available rather than fabricate
+// one).
+- (NSString *)modebiDisplayDetailLine
+{
+	rdpSettings *settings = _session ? [_session getSessionParams] : NULL;
+	if (!settings) return @"Not available yet.";
+	UINT32 width = freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth);
+	UINT32 height = freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight);
+	if (width == 0 || height == 0) return @"Not available yet.";
+	return [NSString stringWithFormat:@"%u×%u (negotiated desktop size)", width, height];
+}
+
+- (NSString *)modebiSessionDetailLine
+{
+	return [NSString stringWithFormat:@"Connected\n%@", [self modebiModeStatusLine]];
+}
+
+- (void)modebiPresentInfoAlertWithTitle:(NSString *)title message:(NSString *)message
+{
+	UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+	                                                                 message:message
+	                                                          preferredStyle:UIAlertControllerStyleAlert];
+	[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+	[self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)modebiTapModeButton:(id)sender
 {
 	UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[self modebiModeStatusLine]
@@ -306,6 +343,14 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 		                                         [self setModebiShowCursorInDirectTouchOverride:!self.modebiShowCursorInDirectTouchOverride];
 	                                         }]];
 
+	[sheet addAction:[UIAlertAction actionWithTitle:@"Display" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+		[self modebiPresentInfoAlertWithTitle:@"Display" message:[self modebiDisplayDetailLine]];
+	}]];
+
+	[sheet addAction:[UIAlertAction actionWithTitle:@"Session" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+		[self modebiPresentInfoAlertWithTitle:@"Session" message:[self modebiSessionDetailLine]];
+	}]];
+
 	[sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
 	// Action sheets need a source for their popover anchor on iPad; this
@@ -334,13 +379,51 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 		                       self.modebiTouchTransportFeatures, self.modebiTouchTransportReason);
 }
 
+// Mirrors `GnomadMark.HoodShape`'s path (ModebiUI/Branding/GnomadMark.swift):
+// two conventionally rounded top corners, one asymmetric lower curve, two
+// detached feet in Lavender/Tangerine. No face glyph at this size, matching
+// the SwiftUI side's `showsFace: false` for Node-collapsed-button scale.
+- (UIImage *)modebiGnomadMarkImageWithSize:(CGFloat)size
+{
+	CGFloat r = size * 0.3;
+	UIBezierPath *hood = [UIBezierPath bezierPath];
+	[hood moveToPoint:CGPointMake(r, 0)];
+	[hood addLineToPoint:CGPointMake(size - r, 0)];
+	[hood addArcWithCenter:CGPointMake(size - r, r) radius:r startAngle:-M_PI_2 endAngle:0 clockwise:NO];
+	[hood addLineToPoint:CGPointMake(size, size - r * 0.5)];
+	[hood addQuadCurveToPoint:CGPointMake(size * 0.55, size) controlPoint:CGPointMake(size, size)];
+	[hood addQuadCurveToPoint:CGPointMake(0, size - r * 1.4) controlPoint:CGPointMake(size * 0.1, size)];
+	[hood addLineToPoint:CGPointMake(0, r)];
+	[hood addArcWithCenter:CGPointMake(r, r) radius:r startAngle:M_PI endAngle:(M_PI * 1.5) clockwise:NO];
+	[hood closePath];
+
+	UIBezierPath *footPrimary = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(size * 0.27, size * 0.86, size * 0.16, size * 0.09)
+	                                                         cornerRadius:size * 0.045];
+	UIBezierPath *footSecondary = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(size * 0.58, size * 0.885, size * 0.14, size * 0.08)
+	                                                           cornerRadius:size * 0.04];
+
+	UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+	[format setOpaque:NO];
+	UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size) format:format];
+	UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+		[ModebiGnomadSurfaceColor() setFill];
+		[hood fill];
+		[ModebiGnomadLavenderColor() setFill];
+		[footPrimary fill];
+		[ModebiGnomadTangerineColor() setFill];
+		[footSecondary fill];
+	}];
+	[renderer release];
+	return image;
+}
+
 - (UIButton *)modebiOverlayButtonWithTitle:(NSString *)title action:(SEL)action
 {
 	UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
 	[button setTitle:title forState:UIControlStateNormal];
-	[button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+	[button setTitleColor:ModebiGnomadIvoryColor() forState:UIControlStateNormal];
 	[[button titleLabel] setFont:[UIFont systemFontOfSize:14 weight:UIFontWeightBold]];
-	[button setBackgroundColor:[[UIColor blackColor] colorWithAlphaComponent:0.72]];
+	[button setBackgroundColor:[ModebiGnomadSurfaceColor() colorWithAlphaComponent:0.72]];
 	[[button layer] setCornerRadius:10.0];
 	[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 	return button;
@@ -361,6 +444,17 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[_modebiControlBar layer].cornerRadius = _modebiControlBarCollapsed ? 22.0 : 26.0;
 	[_modebiControlBar setClipsToBounds:YES];
 	UIView *content = [material contentView];
+
+	// Tints the system blur material toward GNOMAD's Muted Plum instead of
+	// leaving it neutral black/gray -- skin only, the blur/animation engine
+	// above and below this is untouched.
+	UIView *tint = [[UIView alloc] initWithFrame:content.bounds];
+	[tint setBackgroundColor:[ModebiGnomadSurfaceColor() colorWithAlphaComponent:0.35]];
+	[tint setAutoresizingMask:(UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight)];
+	[tint setUserInteractionEnabled:NO];
+	[content addSubview:tint];
+	[tint release];
+
 	_modebiControlBarRow = [[UIView alloc] initWithFrame:CGRectMake(0, 0, barWidth, barHeight)];
 	[content addSubview:_modebiControlBarRow];
 	CGFloat gap = 4.0;
@@ -398,15 +492,20 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 
 	_modebiCollapseButton = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
 	[_modebiCollapseButton setImage:[UIImage systemImageNamed:@"chevron.compact.down"] forState:UIControlStateNormal];
-	[_modebiCollapseButton setTintColor:[UIColor whiteColor]];
+	[_modebiCollapseButton setTintColor:ModebiGnomadIvoryColor()];
 	[_modebiCollapseButton setFrame:CGRectMake(barWidth - 38.0, 4.0, 32.0, 44.0)];
 	[_modebiCollapseButton setAccessibilityLabel:@"Collapse session controls"];
 	[_modebiCollapseButton addTarget:self action:@selector(modebiCollapseControlBar:) forControlEvents:UIControlEventTouchUpInside];
 	[_modebiControlBarRow addSubview:_modebiCollapseButton];
 
+	// Collapsed Node: the simplified GNOMAD mark, drawn to the same
+	// coordinates as the SwiftUI-side `GnomadMark` (ModebiUI/Branding/
+	// GnomadMark.swift) so both toolbar stacks read as the same mark.
+	// Full color (not a template image/tintColor) since the mark itself is
+	// multi-colored.
 	_modebiExpandButton = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
-	[_modebiExpandButton setImage:[UIImage systemImageNamed:@"rectangle.expand.vertical"] forState:UIControlStateNormal];
-	[_modebiExpandButton setTintColor:[UIColor whiteColor]];
+	UIImage *markImage = [[self modebiGnomadMarkImageWithSize:26.0] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+	[_modebiExpandButton setImage:markImage forState:UIControlStateNormal];
 	[_modebiExpandButton setFrame:CGRectMake(0, 0, 44.0, 44.0)];
 	[_modebiExpandButton setAccessibilityLabel:@"Expand session controls"];
 	[_modebiExpandButton addTarget:self action:@selector(modebiExpandControlBar:) forControlEvents:UIControlEventTouchUpInside];
@@ -533,8 +632,8 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 - (void)modebiSetUtilityModifierButton:(NSInteger)tag active:(BOOL)active
 {
 	UIButton *button = (UIButton *)[_modebiUtilityPad viewWithTag:tag];
-	[button setBackgroundColor:active ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.85]
-	                                  : [[UIColor blackColor] colorWithAlphaComponent:0.72]];
+	[button setBackgroundColor:active ? [ModebiGnomadTangerineColor() colorWithAlphaComponent:0.85]
+	                                  : [ModebiGnomadSurfaceColor() colorWithAlphaComponent:0.72]];
 }
 
 // A fixed-position panel, hidden by default and toggled by the bar's "Keys"

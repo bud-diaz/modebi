@@ -30,7 +30,7 @@ struct SettingsView: View {
                : "Requires a paired companion host with display mode support. Ordinary mirrored RDP remains available.")
             .font(.caption)
             .foregroundStyle(.secondary)
-          if let displaySaveError { Text(displaySaveError).foregroundStyle(.red) }
+          if let displaySaveError { Text(displaySaveError).foregroundStyle(GnomadPalette.statusError) }
         }
 
         if appState.companionCoordinator.isPaired {
@@ -46,6 +46,7 @@ struct SettingsView: View {
                 appState.companionCoordinator.unpair(for: profile)
               }
             }
+            .tint(GnomadPalette.statusError)
           }
         }
 
@@ -53,7 +54,9 @@ struct SettingsView: View {
           Text("Do not expose raw RDP to the public internet. Use LAN or a VPN.")
         }
       }
-      .navigationTitle("Settings")
+      .scrollContentBackground(.hidden)
+      .background(GnomadPalette.background)
+      .navigationTitle("Setup")
     }
   }
 }

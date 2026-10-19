@@ -7,6 +7,7 @@ struct HomeView: View {
   @State private var isPresentingTerminal = false
   @State private var isPresentingFiles = false
   @State private var isPresentingAddDesktop = false
+  @State private var editingProfile: HostProfile?
   @State private var searchText = ""
   @State private var launchErrorMessage: String?
 
@@ -19,12 +20,16 @@ struct HomeView: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 24) {
-          VStack(alignment: .leading, spacing: 8) {
-            Text("Modebi")
-              .font(.largeTitle.weight(.bold))
+        VStack(alignment: .leading, spacing: GnomadSpacing.xLarge) {
+          VStack(alignment: .leading, spacing: GnomadSpacing.small) {
+            HStack(spacing: GnomadSpacing.small) {
+              GnomadMark(showsFace: false)
+                .frame(width: 32, height: 32)
+              Text("GNOMAD")
+                .font(GnomadTypography.geist(32, weight: .bold, relativeTo: .largeTitle))
+            }
             Text("Your Ubuntu computer, shaped for iPhone.")
-              .font(.body)
+              .font(GnomadTypography.geist(16, relativeTo: .body))
               .foregroundStyle(.secondary)
           }
 
@@ -37,7 +42,10 @@ struct HomeView: View {
           SavedDesktopsView(
             profiles: appState.savedProfiles,
             activeProfileID: appState.hostProfile?.id,
+            activeConnectionState: appState.connectionCoordinator.state,
+            reachability: appState.reachability,
             onSelect: { selectAndConnect($0) },
+            onEdit: { editingProfile = $0 },
             onDelete: { profile in Task { await appState.deleteProfile(profile) } },
             onAddDesktop: { isPresentingAddDesktop = true }
           )
@@ -56,9 +64,11 @@ struct HomeView: View {
             onSelectFiles: { isPresentingFiles = true }
           )
         }
-        .padding(20)
+        .padding(GnomadSpacing.large)
       }
-      .navigationTitle("Home")
+      .background(GnomadPalette.background)
+      .scrollContentBackground(.hidden)
+      .navigationTitle("Machines")
       .searchable(text: $searchText, prompt: "Search host apps")
       .sheet(isPresented: $isPresentingPairHost) {
         PairHostView()
@@ -74,6 +84,11 @@ struct HomeView: View {
       .sheet(isPresented: $isPresentingAddDesktop) {
         NavigationStack {
           HostSetupView()
+        }
+      }
+      .sheet(item: $editingProfile) { profile in
+        NavigationStack {
+          HostSetupView(editingProfile: profile)
         }
       }
     }
@@ -116,11 +131,12 @@ private struct LaunchErrorBanner: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline) {
       Label(message, systemImage: "exclamationmark.triangle.fill")
-        .foregroundStyle(.red)
+        .foregroundStyle(GnomadPalette.statusError)
       Spacer()
       Button("Open Desktop", action: onOpenDesktop)
+        .tint(GnomadPalette.primary)
     }
-    .padding()
-    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .padding(GnomadSpacing.medium)
+    .gnomadCardBackground()
   }
 }

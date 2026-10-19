@@ -44,12 +44,12 @@ struct AppGridView: View {
           }
         }
       } else {
-        Text("Pair Modebi Host to unlock host apps, terminal, and files.")
+        Text("Pair GNOMAD Host to unlock host apps, terminal, and files.")
           .font(.callout)
           .foregroundStyle(.secondary)
-          .padding()
+          .padding(GnomadSpacing.medium)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+          .gnomadCardBackground()
       }
     }
   }

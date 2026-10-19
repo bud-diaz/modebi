@@ -5,6 +5,7 @@ import UIKit
 struct DesktopView: View {
   @Environment(ModebiAppState.self) private var appState
   @State private var isPresentingAddDesktop = false
+  @State private var editingProfile: HostProfile?
   @AppStorage("ui.control_bar_collapsed") private var isControlClusterCollapsed = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var controlClusterOffset: CGSize = .zero
@@ -29,7 +30,10 @@ struct DesktopView: View {
               SavedDesktopsView(
                 profiles: appState.savedProfiles,
                 activeProfileID: appState.hostProfile?.id,
+                activeConnectionState: appState.connectionCoordinator.state,
+                reachability: appState.reachability,
                 onSelect: { selectAndConnect($0) },
+                onEdit: { editingProfile = $0 },
                 onDelete: { profile in Task { await appState.deleteProfile(profile) } },
                 onAddDesktop: { isPresentingAddDesktop = true }
               )
@@ -60,17 +64,25 @@ struct DesktopView: View {
           HostSetupView()
         }
       }
+      .sheet(item: $editingProfile) { profile in
+        NavigationStack {
+          HostSetupView(editingProfile: profile)
+        }
+      }
     }
   }
 
   private var controlCluster: some View {
     Group {
       if isControlClusterCollapsed {
+        // Collapsed Node: the simplified GNOMAD mark, never the full
+        // mascot, per docs/redesign_concept.md section 10.
         Button(action: toggleControlCluster) {
-          Image(systemName: "rectangle.expand.vertical")
-            .font(.system(size: 18, weight: .semibold))
+          GnomadMark(showsFace: false)
+            .frame(width: 30, height: 30)
             .frame(width: 44, height: 44)
-            .background(.thinMaterial, in: Circle())
+            .background(GnomadPalette.surface.opacity(0.7), in: Circle())
+            .background(.ultraThinMaterial, in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Expand desktop controls")
@@ -83,8 +95,10 @@ struct DesktopView: View {
             Button(action: toggleControlCluster) {
               Image(systemName: "chevron.down")
                 .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(GnomadPalette.text)
                 .frame(width: 44, height: 44)
-                .background(.thinMaterial, in: Circle())
+                .background(GnomadPalette.surface.opacity(0.7), in: Circle())
+                .background(.ultraThinMaterial, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Collapse desktop controls")
@@ -96,6 +110,9 @@ struct DesktopView: View {
           DesktopToolbar(
             inputMode: inputModeBinding,
             sessionControlSupport: appState.companionCoordinator.capabilities?.sessionControl,
+            connectionState: appState.connectionCoordinator.state,
+            touchTransport: appState.touchTransport,
+            viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize(),
             onKeyboard: showKeyboard,
             onDisconnect: disconnect
           )
@@ -113,7 +130,7 @@ struct DesktopView: View {
   /// state below; every button keeps working normally.
   private var dragHandle: some View {
     Capsule()
-      .fill(.secondary)
+      .fill(GnomadPalette.secondary)
       .frame(width: 44, height: 5)
       .padding(10)
       .contentShape(Rectangle())
@@ -179,6 +196,7 @@ struct DesktopView: View {
         .frame(maxWidth: .infinity)
     }
     .buttonStyle(.bordered)
+    .tint(GnomadPalette.primary)
   }
 
   private var inputModeBinding: Binding<RDPInputMode> {
@@ -234,41 +252,41 @@ private struct ControlClusterSizeKey: PreferenceKey {
 }
 
 struct DesktopSurfacePlaceholder: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   var state: RDPConnectionState
   var inputMode: RDPInputMode
 
   var body: some View {
-    Rectangle()
-      .fill(.black)
+    GnomadPalette.background
       .overlay {
-        VStack(spacing: 16) {
-          Image(systemName: "display")
-            .font(.system(size: 48))
-          Text(statusText)
-            .font(.headline)
+        VStack(spacing: GnomadSpacing.medium) {
+          GnomadMark(showsFace: false)
+            .frame(width: 56, height: 56)
+          Text(ConnectionStageCopy.title(for: state))
+            .font(GnomadTypography.geist(20, weight: .semibold, relativeTo: .title3))
+            .foregroundStyle(GnomadPalette.text)
+          Text(ConnectionStageCopy.subtitle(for: state))
+            .font(GnomadTypography.geist(15, relativeTo: .callout))
+            .foregroundStyle(GnomadPalette.text.opacity(0.7))
           Text("Input: \(inputMode.title)")
-            .font(.callout.weight(.medium))
+            .font(GnomadTypography.plexMono(12))
+            .foregroundStyle(GnomadPalette.secondary)
           // The native iFreeRDP session view covers this entire screen once
           // connected -- its own control bar has a live mode menu with the
           // actual native/fallback status, which this placeholder can't see
           // while disconnected.
           Text("The next launch mounts iFreeRDP's session view over this screen. Switch modes live from its own control bar once connected.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(GnomadTypography.geist(13, relativeTo: .callout))
+            .foregroundStyle(GnomadPalette.text.opacity(0.55))
         }
-        .foregroundStyle(.white)
         .multilineTextAlignment(.center)
         .padding()
+        // Restrained cross-fade as the stage copy changes -- e.g. the brief
+        // instant between `.connecting` and `.connected` right before the
+        // native viewer mounts over this screen. Never a slide/spring here:
+        // this placeholder must never visibly delay a ready connection.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state)
       }
-  }
-
-  private var statusText: String {
-    switch state {
-    case .disconnected: "Disconnected"
-    case .connecting: "Connecting"
-    case .connected: "Connected"
-    case .reconnecting: "Reconnecting"
-    case .failed(let message): "Failed: \(message)"
-    }
   }
 }

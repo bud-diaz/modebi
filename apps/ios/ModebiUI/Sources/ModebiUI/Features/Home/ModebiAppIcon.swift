@@ -15,10 +15,13 @@ struct ModebiAppIcon: View {
         Image(systemName: systemImage)
           .font(.title2)
           .frame(width: 52, height: 52)
-          .background(.blue.opacity(isEnabled ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+          .background(
+            GnomadPalette.primary.opacity(isEnabled ? 0.16 : 0.06),
+            in: RoundedRectangle(cornerRadius: GnomadRadius.small, style: .continuous)
+          )
           .foregroundStyle(isEnabled ? .primary : .secondary)
         Text(title)
-          .font(.caption.weight(.medium))
+          .font(GnomadTypography.geist(12, weight: .medium, relativeTo: .caption))
           .foregroundStyle(isEnabled ? .primary : .secondary)
       }
       .frame(maxWidth: .infinity)

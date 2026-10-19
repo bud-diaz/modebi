@@ -1,23 +1,27 @@
 import ModebiCore
 import SwiftUI
-import UIKit
 
-/// Lists every saved desktop profile so switching hosts never means
-/// retyping credentials -- tap connects with that profile's saved
-/// password, swipe deletes it. Hidden entirely once there are no saved
-/// profiles yet (the dock above already covers that empty state).
+/// The Machines dashboard: one card per saved profile so switching hosts
+/// never means retyping credentials. Connect is the prominent primary
+/// action; editing lives behind a separate affordance so it's never an
+/// accidental tap; swipe still deletes.
 struct SavedDesktopsView: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   var profiles: [HostProfile]
   var activeProfileID: UUID?
+  var activeConnectionState: RDPConnectionState
+  var reachability: [UUID: MachineAvailability]
   var onSelect: (HostProfile) -> Void
+  var onEdit: (HostProfile) -> Void
   var onDelete: (HostProfile) -> Void
   var onAddDesktop: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: GnomadSpacing.small) {
       HStack {
-        Text("Saved desktops")
-          .font(.subheadline.weight(.semibold))
+        Text("Your machines")
+          .font(GnomadTypography.geist(15, weight: .semibold))
         Spacer()
         Button(action: onAddDesktop) {
           Label("Add", systemImage: "plus.circle.fill")
@@ -26,55 +30,99 @@ struct SavedDesktopsView: View {
       }
 
       if profiles.isEmpty {
-        Text("No saved desktops yet. Add one to connect without retyping credentials each time.")
+        Text("Your desk is looking a little empty. Add a machine to take your desktop somewhere else.")
           .font(.caption)
           .foregroundStyle(.secondary)
       } else {
-        VStack(spacing: 0) {
-          ForEach(profiles) { profile in
+        VStack(spacing: GnomadSpacing.small) {
+          ForEach(Array(profiles.enumerated()), id: \.element.id) { index, profile in
             SwipeToDeleteRow(onDelete: { onDelete(profile) }) {
-              SavedDesktopRow(
+              MachineCard(
                 profile: profile,
                 isActive: profile.id == activeProfileID,
-                onSelect: { onSelect(profile) }
+                availability: availability(for: profile),
+                onConnect: { onSelect(profile) },
+                onEdit: { onEdit(profile) }
               )
             }
-            if profile.id != profiles.last?.id {
-              Divider()
-            }
+            .transition(.opacity)
+            .animation(
+              reduceMotion ? nil : .easeOut(duration: 0.2).delay(Double(index) * 0.05),
+              value: profiles.count
+            )
           }
         }
       }
     }
-    .padding(14)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .padding(GnomadSpacing.medium)
+    .gnomadCardBackground()
+  }
+
+  /// The active profile always has a real, live `RDPConnectionState`; every
+  /// other saved profile only has whatever `HostReachabilityProbe` last
+  /// found (defaulting to `.unknown` until that first probe resolves) --
+  /// never fabricated as "Available."
+  private func availability(for profile: HostProfile) -> MachineAvailability {
+    guard profile.id == activeProfileID else {
+      return reachability[profile.id] ?? .unknown
+    }
+    switch activeConnectionState {
+    case .connected: return .available
+    case .connecting, .reconnecting: return .connecting
+    case .disconnected: return reachability[profile.id] ?? .unknown
+    case .failed: return .offline
+    }
   }
 }
 
-private struct SavedDesktopRow: View {
+private struct MachineCard: View {
   var profile: HostProfile
   var isActive: Bool
-  var onSelect: () -> Void
+  var availability: MachineAvailability
+  var onConnect: () -> Void
+  var onEdit: () -> Void
 
   var body: some View {
-    Button(action: onSelect) {
-      HStack(spacing: 12) {
-        Image(systemName: isActive ? "checkmark.circle.fill" : "display")
-          .foregroundStyle(isActive ? Color.accentColor : .secondary)
-        VStack(alignment: .leading, spacing: 2) {
+    HStack(spacing: GnomadSpacing.medium) {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 6) {
           Text(profile.displayName)
-            .font(.subheadline.weight(.medium))
+            .font(GnomadTypography.geist(16, weight: .semibold))
             .foregroundStyle(.primary)
-          Text("\(profile.host):\(profile.rdpPort)")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          if isActive {
+            Image(systemName: "checkmark.circle.fill")
+              .font(.caption)
+              .foregroundStyle(GnomadPalette.primary)
+          }
         }
-        Spacer()
+        Text("\(profile.host):\(profile.rdpPort)")
+          .font(GnomadTypography.plexMono(12))
+          .foregroundStyle(.secondary)
+        StatusBadge(availability)
       }
-      .padding(.vertical, 8)
-      .contentShape(Rectangle())
+
+      Spacer()
+
+      Button(action: onEdit) {
+        Image(systemName: "ellipsis.circle")
+          .font(.title3)
+          .foregroundStyle(.secondary)
+          .frame(width: 32, height: 32)
+      }
+      .buttonStyle(.plain)
+
+      Button(action: onConnect) {
+        Text("Connect")
+          .font(GnomadTypography.geist(14, weight: .semibold))
+          .padding(.horizontal, 14)
+          .padding(.vertical, 8)
+      }
+      .buttonStyle(.borderedProminent)
+      .tint(GnomadPalette.primary)
     }
-    .buttonStyle(.plain)
+    .padding(GnomadSpacing.medium)
+    .gnomadCardBackground(tier: .interactive)
+    .contentShape(Rectangle())
   }
 }
 
@@ -106,8 +154,10 @@ private struct SwipeToDeleteRow<Content: View>: View {
         // Opaque, not `.regularMaterial` -- a translucent background here
         // sits directly over the solid red delete button in the ZStack
         // below, so its blur lets red bleed through across the whole row
-        // at rest, not just the swiped-open portion.
-        .background(Color(uiColor: .systemBackground))
+        // at rest, not just the swiped-open portion. Matches the app
+        // canvas (not `.systemBackground`) now that it's GNOMAD's own
+        // Deep Aubergine, not the system default.
+        .background(GnomadPalette.background)
         .offset(x: dragOffset)
         // `content` is itself a `Button` (tap-to-connect) -- a plain
         // `.gesture()` here never gets a chance to recognize because the

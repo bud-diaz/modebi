@@ -1,7 +1,7 @@
 import ModebiCore
 import SwiftUI
 
-/// Lets Bud pair this device with `modebid` after running `modebi pair` on
+/// Lets Bud pair this device with `modebid` after running `gnomad pair` on
 /// Ubuntu (Task 4.2). Reuses `HostSetupView`'s save/error-tick/
 /// `sensoryFeedback` conventions. Stays open after a successful pair to
 /// show capabilities (per the original plan's UX note), instead of
@@ -26,7 +26,9 @@ struct PairHostView: View {
           codeEntrySections
         }
       }
-      .navigationTitle("Pair Modebi Host")
+      .scrollContentBackground(.hidden)
+      .background(GnomadPalette.background)
+      .navigationTitle("Pair GNOMAD Host")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close") { dismiss() }
@@ -40,7 +42,7 @@ struct PairHostView: View {
   @ViewBuilder
   private var codeEntrySections: some View {
     Section {
-      Text("Run `modebi pair` on your Ubuntu host, then enter the code it prints below.")
+      Text("Run `gnomad pair` on your Ubuntu host, then enter the code it prints below.")
         .font(.footnote)
         .foregroundStyle(.secondary)
     }
@@ -55,7 +57,7 @@ struct PairHostView: View {
     if let errorMessage {
       Section {
         Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-          .foregroundStyle(.red)
+          .foregroundStyle(GnomadPalette.statusError)
       }
     }
 
@@ -70,6 +72,7 @@ struct PairHostView: View {
         }
       }
       .buttonStyle(.borderedProminent)
+      .tint(GnomadPalette.primary)
       .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPairing)
     }
   }
@@ -77,8 +80,8 @@ struct PairHostView: View {
   @ViewBuilder
   private var pairedSections: some View {
     Section {
-      Label("Paired with Modebi Host.", systemImage: "checkmark.circle.fill")
-        .foregroundStyle(.green)
+      Label("Paired with GNOMAD Host.", systemImage: "checkmark.circle.fill")
+        .foregroundStyle(GnomadPalette.statusAvailable)
     }
 
     if let capabilities = appState.companionCoordinator.capabilities {
@@ -90,6 +93,7 @@ struct PairHostView: View {
     Section {
       Button("Done") { dismiss() }
         .buttonStyle(.borderedProminent)
+        .tint(GnomadPalette.primary)
         .frame(maxWidth: .infinity)
     }
   }
