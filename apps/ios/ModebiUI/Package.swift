@@ -11,6 +11,12 @@ let package = Package(
     .package(path: "../ModebiCore")
   ],
   targets: [
-    .target(name: "ModebiUI", dependencies: ["ModebiCore"])
+    .target(
+      name: "ModebiUI",
+      dependencies: ["ModebiCore"],
+      // Geist + IBM Plex Mono TTFs (SIL OFL 1.1, licenses alongside).
+      // Registered at runtime by `GnomadFonts`; see GnomadTypography.swift.
+      resources: [.process("Resources")]
+    )
   ]
 )

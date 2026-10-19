@@ -1,0 +1,251 @@
+import ModebiCore
+import SwiftUI
+
+/// The Machines card stack (docs/gnomad-redesign-spec.md sections 7.2-7.4):
+/// one card per saved profile so switching hosts never means retyping
+/// credentials, then the dashed "Add another machine" row. Swipe still
+/// deletes.
+struct MachineListView: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var profiles: [HostProfile]
+  var activeProfileID: UUID?
+  var activeConnectionState: RDPConnectionState
+  var reachability: [UUID: MachineAvailability]
+  var isCheckingReachability: Bool
+  var isCompanionPaired: Bool
+  var onConnect: (HostProfile) -> Void
+  var onEdit: (HostProfile) -> Void
+  var onDelete: (HostProfile) -> Void
+  var onRecheck: () -> Void
+  var onAddMachine: () -> Void
+
+  var body: some View {
+    VStack(spacing: GnomadSpacing.s3) {
+      ForEach(Array(profiles.enumerated()), id: \.element.id) { index, profile in
+        SwipeToDeleteRow(onDelete: { onDelete(profile) }) {
+          MachineCard(
+            profile: profile,
+            osDescriptor: osDescriptor(for: profile),
+            availability: availability(for: profile),
+            isChecking: isCheckingReachability,
+            isSelected: profile.id == activeProfileID && profiles.count > 1,
+            onConnect: { onConnect(profile) },
+            onEdit: { onEdit(profile) },
+            onRecheck: onRecheck
+          )
+        }
+        .transition(.opacity)
+        .animation(
+          reduceMotion ? nil : GnomadMotion.standard.delay(Double(index) * 0.04),
+          value: profiles.count
+        )
+      }
+      AddMachineRow(action: onAddMachine)
+    }
+  }
+
+  /// The active profile always has a real, live `RDPConnectionState`; every
+  /// other saved profile only has whatever `HostReachabilityProbe` last
+  /// found (`.unknown` until the first probe resolves) -- never fabricated
+  /// as "Available."
+  private func availability(for profile: HostProfile) -> MachineAvailability {
+    guard profile.id == activeProfileID else {
+      return reachability[profile.id] ?? .unknown
+    }
+    switch activeConnectionState {
+    case .connected: return .available
+    case .connecting: return .connecting
+    case .reconnecting, .disconnected, .failed: return reachability[profile.id] ?? .unknown
+    }
+  }
+
+  /// Spec 7.3: populate from actual metadata only, never a fabricated OS
+  /// version. A paired companion means a GNOMAD Host (Linux-only) answered.
+  private func osDescriptor(for profile: HostProfile) -> String {
+    profile.id == activeProfileID && isCompanionPaired ? "Linux machine" : "Remote machine"
+  }
+}
+
+/// Machine card anatomy (spec 7.3). Tapping the card connects -- except on
+/// the separate 44pt settings affordance, which only opens details. Offline
+/// cards drop the Connect CTA and open details instead of a doomed session;
+/// an inconclusive ("unknown") probe still allows connecting.
+private struct MachineCard: View {
+  var profile: HostProfile
+  var osDescriptor: String
+  var availability: MachineAvailability
+  var isChecking: Bool
+  var isSelected: Bool
+  var onConnect: () -> Void
+  var onEdit: () -> Void
+  var onRecheck: () -> Void
+
+  private var isOffline: Bool { availability == .offline }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+      HStack(alignment: .top, spacing: GnomadSpacing.s3) {
+        MachineGlyph(dimmed: isOffline)
+          .frame(width: 72, height: 72)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(profile.displayName)
+            .font(GnomadTypography.cardTitle)
+            .tracking(GnomadTypography.cardTitleTracking)
+            .foregroundStyle(GnomadPalette.text)
+            .lineLimit(2)
+          Text(osDescriptor)
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textSecondary)
+          Text(verbatim: "\(profile.host):\(profile.rdpPort)")
+            .font(GnomadTypography.technical)
+            .foregroundStyle(GnomadPalette.textMuted)
+            .lineLimit(1)
+            .truncationMode(.middle)
+          ConnectionStatusBadge(availability, isChecking: isChecking)
+            .padding(.top, 2)
+        }
+        Spacer(minLength: 0)
+        GnomadIconButton(systemImage: "ellipsis", accessibilityLabel: "\(profile.displayName) settings", action: onEdit)
+          .padding(.top, -10)
+          .padding(.trailing, -10)
+      }
+
+      if isOffline {
+        Button("Retry check", action: onRecheck)
+          .buttonStyle(.gnomadSecondary)
+      } else {
+        Button("Connect", action: onConnect)
+          .buttonStyle(.gnomadConnect)
+          .disabled(availability == .connecting)
+          .accessibilityLabel("Connect to \(profile.displayName)")
+      }
+    }
+    .padding(GnomadSpacing.s3)
+    .gnomadCard(isOffline ? .subdued : .raised, isSelected: isSelected)
+    .contentShape(RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
+    // Whole-card tap; the inner Buttons win for their own hit areas.
+    .onTapGesture { isOffline ? onEdit() : onConnect() }
+    .accessibilityElement(children: .contain)
+    .accessibilityAction(named: isOffline ? "Details" : "Connect") { isOffline ? onEdit() : onConnect() }
+    .accessibilityAction(named: "Settings", onEdit)
+  }
+}
+
+/// Static abstract GNOMAD machine glyph -- never a fake desktop screenshot
+/// presented as a real preview (spec 7.3).
+private struct MachineGlyph: View {
+  var dimmed: Bool
+
+  var body: some View {
+    ZStack(alignment: .bottomLeading) {
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(LinearGradient(
+          colors: [Color(hex: 0x3A2550), Color(hex: 0x6B3A55)],
+          startPoint: .topLeading, endPoint: .bottomTrailing
+        ))
+      MountainShape()
+        .fill(LinearGradient(
+          colors: [GnomadPalette.primary.opacity(0.85), Color(hex: 0xEF8269).opacity(0.5)],
+          startPoint: .top, endPoint: .bottom
+        ))
+        .frame(height: 38)
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .strokeBorder(GnomadPalette.secondary.opacity(0.35), lineWidth: 1)
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .saturation(dimmed ? 0.2 : 1)
+    .opacity(dimmed ? 0.6 : 1)
+    .accessibilityHidden(true)
+  }
+}
+
+private struct MountainShape: Shape {
+  func path(in rect: CGRect) -> Path {
+    var path = Path()
+    path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+    path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY * 0.7))
+    path.addLine(to: CGPoint(x: rect.width * 0.32, y: rect.minY + rect.height * 0.15))
+    path.addLine(to: CGPoint(x: rect.width * 0.5, y: rect.height * 0.5))
+    path.addLine(to: CGPoint(x: rect.width * 0.7, y: rect.minY))
+    path.addLine(to: CGPoint(x: rect.maxX, y: rect.height * 0.55))
+    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+    path.closeSubpath()
+    return path
+  }
+}
+
+/// Dashed lavender "Add another machine" row (spec 7.4).
+struct AddMachineRow: View {
+  var title: String = "Add another machine"
+  var action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Label(title, systemImage: "plus")
+        .font(GnomadTypography.bodyStrong)
+        .foregroundStyle(GnomadPalette.textSecondary)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background {
+          RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(GnomadPalette.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1.25, dash: [6, 5]))
+        }
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(PressScaleButtonStyle())
+  }
+}
+
+/// Reveals a Delete button behind `content` on a leading drag, snapping
+/// open past the halfway point and closed otherwise. A real `List` with
+/// `.swipeActions` would be the stock approach, but the card stack lives
+/// inside a parent `ScrollView`, and an unbounded `List` embedded there has
+/// no natural height and fights that outer scroll -- so the gesture is
+/// rolled by hand here instead.
+private struct SwipeToDeleteRow<Content: View>: View {
+  var onDelete: () -> Void
+  @ViewBuilder var content: Content
+
+  private let deleteButtonWidth: CGFloat = 80
+  @State private var dragOffset: CGFloat = 0
+
+  var body: some View {
+    ZStack(alignment: .trailing) {
+      Button(role: .destructive, action: onDelete) {
+        Label("Delete", systemImage: "trash")
+          .labelStyle(.iconOnly)
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundStyle(GnomadPalette.bg)
+          .frame(width: deleteButtonWidth - 12)
+          .frame(maxHeight: .infinity)
+          .background(GnomadPalette.danger, in: RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
+      }
+      .buttonStyle(.plain)
+      .opacity(dragOffset < 0 ? 1 : 0)
+      .accessibilityHidden(dragOffset == 0)
+
+      content
+        .offset(x: dragOffset)
+        // The card has its own tap gesture and Buttons -- a plain
+        // `.gesture()` never gets a chance to recognize because the nested
+        // tap recognizers claim the touch first. `.highPriorityGesture`
+        // gives the drag first refusal: once it crosses `minimumDistance`
+        // it wins and the tap is cancelled; a touch that never moves that
+        // far still falls through as an ordinary tap.
+        .highPriorityGesture(
+          DragGesture(minimumDistance: 14)
+            .onChanged { value in
+              guard abs(value.translation.width) > abs(value.translation.height) else { return }
+              dragOffset = min(0, max(-deleteButtonWidth, value.translation.width))
+            }
+            .onEnded { value in
+              let shouldOpen = value.translation.width < -deleteButtonWidth / 2
+              withAnimation(GnomadMotion.standard) {
+                dragOffset = shouldOpen ? -deleteButtonWidth : 0
+              }
+            }
+        )
+    }
+    .accessibilityAction(named: "Delete", onDelete)
+  }
+}

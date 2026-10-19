@@ -41,11 +41,17 @@ def test_saved_state_keys_and_keychain_services_stay_unchanged():
 def test_ios_visible_copy_uses_gnomad_and_real_pair_command():
     paths = [
         "Features/Onboarding/OnboardingView.swift",
-        "Features/Home/HomeView.swift",
-        "Features/Home/AppGridView.swift",
+        "Features/Machines/MachinesScreen.swift",
+        "Features/Machines/MachineListView.swift",
+        "Features/Machines/AppGridView.swift",
+        "Features/Activity/ActivityScreen.swift",
+        "Features/Setup/SetupScreen.swift",
+        "Features/Connection/ConnectingScreen.swift",
+        "Features/Connection/ConnectionStageCopy.swift",
+        "Features/Hosts/HostSetupView.swift",
         "Features/Hosts/PairHostView.swift",
-        "Features/Desktop/SessionControlsView.swift",
         "Features/Files/FilesBrowserView.swift",
+        "Components/StatusIllustration.swift",
     ]
     for path in paths:
         text = (UI / path).read_text()

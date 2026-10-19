@@ -1,16 +1,15 @@
 import ModebiCore
 import SwiftUI
+import UIKit
 
-public enum ModebiTab: Hashable {
-  case home
-  case desktop
-  case settings
-}
+/// The root dashboard destinations. Kept as a typealias so the app-state
+/// API reads the same as before the three-tab IA (spec 6.1).
+public typealias ModebiTab = GnomadRootTab
 
 @Observable
 @MainActor
 public final class ModebiAppState {
-  public var selectedTab: ModebiTab = .home
+  public var selectedTab: ModebiTab = .machines
   public var rdpState: RDPConnectionState = .disconnected
   public var hostProfile: HostProfile?
   public private(set) var savedProfiles: [HostProfile] = []
@@ -19,6 +18,15 @@ public final class ModebiAppState {
   /// profile's row should prefer `connectionCoordinator.state` instead;
   /// this dict only covers hosts nobody is currently connected to.
   public private(set) var reachability: [UUID: MachineAvailability] = [:]
+  /// True while a reachability sweep is in flight, so cards can say
+  /// "Checking…" instead of a premature "Status unknown".
+  public private(set) var isCheckingReachability = false
+  /// The pre-session connection experience, or `nil` on the dashboard.
+  /// Only `beginConnection`/`connectionStateDidChange` mutate it, and only
+  /// from real events -- see `ConnectionFlow`.
+  public private(set) var connectionFlow: ConnectionFlow?
+  /// Newest-first local session history for the Activity tab.
+  public private(set) var sessionHistory: [SessionHistoryEntry] = []
   public let connectionCoordinator: ConnectionCoordinator
   public let companionCoordinator: CompanionCoordinator
   public let filesCoordinator: FilesCoordinator
@@ -29,6 +37,10 @@ public final class ModebiAppState {
   @ObservationIgnored private let rdpClient: RDPClient
   @ObservationIgnored private let nativePhoneDisplaySupported: Bool
   @ObservationIgnored private let reachabilityProbe = HostReachabilityProbe()
+  @ObservationIgnored private let sessionHistoryStore: SessionHistoryStore
+  @ObservationIgnored private var connectionGeneration = 0
+  /// History entry for the attempt in flight, or the live session it became.
+  @ObservationIgnored private var currentHistoryEntry: SessionHistoryEntry?
 
   public var phoneDisplayAvailable: Bool {
     nativePhoneDisplaySupported && companionCoordinator.isPaired && companionCoordinator.capabilities?.displayMode == "supported"
@@ -45,19 +57,29 @@ public final class ModebiAppState {
     hostProfile = profile
   }
 
-  /// This is the only user-connect entry point: finish the host restart before
-  /// launching RDP. A missing companion remains the existing mirror connection.
+  /// Low-level connect used by the RDP autolaunch spike: prepares the host
+  /// display (phone mode when enabled) and launches RDP. User-facing
+  /// connects go through `beginConnection(to:)`, which runs these same two
+  /// steps but reports each one as a real `ConnectionFlow` stage.
   public func connect(_ profile: RDPConnectionProfile, password: String) async {
-    var target = profile
+    let phone = await prepareDisplay(for: profile)
+    await launchSession(profile, password: password, phone: phone)
+  }
+
+  /// Finishes the host display restart before RDP launches. A missing
+  /// companion leaves the existing mirrored connection unchanged.
+  private func prepareDisplay(for profile: RDPConnectionProfile) async -> Bool {
     let matchingHost = hostProfile?.host.caseInsensitiveCompare(profile.host) == .orderedSame
-    var phone = false
-    if matchingHost, let hostProfile {
-      if phoneDisplayEnabled {
-        phone = await companionCoordinator.prepareDisplay(for: hostProfile, phone: true)
-      } else {
-        _ = await companionCoordinator.prepareDisplay(for: hostProfile, phone: false)
-      }
+    guard matchingHost, let hostProfile else { return false }
+    if phoneDisplayEnabled {
+      return await companionCoordinator.prepareDisplay(for: hostProfile, phone: true)
     }
+    _ = await companionCoordinator.prepareDisplay(for: hostProfile, phone: false)
+    return false
+  }
+
+  private func launchSession(_ profile: RDPConnectionProfile, password: String, phone: Bool) async {
+    var target = profile
     if phone {
       // Zero asks the native bridge to resolve the actual device nativeBounds.
       target.preferredWidth = 0
@@ -65,6 +87,241 @@ public final class ModebiAppState {
     }
     (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(phone)
     await connectionCoordinator.connect(target, password: password)
+  }
+
+  // MARK: Connection flow (docs/gnomad-redesign-spec.md section 8)
+
+  /// The single user-connect entry point (machine card, Connect button,
+  /// host-app launch). Starts at most one attempt: taps while a flow is
+  /// active or a session is live are ignored (spec 7.3: no duplicate
+  /// connection requests from double taps).
+  public func beginConnection(to profile: HostProfile) {
+    if let connectionFlow, !connectionFlow.isFailed { return }
+    let state = connectionCoordinator.state
+    guard state != .connecting, state != .connected else { return }
+
+    connectionGeneration += 1
+    let generation = connectionGeneration
+    connectionFlow = ConnectionFlow(
+      profileID: profile.id,
+      hostName: ConnectionFlow.sanitizedHostName(profile.displayName),
+      stage: .locating,
+      endpointConfirmed: false,
+      adaptsDisplay: false,
+      generation: generation
+    )
+    currentHistoryEntry = SessionHistoryEntry(
+      profileID: profile.id,
+      machineLabel: ConnectionFlow.sanitizedHostName(profile.displayName, limit: 40),
+      startedAt: Date(),
+      outcome: .failed
+    )
+    UISelectionFeedbackGenerator().selectionChanged()
+    Task { await runConnection(to: profile, generation: generation) }
+  }
+
+  private func runConnection(to profile: HostProfile, generation: Int) async {
+    // Switching profiles ends any other live session first and restores
+    // this profile's own companion pairing.
+    await selectProfile(profile)
+    guard isCurrent(generation) else { return }
+
+    // LOCATING: a real TCP probe of the saved endpoint.
+    let availability = await reachabilityProbe.probe(host: profile.host, port: profile.rdpPort)
+    guard isCurrent(generation) else { return }
+    reachability[profile.id] = availability
+    if availability == .offline {
+      failConnection(
+        ConnectionStageCopy.unreachable(hostName: ConnectionFlow.sanitizedHostName(profile.displayName), port: profile.rdpPort),
+        canRetry: true
+      )
+      return
+    }
+    // FOUND only when the probe positively confirmed the endpoint; an
+    // inconclusive probe proceeds on the saved endpoint without claiming it.
+    connectionFlow?.endpointConfirmed = availability == .available
+
+    guard let password = try? credentialStore.readPassword(for: profile.id) else {
+      failConnection("There's no saved password for this machine. Edit it in Machines to add one.", canRetry: false)
+      return
+    }
+    let rdpProfile = RDPConnectionProfile(
+      savedHost: profile,
+      viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
+    )
+
+    // ADAPTING: only when the companion is really reshaping the host display.
+    if phoneDisplayEnabled {
+      connectionFlow?.adaptsDisplay = true
+      connectionFlow?.stage = .adapting
+    }
+    let phone = await prepareDisplay(for: rdpProfile)
+    guard isCurrent(generation) else {
+      // Cancelled mid-adapt: put the host display back the way it was.
+      if phone { await companionCoordinator.endDisplay(for: profile) }
+      return
+    }
+
+    // NEGOTIATING: the RDP handshake. The native session view mounts over
+    // SwiftUI here and shows this stage itself until the first frame.
+    connectionFlow?.stage = .negotiating
+    await launchSession(rdpProfile, password: password, phone: phone)
+  }
+
+  /// Aborts the attempt in flight. Bumping the generation makes every
+  /// pending callback of the old attempt drop itself, so a late probe or
+  /// display result can never open a session (spec 8.3).
+  public func cancelConnection() {
+    guard let flow = connectionFlow else { return }
+    connectionGeneration += 1
+    connectionFlow = nil
+    if !flow.isFailed { finishHistoryEntry(.cancelled) }
+    if flow.stage == .negotiating || flow.stage == .reconnecting || connectionCoordinator.userWantsConnection {
+      Task { await endSession() }
+    }
+  }
+
+  /// Retry from the failure state: a fresh attempt with fresh stages.
+  public func retryConnection() {
+    guard let flow = connectionFlow,
+          let profile = savedProfiles.first(where: { $0.id == flow.profileID }) else {
+      connectionFlow = nil
+      return
+    }
+    connectionFlow = nil
+    beginConnection(to: profile)
+  }
+
+  public func dismissConnectionFailure() {
+    connectionGeneration += 1
+    connectionFlow = nil
+    selectedTab = .machines
+    if connectionCoordinator.userWantsConnection {
+      Task { await endSession() }
+    }
+  }
+
+  /// Feeds real `RDPConnectionState` transitions into the flow. Called by
+  /// `RootView` on every change of `connectionCoordinator.state`.
+  public func connectionStateDidChange(to state: RDPConnectionState) {
+    switch state {
+    case .connected:
+      // READY: the bridge reported a usable session; the live desktop is up.
+      if connectionFlow != nil || currentHistoryEntry?.outcome != .connected {
+        startHistorySession()
+      }
+      connectionFlow = nil
+      UINotificationFeedbackGenerator().notificationOccurred(.success)
+
+    case .failed(let message):
+      guard let profile = hostProfile else { return }
+      let wasLive = currentHistoryEntry?.outcome == .connected
+      if wasLive {
+        stampHistoryEnd()
+      } else {
+        finishHistoryEntry(.failed)
+      }
+      connectionGeneration += 1
+      connectionFlow = ConnectionFlow(
+        profileID: profile.id,
+        hostName: ConnectionFlow.sanitizedHostName(profile.displayName),
+        stage: .failed(reason: message, canRetry: true),
+        endpointConfirmed: connectionFlow?.endpointConfirmed ?? false,
+        adaptsDisplay: connectionFlow?.adaptsDisplay ?? false,
+        generation: connectionGeneration
+      )
+      UINotificationFeedbackGenerator().notificationOccurred(.warning)
+
+    case .connecting:
+      // An automatic reconnect (foreground after background) with no
+      // user-started flow: show it, truthfully, as reconnecting.
+      guard connectionFlow == nil, let profile = hostProfile else { return }
+      connectionGeneration += 1
+      connectionFlow = ConnectionFlow(
+        profileID: profile.id,
+        hostName: ConnectionFlow.sanitizedHostName(profile.displayName),
+        stage: .reconnecting,
+        endpointConfirmed: true,
+        adaptsDisplay: false,
+        generation: connectionGeneration
+      )
+      if currentHistoryEntry == nil || currentHistoryEntry?.endedAt != nil {
+        currentHistoryEntry = SessionHistoryEntry(
+          profileID: profile.id,
+          machineLabel: ConnectionFlow.sanitizedHostName(profile.displayName, limit: 40),
+          startedAt: Date(),
+          outcome: .failed
+        )
+      }
+
+    case .reconnecting:
+      // Paused for background; the session will retry on foreground.
+      stampHistoryEnd()
+
+    case .disconnected:
+      if currentHistoryEntry?.outcome == .connected {
+        stampHistoryEnd()
+      }
+      // Ignore the transient disconnect `selectProfile` causes while an
+      // attempt is still locating/adapting; react only once RDP was involved.
+      if let flow = connectionFlow, flow.stage == .locating || flow.stage == .adapting || flow.isFailed {
+        return
+      }
+      if connectionFlow != nil {
+        // Cancelled from the native negotiation overlay.
+        finishHistoryEntry(.cancelled)
+        connectionGeneration += 1
+        connectionFlow = nil
+      }
+      selectedTab = .machines
+      // A session ended from the native Node: release the reconnect intent
+      // and restore the host display so nothing reconnects behind the
+      // user's back on next foreground.
+      if connectionCoordinator.userWantsConnection {
+        Task { await endSession() }
+      }
+    }
+  }
+
+  private func isCurrent(_ generation: Int) -> Bool {
+    connectionFlow?.generation == generation && connectionFlow?.isFailed == false
+  }
+
+  private func failConnection(_ reason: String, canRetry: Bool) {
+    connectionFlow?.stage = .failed(reason: reason, canRetry: canRetry)
+    finishHistoryEntry(.failed)
+    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+  }
+
+  // MARK: Session history
+
+  public func clearSessionHistory() {
+    sessionHistoryStore.clear()
+    sessionHistory = []
+  }
+
+  private func startHistorySession() {
+    guard var entry = currentHistoryEntry else { return }
+    entry.outcome = .connected
+    entry.endedAt = nil
+    currentHistoryEntry = entry
+    sessionHistory = sessionHistoryStore.record(entry)
+  }
+
+  private func stampHistoryEnd() {
+    guard var entry = currentHistoryEntry, entry.outcome == .connected, entry.endedAt == nil else { return }
+    entry.endedAt = Date()
+    currentHistoryEntry = entry
+    sessionHistory = sessionHistoryStore.record(entry)
+  }
+
+  /// Records a pre-session outcome (failed/cancelled) once per attempt.
+  private func finishHistoryEntry(_ outcome: SessionHistoryEntry.Outcome) {
+    guard var entry = currentHistoryEntry, entry.outcome != .connected, entry.endedAt == nil else { return }
+    entry.outcome = outcome
+    entry.endedAt = Date()
+    currentHistoryEntry = entry
+    sessionHistory = sessionHistoryStore.record(entry)
   }
 
   public func endSession() async {
@@ -96,6 +353,7 @@ public final class ModebiAppState {
     nativePhoneDisplaySupported: Bool = true,
     hostProfileStore: HostProfileStore = HostProfileStore(),
     credentialStore: KeychainCredentialStore = KeychainCredentialStore(access: SecurityKeychainAccess()),
+    sessionHistoryStore: SessionHistoryStore = SessionHistoryStore(),
     companionCoordinator: CompanionCoordinator = CompanionCoordinator(
       client: URLSessionModebiBridgeClient(),
       tokenStore: CompanionTokenStore(access: SecurityKeychainAccess())
@@ -118,6 +376,8 @@ public final class ModebiAppState {
     self.terminalCoordinator = terminalCoordinator
     self.hostProfileStore = hostProfileStore
     self.credentialStore = credentialStore
+    self.sessionHistoryStore = sessionHistoryStore
+    self.sessionHistory = sessionHistoryStore.load()
     let snapshot = (try? hostProfileStore.load()) ?? HostProfileStore.Snapshot()
     self.savedProfiles = snapshot.profiles
     self.hostProfile = snapshot.activeProfileID.flatMap { id in snapshot.profiles.first { $0.id == id } }
@@ -182,6 +442,7 @@ public final class ModebiAppState {
   public func deleteProfile(_ profile: HostProfile) async {
     let wasActive = hostProfile?.id == profile.id
     savedProfiles.removeAll { $0.id == profile.id }
+    sessionHistory = sessionHistoryStore.removeEntries(for: profile.id)
     try? credentialStore.deletePassword(for: profile.id)
     if wasActive {
       companionCoordinator.unpair(for: profile)
@@ -220,22 +481,12 @@ public final class ModebiAppState {
     try hostProfileStore.save(.init(profiles: savedProfiles, activeProfileID: activeProfileID))
   }
 
-  /// Launching a host app switches to the Desktop tab (Task 4.3), but that
-  /// tab only shows anything live if RDP is already connected -- otherwise
-  /// it's just the manual connect form, discovered by testing the real
-  /// flow on a device rather than assumed. Silently does nothing if
-  /// already connected/connecting, or if there's no saved password to
-  /// connect with.
-  public func connectToSavedHostIfNeeded() async {
+  /// After launching a host app, brings up the live desktop it opened on.
+  /// Routes through `beginConnection` so the attempt shows real stages;
+  /// does nothing if a session is already live or starting.
+  public func connectToSavedHostIfNeeded() {
     guard let hostProfile else { return }
-    let state = connectionCoordinator.state
-    guard state != .connected, state != .connecting else { return }
-    guard let password = try? credentialStore.readPassword(for: hostProfile.id) else { return }
-    let profile = RDPConnectionProfile(
-      savedHost: hostProfile,
-      viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
-    )
-    await connect(profile, password: password)
+    beginConnection(to: hostProfile)
   }
 
   /// Re-probes every saved profile's reachability. Cheap enough to call on
@@ -245,6 +496,8 @@ public final class ModebiAppState {
   public func refreshReachability() async {
     let probe = reachabilityProbe
     let profiles = savedProfiles
+    isCheckingReachability = true
     reachability = await probe.probeAll(profiles)
+    isCheckingReachability = false
   }
 }

@@ -52,6 +52,12 @@ session state, and a full reboot), but completes in a couple seconds in
 Terminal.app at the console. The actual build commands above ran fine over
 SSH regardless; only bare interactive `xcodebuild` invocations were ever
 observed to hang.
+## 2026-10-19 — GNOMAD redesign spec v1.0 (docs/gnomad-redesign-spec.md)
+
+Implemented the full spec across both UI stacks on branch `claude/gnomad-ui-redesign-sdxye3`; details and every deliberate deviation are in `docs/gnomad-redesign-implementation-notes.md`. SwiftUI: complete token set, bundled Geist + IBM Plex Mono (OFL, runtime-registered without `Bundle.module`), the Living Terminal mascot with six expression variants on the spec's 128-unit master (SVGs + regenerated 1024px icon from `scripts/gnomad_brand_assets.py`), a custom Machines/Activity/Setup tab bar (Desktop tab removed), rebuilt machine cards with one-tap connect, a Connecting screen whose timeline is driven only by real events (TCP probe → companion display prep → RDP launch) with generation-guarded Cancel, the Adapting transition, an Activity tab backed by the new `SessionHistoryStore` (ModebiCore, with tests), and restyled Setup/host setup/pairing. Native: the horizontal control bar became a 54pt draggable GNOMAD Node (side-edge snap, per-orientation persisted position) that expands into the six-row panel (Desktop → Super key, Keyboard + Keys chip, Input Mode, Display, Session, Disconnect with confirmation) behind a touch-swallowing catcher, plus a negotiation overlay that hands off on the first real frame. Viewport math (`-modebiViewerFrame`, `TOOLBAR_HEIGHT`) and touch code untouched.
+
+**Executed verification:** `python3 scripts/validate_structure.py` (VALIDATION_OK, expectations updated for the new layout), `python3 -m pytest scripts/tests -q` (21 passed; toolbar guard tests rewritten for the Node), native mirrors byte-identical, bracket balance of the edited `.m`. **Not run:** no Swift/Xcode/xtool toolchain or iOS SDK was available, so nothing was compiled — `swift test` (ModebiCore), the xtool cross build, and all on-device checks in spec §17 are pending and must happen before merge.
+
 
 ## 2026-10-19 — GNOMAD UI redesign implementation (docs/redesign_concept.md)
 

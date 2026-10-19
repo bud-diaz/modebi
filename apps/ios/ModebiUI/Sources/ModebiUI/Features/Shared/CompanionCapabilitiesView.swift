@@ -2,7 +2,7 @@ import ModebiCore
 import SwiftUI
 
 /// Four-row capability readout shared by `PairHostView` (shown right after
-/// pairing) and `SettingsView` (shown any time while paired). Composes
+/// pairing) and `SetupScreen` (shown any time while paired). Composes
 /// inside the caller's own `Section`, not its own.
 struct CompanionCapabilitiesView: View {
   var capabilities: CapabilitiesResponse

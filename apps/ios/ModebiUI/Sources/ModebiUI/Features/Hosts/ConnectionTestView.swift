@@ -18,11 +18,9 @@ struct ConnectionTestView: View {
     case .idle:
       EmptyView()
     case .valid:
-      Label("Host and port look valid.", systemImage: "checkmark.circle.fill")
-        .foregroundStyle(GnomadPalette.statusAvailable)
+      GnomadInlineMessage(text: "Host and port look valid.", tone: .success)
     case .invalid(let message):
-      Label(message, systemImage: "xmark.circle.fill")
-        .foregroundStyle(GnomadPalette.statusError)
+      GnomadInlineMessage(text: message, tone: .error)
     }
   }
 }

@@ -6,34 +6,33 @@ import UIKit
 public struct RootView: View {
   @Environment(ModebiAppState.self) private var appState
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  public init() {}
+  public init() {
+    GnomadFonts.registerIfNeeded()
+  }
 
   public var body: some View {
-    Group {
+    ZStack {
+      GnomadPalette.backgroundGradient.ignoresSafeArea()
       if appState.hostProfile == nil {
         OnboardingView()
+          .transition(.opacity)
+      } else if let flow = appState.connectionFlow {
+        // Tabs are hidden completely while connecting (spec 6.1, 8.1); once
+        // connected the native session view covers everything.
+        ConnectingScreen(flow: flow)
+          .transition(.opacity)
       } else {
-        TabView(selection: selectedTabBinding) {
-          // Tab labels follow the redesign's IA (Machines/Desktop/Setup,
-          // docs/redesign_concept.md section 6) -- only the label text
-          // changes here; `ModebiTab.home`/`.settings` case names stay as
-          // they are to avoid colliding with the separate identifier-
-          // renaming plan's boundary.
-          HomeView()
-            .tabItem { Label("Machines", systemImage: "square.grid.2x2") }
-            .tag(ModebiTab.home)
-
-          DesktopView()
-            .tabItem { Label("Desktop", systemImage: "display") }
-            .tag(ModebiTab.desktop)
-
-          SettingsView()
-            .tabItem { Label("Setup", systemImage: "gearshape") }
-            .tag(ModebiTab.settings)
-        }
-        .tint(GnomadPalette.primary)
+        dashboard
+          .transition(.opacity)
       }
+    }
+    .animation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard, value: appState.connectionFlow == nil)
+    .preferredColorScheme(.dark)
+    .tint(GnomadPalette.primary)
+    .onChange(of: appState.connectionCoordinator.state) { _, newState in
+      appState.connectionStateDidChange(to: newState)
     }
     .task {
       await runRDPAutolaunchSpikeIfRequested()
@@ -96,9 +95,24 @@ public struct RootView: View {
     )
 
     NSLog("[ModebiRDPSpike] Autolaunch requested host=%@ port=%ld security=%ld", host, port, security.rawValue)
-    appState.selectedTab = .desktop
     try? await Task.sleep(for: .milliseconds(750))
     await appState.connect(profile, password: password)
+  }
+
+  /// Machines / Activity / Setup with the custom GNOMAD tab bar pinned
+  /// inside the bottom safe area (spec 6.1, 7.5).
+  private var dashboard: some View {
+    VStack(spacing: 0) {
+      Group {
+        switch appState.selectedTab {
+        case .machines: MachinesScreen()
+        case .activity: ActivityScreen()
+        case .setup: SetupScreen()
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      GnomadTabBar(selection: selectedTabBinding)
+    }
   }
 
   private var selectedTabBinding: Binding<ModebiTab> {

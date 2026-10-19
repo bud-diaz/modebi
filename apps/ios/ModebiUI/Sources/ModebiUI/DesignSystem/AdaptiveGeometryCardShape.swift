@@ -1,16 +1,15 @@
 import SwiftUI
 
-/// Rounded rect with one chamfered ("interrupted") corner, expressing the
-/// redesign's "Adaptive Geometry" language (docs/redesign_concept.md
-/// section 5: "cards are rounded rectangles with one subtle unconventional
-/// corner or geometric interruption"). Three corners stay conventionally
-/// rounded so the fourth reads as a deliberate accent, not a mistake.
+/// Rounded rect with an optional chamfered ("interrupted") bottom-trailing
+/// corner. docs/gnomad-redesign-spec.md section 4.2 specifies plain rounded
+/// cards, so the chamfer defaults to 0 (a conventional rounded rect); a
+/// caller may still opt into the accent corner explicitly.
 public struct AdaptiveGeometryCardShape: InsettableShape {
   public var cornerRadius: CGFloat
   public var chamferLength: CGFloat
   private var insetAmount: CGFloat = 0
 
-  public init(cornerRadius: CGFloat = GnomadRadius.card, chamferLength: CGFloat = 16) {
+  public init(cornerRadius: CGFloat = GnomadRadius.card, chamferLength: CGFloat = 0) {
     self.cornerRadius = cornerRadius
     self.chamferLength = chamferLength
   }

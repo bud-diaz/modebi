@@ -1,12 +1,19 @@
 import Foundation
 
-/// Named corner radii, replacing the magic numbers (18, 14, ...) repeated
-/// across Home/Desktop/Onboarding views.
+/// Corner radii (docs/gnomad-redesign-spec.md section 4.2).
 public enum GnomadRadius {
-  /// Small controls: status badges, chips, compact buttons.
-  public static let small: CGFloat = 10
-  /// Cards, panels, sheets -- the dominant surface radius.
-  public static let card: CGFloat = 18
-  /// Large containers: onboarding safety card, full-width banners.
-  public static let large: CGFloat = 22
+  /// Small chips and compact icon tiles.
+  public static let chip: CGFloat = 10
+  /// Text fields (spec 12.3).
+  public static let field: CGFloat = 12
+  /// Standard buttons.
+  public static let button: CGFloat = 14
+  /// Machine cards and grouped Setup cards.
+  public static let card: CGFloat = 20
+  /// Larger panels.
+  public static let panel: CGFloat = 24
+
+  // Legacy names from the first redesign pass.
+  public static let small: CGFloat = chip
+  public static let large: CGFloat = panel
 }
