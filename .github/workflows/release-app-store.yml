@@ -1,0 +1,128 @@
+name: Release to App Store
+
+# Manual only -- never fires on push/PR. See HANDOFF.md for the real,
+# currently-open prerequisite this depends on: a vendored FreeRDP
+# checkout+build tree (not just framework bundles -- also source, headers,
+# and xib resources; see the "Fetch vendored FreeRDP tree" step below).
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-app-store
+  cancel-in-progress: false
+
+jobs:
+  archive-and-upload:
+    name: Archive, export, and upload to App Store Connect
+    runs-on: macos-15
+    env:
+      ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+      ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Fetch vendored FreeRDP tree
+        # project.yml's native Modebi target expects a full patched FreeRDP
+        # checkout + CMake build tree (source dirs, generated headers, and
+        # .framework bundles -- not just the frameworks) at a path three
+        # levels above apps/ios/. On this runner that resolves to the
+        # directory above the checked-out repo. This step will fail with a
+        # clear 404 until that release exists -- expected until the
+        # FreeRDP-task02-bounded path-reconciliation work (tracked in
+        # docs/ios-device-build.md) is done and its output is packaged and
+        # published as a release in this repo.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VENDOR_PARENT="$(dirname "$GITHUB_WORKSPACE")/freerdp-ios-spike"
+          mkdir -p "$VENDOR_PARENT"
+          gh release download freerdp-ios-frameworks-v1 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.zip' \
+            --dir "$RUNNER_TEMP"
+          ZIP="$(ls "$RUNNER_TEMP"/*.zip | head -1)"
+          unzip -q "$ZIP" -d "$VENDOR_PARENT"
+          test -d "$VENDOR_PARENT/FreeRDP-task02-bounded" || {
+            echo "Expected $VENDOR_PARENT/FreeRDP-task02-bounded after unzip -- check the release asset's internal layout." >&2
+            exit 1
+          }
+
+      - name: Generate Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+
+      - name: Write App Store Connect API key to a temp file
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_API_KEY_ID}.p8"
+          printf '%s' "${{ secrets.ASC_API_KEY_P8_BASE64 }}" | base64 --decode > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Archive
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Modebi.xcodeproj \
+            -scheme Modebi \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Modebi.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_API_KEY_PATH" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID" \
+            archive 2>&1 | tee "$RUNNER_TEMP/archive.log"
+
+      - name: Export IPA
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -exportArchive \
+            -archivePath build/Modebi.xcarchive \
+            -exportPath build/export \
+            -exportOptionsPlist Modebi/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_API_KEY_PATH" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/export.log"
+          ls -lh build/export/*.ipa
+
+      - name: Upload to App Store Connect
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          IPA="$(ls build/export/*.ipa | head -1)"
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA" \
+            --apiKey "$ASC_API_KEY_ID" \
+            --apiIssuer "$ASC_API_ISSUER_ID" \
+            --private-key "$ASC_API_KEY_PATH" \
+            2>&1 | tee "$RUNNER_TEMP/upload.log"
+
+      - name: Remove API key from disk
+        if: always()
+        run: rm -f "${ASC_API_KEY_PATH:-}"
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-app-store-logs
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/export.log
+            ${{ runner.temp }}/upload.log
+          if-no-files-found: ignore
