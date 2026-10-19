@@ -1,29 +1,28 @@
 import ModebiCore
 import SwiftUI
 
-/// Home's app grid: core shortcuts that always work (Desktop, Pair Host),
-/// companion-only shortcuts that stay disabled until paired (Terminal,
-/// Files), and discovered host apps once a companion is paired.
+/// Companion section under the machine cards: Terminal and Files (enabled
+/// once a GNOMAD Host is paired), Pair Host, and discovered host apps. Not
+/// part of the concept sheet, but kept rather than deleted (spec 0: preserve
+/// working features).
 struct AppGridView: View {
   var isCompanionPaired: Bool
   var hostApps: [HostApp]
-  var onSelectDesktop: () -> Void
   var onPairHost: () -> Void
   var onSelectHostApp: (HostApp) -> Void
   var onSelectTerminal: () -> Void
   var onSelectFiles: () -> Void
 
-  private let columns = [GridItem(.adaptive(minimum: 96), spacing: 16)]
+  private let columns = [GridItem(.adaptive(minimum: 84), spacing: GnomadSpacing.s3)]
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
-      LazyVGrid(columns: columns, spacing: 16) {
-        ModebiAppIcon(title: "Desktop", systemImage: "display", action: onSelectDesktop)
+    VStack(alignment: .leading, spacing: GnomadSpacing.s4) {
+      LazyVGrid(columns: columns, spacing: GnomadSpacing.s3) {
         ModebiAppIcon(title: "Terminal", systemImage: "terminal", isEnabled: isCompanionPaired, action: onSelectTerminal)
         ModebiAppIcon(title: "Files", systemImage: "folder", isEnabled: isCompanionPaired, action: onSelectFiles)
         ModebiAppIcon(
-          title: isCompanionPaired ? "Host Paired" : "Pair Host",
-          systemImage: "link",
+          title: isCompanionPaired ? "Host paired" : "Pair host",
+          systemImage: isCompanionPaired ? "checkmark.seal" : "link",
           isEnabled: !isCompanionPaired,
           action: onPairHost
         )
@@ -32,10 +31,10 @@ struct AppGridView: View {
       if isCompanionPaired {
         if hostApps.isEmpty {
           Text("No host apps discovered yet.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
         } else {
-          LazyVGrid(columns: columns, spacing: 16) {
+          LazyVGrid(columns: columns, spacing: GnomadSpacing.s3) {
             ForEach(hostApps) { app in
               ModebiAppIcon(title: app.name, systemImage: "app.badge", isEnabled: app.launchable) {
                 onSelectHostApp(app)
@@ -45,11 +44,11 @@ struct AppGridView: View {
         }
       } else {
         Text("Pair GNOMAD Host to unlock host apps, terminal, and files.")
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .padding(GnomadSpacing.medium)
+          .font(GnomadTypography.caption)
+          .foregroundStyle(GnomadPalette.textSecondary)
+          .padding(GnomadSpacing.s4)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .gnomadCardBackground()
+          .gnomadCard()
       }
     }
   }

@@ -1,0 +1,217 @@
+import ModebiCore
+import SwiftUI
+
+/// Setup (docs/gnomad-redesign-spec.md section 12.2): grouped plum cards for
+/// connections and pairing, viewer defaults, help, and About. Never shows
+/// saved passwords; requests no permissions.
+struct SetupScreen: View {
+  @Environment(ModebiAppState.self) private var appState
+  @State private var displaySaveError: String?
+  @State private var isPresentingAddMachine = false
+  @State private var isPresentingPairHost = false
+  @State private var didResetNode = false
+
+  /// NSUserDefaults keys the native in-session Node persists its position
+  /// and collapsed state under (`ModebiFreeRDPDiagnosticSessionViewController.m`).
+  static let nodeDefaultsKeys = ["ui.node_position.portrait", "ui.node_position.landscape", "ui.control_bar_collapsed"]
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s6) {
+        GnomadScreenHeader()
+          .padding(.top, GnomadSpacing.s4)
+
+        connections
+        viewer
+        help
+        about
+      }
+      .padding(.horizontal, GnomadSpacing.screenGutter)
+      .padding(.bottom, GnomadSpacing.s8)
+    }
+    .scrollContentBackground(.hidden)
+    .sheet(isPresented: $isPresentingAddMachine) {
+      NavigationStack { HostSetupView() }
+    }
+    .sheet(isPresented: $isPresentingPairHost) {
+      PairHostView()
+    }
+  }
+
+  // MARK: Groups
+
+  private var connections: some View {
+    GnomadGroup(title: "Connections") {
+      Button { isPresentingAddMachine = true } label: {
+        GnomadRow(systemImage: "plus", title: "Add a machine", subtitle: "\(appState.savedProfiles.count) saved") {
+          chevron
+        }
+      }
+      .buttonStyle(.plain)
+
+      divider
+
+      if appState.companionCoordinator.isPaired {
+        GnomadRow(systemImage: "checkmark.seal", title: "GNOMAD Host paired", subtitle: appState.hostProfile.map { ConnectionFlow.sanitizedHostName($0.displayName) })
+        if let capabilities = appState.companionCoordinator.capabilities {
+          CompanionCapabilitiesView(capabilities: capabilities)
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textSecondary)
+        } else {
+          Text("Paired. Capabilities haven't loaded yet.")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+        }
+        Button("Unpair", role: .destructive) {
+          if let profile = appState.hostProfile {
+            appState.companionCoordinator.unpair(for: profile)
+          }
+        }
+        .font(GnomadTypography.bodyStrong)
+        .foregroundStyle(GnomadPalette.danger)
+        .frame(minHeight: 44)
+      } else {
+        Button { isPresentingPairHost = true } label: {
+          GnomadRow(systemImage: "link", title: "Pair GNOMAD Host", subtitle: "Unlocks host apps, terminal, files and phone display.") {
+            chevron
+          }
+        }
+        .buttonStyle(.plain)
+        .disabled(appState.hostProfile == nil)
+      }
+
+      divider
+
+      GnomadRow(systemImage: "lock.shield", title: "LAN or VPN only", subtitle: "Do not expose RDP to the public internet.")
+    }
+  }
+
+  private var viewer: some View {
+    GnomadGroup(title: "Viewer") {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+        Text("Default input")
+          .font(GnomadTypography.geist(13, weight: .semibold, relativeTo: .footnote))
+          .foregroundStyle(GnomadPalette.textSecondary)
+        Picker("Default input", selection: inputModeBinding) {
+          ForEach(RDPInputMode.allCases) { mode in
+            Text(mode.gnomadTitle).tag(mode)
+          }
+        }
+        .pickerStyle(.segmented)
+        Text("Touch taps exactly where your finger lands. Precision moves a pointer for tiny targets. Switch any time from the GNOMAD Node.")
+          .font(GnomadTypography.caption)
+          .foregroundStyle(GnomadPalette.textMuted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+
+      divider
+
+      Toggle(isOn: Binding(
+        get: { appState.phoneDisplayEnabled },
+        set: { enabled in
+          do {
+            try appState.setPhoneDisplayEnabled(enabled)
+            displaySaveError = nil
+          } catch {
+            displaySaveError = error.localizedDescription
+          }
+        }
+      )) {
+        GnomadRow(
+          systemImage: "iphone",
+          title: "Phone display",
+          subtitle: appState.phoneDisplayAvailable
+            ? "Creates a virtual monitor sized for this iPhone before connecting. Ending the session restores the original display."
+            : "Requires a paired GNOMAD Host with display mode support. Ordinary mirrored RDP remains available."
+        )
+      }
+      .tint(GnomadPalette.primary)
+      .disabled(!appState.phoneDisplayAvailable)
+      if let displaySaveError {
+        GnomadInlineMessage(text: displaySaveError, tone: .error)
+      }
+
+      divider
+
+      Button {
+        for key in Self.nodeDefaultsKeys { UserDefaults.standard.removeObject(forKey: key) }
+        didResetNode = true
+      } label: {
+        GnomadRow(
+          systemImage: "arrow.uturn.backward.circle",
+          title: "Reset Node position",
+          subtitle: didResetNode ? "Done. The Node returns to the bottom-right next session." : "Moves the in-session GNOMAD Node back to the bottom-right."
+        )
+      }
+      .buttonStyle(.plain)
+    }
+  }
+
+  private var help: some View {
+    GnomadGroup(title: "Help & diagnostics") {
+      GnomadRow(systemImage: "figure.walk.motion", title: "Motion", subtitle: "GNOMAD follows the iOS Reduce Motion setting.")
+      divider
+      GnomadRow(systemImage: "doc.text.magnifyingglass", title: "Session diagnostics", subtitle: "Connection logs are written to Documents/ModebiRDPDebug.log on this iPhone. They never leave the device.")
+    }
+  }
+
+  private var about: some View {
+    GnomadGroup(title: "About GNOMAD") {
+      HStack(spacing: GnomadSpacing.s3) {
+        GnomadMascot(.curious, showsFeet: true)
+          .frame(width: 64, height: 64)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: GnomadLogo.expansion)
+            .font(GnomadTypography.bodyStrong)
+            .foregroundStyle(GnomadPalette.text)
+          Text("The desktop isn’t a place.")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.secondary)
+          Text(verbatim: "Version \(Self.appVersion)")
+            .font(GnomadTypography.technical)
+            .foregroundStyle(GnomadPalette.textMuted)
+        }
+      }
+      .accessibilityElement(children: .combine)
+    }
+  }
+
+  // MARK: Helpers
+
+  private var chevron: some View {
+    Image(systemName: "chevron.right")
+      .font(.system(size: 13, weight: .semibold))
+      .foregroundStyle(GnomadPalette.textMuted)
+  }
+
+  private var divider: some View {
+    Rectangle()
+      .fill(GnomadPalette.secondary.opacity(0.18))
+      .frame(height: 1)
+  }
+
+  private var inputModeBinding: Binding<RDPInputMode> {
+    Binding(
+      get: { appState.inputMode },
+      set: { newMode in Task { await appState.setInputMode(newMode) } }
+    )
+  }
+
+  static var appVersion: String {
+    let info = Bundle.main.infoDictionary
+    let short = info?["CFBundleShortVersionString"] as? String ?? "–"
+    let build = info?["CFBundleVersion"] as? String
+    return build.map { "\(short) (\($0))" } ?? short
+  }
+}
+
+extension RDPInputMode {
+  /// Spec 10.3/11.2 labels: Direct Touch is "Touch (Direct)"; the explicit
+  /// alternate pointer mode is "Precision".
+  var gnomadTitle: String {
+    switch self {
+    case .directTouch: "Touch (Direct)"
+    case .mouseCompatibility: "Precision"
+    }
+  }
+}

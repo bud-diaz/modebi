@@ -4,7 +4,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BRIDGE = ROOT / 'apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/ModebiFreeRDPDiagnosticSessionViewController.m'
 MIRROR = ROOT / 'apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.m'
-DESKTOP = ROOT / 'apps/ios/ModebiUI/Sources/ModebiUI/Features/Desktop/DesktopView.swift'
 
 
 def test_native_toolbar_state_material_and_mirror():
@@ -29,14 +28,3 @@ def test_native_flick_docks_at_keyboard_safe_bottom():
     assert 'modebiRelayoutControlBarForWidthChange' in native
     assert '_modebiControlBarAvailableWidth' in native
     assert '[_modebiControlBarRow setFrame:CGRectMake(0, 0, width, 52.0)]' in native
-
-
-def test_swiftui_control_cluster_persists_and_respects_motion():
-    desktop = DESKTOP.read_text()
-    assert '@AppStorage("ui.control_bar_collapsed")' in desktop
-    assert '@Environment(\\.accessibilityReduceMotion)' in desktop
-    assert 'isControlClusterCollapsed.toggle()' in desktop
-    assert 'predictedEndTranslation' in desktop
-    assert 'KeyboardToolbar(' in desktop and 'DesktopToolbar(' in desktop
-    assert 'completionCriteria: .logicallyComplete' in desktop
-    assert 'UIImpactFeedbackGenerator(style: .light).impactOccurred()' in desktop

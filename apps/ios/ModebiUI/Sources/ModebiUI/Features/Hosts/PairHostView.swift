@@ -27,8 +27,10 @@ struct PairHostView: View {
         }
       }
       .scrollContentBackground(.hidden)
-      .background(GnomadPalette.background)
+      .gnomadScreenBackground()
+      .tint(GnomadPalette.primary)
       .navigationTitle("Pair GNOMAD Host")
+      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close") { dismiss() }
@@ -43,22 +45,25 @@ struct PairHostView: View {
   private var codeEntrySections: some View {
     Section {
       Text("Run `gnomad pair` on your Ubuntu host, then enter the code it prints below.")
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .font(GnomadTypography.body)
+        .foregroundStyle(GnomadPalette.textSecondary)
     }
+    .listRowBackground(GnomadPalette.surface)
 
     Section("Pairing code") {
       TextField("ABCDE-12345", text: $code)
+        .font(GnomadTypography.plexMono(17, weight: .medium, relativeTo: .body))
         .textInputAutocapitalization(.characters)
         .autocorrectionDisabled()
         .disabled(isPairing)
     }
+    .listRowBackground(GnomadPalette.surfaceDeep)
 
     if let errorMessage {
       Section {
-        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-          .foregroundStyle(GnomadPalette.statusError)
+        GnomadInlineMessage(text: errorMessage, tone: .error)
       }
+      .listRowBackground(GnomadPalette.surface)
     }
 
     Section {
@@ -66,36 +71,38 @@ struct PairHostView: View {
         Task { await pair() }
       } label: {
         if isPairing {
-          ProgressView().frame(maxWidth: .infinity)
+          ProgressView().tint(GnomadPalette.onPrimary)
         } else {
-          Text("Pair").frame(maxWidth: .infinity)
+          Text("Pair")
         }
       }
-      .buttonStyle(.borderedProminent)
-      .tint(GnomadPalette.primary)
+      .buttonStyle(.gnomadPrimary)
       .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPairing)
     }
+    .listRowBackground(Color.clear)
+    .listRowInsets(EdgeInsets())
   }
 
   @ViewBuilder
   private var pairedSections: some View {
     Section {
-      Label("Paired with GNOMAD Host.", systemImage: "checkmark.circle.fill")
-        .foregroundStyle(GnomadPalette.statusAvailable)
+      GnomadInlineMessage(text: "Paired with GNOMAD Host.", tone: .success)
     }
+    .listRowBackground(GnomadPalette.surface)
 
     if let capabilities = appState.companionCoordinator.capabilities {
       Section("Companion capabilities") {
         CompanionCapabilitiesView(capabilities: capabilities)
       }
+      .listRowBackground(GnomadPalette.surface)
     }
 
     Section {
       Button("Done") { dismiss() }
-        .buttonStyle(.borderedProminent)
-        .tint(GnomadPalette.primary)
-        .frame(maxWidth: .infinity)
+        .buttonStyle(.gnomadPrimary)
     }
+    .listRowBackground(Color.clear)
+    .listRowInsets(EdgeInsets())
   }
 
   private func pair() async {

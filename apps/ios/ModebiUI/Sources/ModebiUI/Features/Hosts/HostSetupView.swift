@@ -1,9 +1,8 @@
 import ModebiCore
 import SwiftUI
 
-/// Adds a new saved Ubuntu host profile, or used for first-run onboarding.
-/// Reuses the same host/port/username/password/security fields as
-/// `DesktopView`'s RDP spike form, but persists through
+/// Adds a new saved host profile (also the first-run onboarding form), or
+/// edits one as the Machines card's details affordance. Persists through
 /// `HostProfileStore`/`KeychainCredentialStore` instead of staying
 /// transient. Always creates a fresh profile with its own id -- it never
 /// silently overwrites whichever profile happens to be active, since Home
@@ -40,60 +39,98 @@ struct HostSetupView: View {
   private var isEditing: Bool { editingProfile != nil }
 
   var body: some View {
-    Form {
-      Section("Host") {
-        TextField("Display name", text: $displayName)
-        TextField("Host or IP", text: $host)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-        TextField("Port", text: $port)
-          .keyboardType(.numberPad)
-        TextField("Username", text: $username)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-        SecureField(isEditing ? "New password (leave blank to keep current)" : "Password", text: $password)
-        Picker("Security", selection: $security) {
-          ForEach(RDPConnectionSecurity.allCases) { option in
-            Text(option.title).tag(option)
+    ScrollView {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s6) {
+        GnomadGroup(title: "Machine") {
+          GnomadTextField(label: "Display name", placeholder: "PAL", text: $displayName)
+          GnomadTextField(
+            label: "Host or IP", placeholder: "pal.local", text: $host,
+            autocapitalization: .never, disablesAutocorrection: true
+          )
+          GnomadTextField(label: "Port", placeholder: "3389", text: $port, keyboard: .numberPad)
+        }
+
+        GnomadGroup(title: "Sign-in") {
+          GnomadTextField(
+            label: "Username", text: $username,
+            autocapitalization: .never, disablesAutocorrection: true
+          )
+          GnomadTextField(
+            label: isEditing ? "New password" : "Password",
+            placeholder: isEditing ? "Leave blank to keep current" : "",
+            text: $password,
+            isSecure: true
+          )
+          HStack {
+            Text("Security")
+              .font(GnomadTypography.geist(13, weight: .semibold, relativeTo: .footnote))
+              .foregroundStyle(GnomadPalette.textSecondary)
+            Spacer()
+            Picker("Security", selection: $security) {
+              ForEach(RDPConnectionSecurity.allCases) { option in
+                Text(option.title).tag(option)
+              }
+            }
+            .tint(GnomadPalette.primary)
           }
+          .frame(minHeight: 44)
         }
-      }
 
-      Section {
-        Button("Test connection") { runTest() }
-        ConnectionTestView(result: testResult)
-      }
-
-      if let saveError {
-        Section {
-          Label(saveError, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(GnomadPalette.statusError)
+        VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+          Button("Check host and port") { runTest() }
+            .buttonStyle(.gnomadSecondary)
+          ConnectionTestView(result: testResult)
         }
-      }
 
-      Section {
-        Button {
-          save()
-        } label: {
-          Label(isEditing ? "Save changes" : "Save and continue", systemImage: "checkmark.circle.fill")
-            .frame(maxWidth: .infinity)
+        if let saveError {
+          GnomadInlineMessage(text: saveError, tone: .error)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(GnomadPalette.primary)
-        .disabled(host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
 
-      Section {
-        Text("Use a LAN or VPN connection only. Do not expose RDP to the public internet.")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+        Button(isEditing ? "Save changes" : "Save and continue") { save() }
+          .buttonStyle(.gnomadPrimary)
+          .disabled(host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        if isEditing {
+          sessionGroup
+        }
+
+        GnomadInlineMessage(
+          text: "Use a LAN or VPN connection only. Do not expose RDP to the public internet.",
+          tone: .info
+        )
       }
+      .padding(.horizontal, GnomadSpacing.screenGutter)
+      .padding(.vertical, GnomadSpacing.s5)
     }
-    .scrollContentBackground(.hidden)
-    .background(GnomadPalette.background)
-    .navigationTitle(isEditing ? "Edit host" : "Add Ubuntu host")
+    .scrollDismissesKeyboard(.interactively)
+    .gnomadScreenBackground()
+    .navigationTitle(isEditing ? "Machine details" : "Add a machine")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbarBackground(GnomadPalette.bg, for: .navigationBar)
     .sensoryFeedback(.success, trigger: saveSuccessTick)
     .sensoryFeedback(.error, trigger: saveErrorTick)
+  }
+
+  /// Host-session controls for a saved machine. Terminating the host
+  /// session stays capability-gated and honestly disabled: GRD mirrors the
+  /// host user's own live desktop, so there is no separate remote-only
+  /// session to end (docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md,
+  /// Task 4.4). Wired to the real `sessionControl` capability so it lights up
+  /// if a later companion adds support.
+  private var sessionGroup: some View {
+    let isActive = appState.hostProfile?.id == profileID
+    let support = isActive ? appState.companionCoordinator.capabilities?.sessionControl : nil
+    let reason: String = {
+      guard let support else { return "Pair with GNOMAD Host to see session controls." }
+      return support == "supported"
+        ? "This host reports support, but GNOMAD can't end host sessions yet."
+        : "Terminating the session isn't supported by this host."
+    }()
+    return GnomadGroup(title: "Session") {
+      GnomadRow(systemImage: "poweroff", title: "Terminate host session", subtitle: reason, tint: GnomadPalette.danger)
+        .opacity(0.55)
+        .accessibilityValue("Unavailable")
+    }
   }
 
   private func makeProfile() -> HostProfile {
