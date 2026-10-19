@@ -1,5 +1,58 @@
 # Modebi Handoff
 
+## 2026-10-19 — Native Xcode FreeRDP path/build reconciliation: RESOLVED
+
+The long-standing blocker ("native-Xcode target has a pre-existing external
+FreeRDP checkout dependency and may remain unbuildable until that dependency
+is present," `docs/ios-device-build.md`) is fixed. `apps/ios/project.yml`'s
+FreeRDP source/header/framework paths were pointed at `FreeRDP-task02-bounded`
+-- a clone that was never created or built -- while a complete, already-built
+clone sat at a *different* path, `FreeRDP-task02-makefiles` (built via the
+Unix Makefiles CMake generator, on t640, dated 2026-10-14), discovered by
+inspecting the Mac directly over SSH rather than trusting the docs' own
+"not built yet" claim, which was stale. Renamed all `project.yml` path
+references to the real clone and removed the `Debug-iphoneos/` segment from
+the framework paths (the Makefiles generator's actual output layout has no
+such subdirectory; that assumption came from the old Xcode-generator layout).
+
+Two further build failures surfaced once the paths resolved -- both now
+fixed, confirming this was genuinely the first time this target has ever
+compiled this far:
+- `apps/ios/Modebi/RDP/Bridge/RDPSessionViewController.h` didn't exist in the
+  native target at all (only `RDPSessionViewController.mm` did); the quote
+  `#import` was silently resolving to the *vendor* FreeRDP checkout's
+  unmodified header instead, which doesn't declare `ModebiInputMode`/
+  `ModebiTouchTransportState`. Copied the already-correct header over from
+  the Linux-cross mirror (`apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/include/`),
+  where it already existed and the two `.mm` files were already byte-identical.
+- `scripts/t640/sync-to-t640.sh` didn't exclude `apps/ios/ModebiCore/.build/`
+  or `host/target/`; permission errors reading those interrupted rsync's
+  `--delete` pass before it reconciled `apps/ios/Modebi/`, leaving
+  pre-refactor stale files (`Modebi/Services/`, `Modebi/Features/`,
+  `Modebi/Models/`) on the Mac's `~/modebi` that no longer exist in this repo
+  and caused duplicate-symbol build failures. Added the exclusions; a clean
+  re-sync removed the stale files.
+
+**Executed verification:** `xcodegen generate` and an unsigned
+`xcodebuild ... CODE_SIGNING_ALLOWED=NO build` of the `Modebi` scheme both
+succeeded on t640 via SSH (build launched detached with `nohup ... &` and
+polled via its log file, so a flaky SSH reconnect -- observed independently
+this session -- couldn't kill it). Confirmed via direct inspection over SSH
+(not assumed) that all five `.framework` bundles, the patched FreeRDP source
+tree, generated headers, and the two required `.xib` resources exist at the
+new paths before editing `project.yml` to point at them. Not yet attempted:
+the signed archive build (needs the Mac's console/GUI-unlocked keychain,
+same constraint as existing codesigning steps) and an actual on-device
+install/launch of this native build.
+
+**Also observed, documented in `docs/ios-device-build.md`:** bare
+`xcodebuild -version` hangs indefinitely every time over a plain SSH session
+on this Hackintosh (confirmed independent of Spotlight indexing state, login
+session state, and a full reboot), but completes in a couple seconds in
+Terminal.app at the console. The actual build commands above ran fine over
+SSH regardless; only bare interactive `xcodebuild` invocations were ever
+observed to hang.
+
 ## 2026-10-19 — GNOMAD UI redesign implementation (docs/redesign_concept.md)
 
 Implemented Phases 1-6 of the visual/UX redesign plan: a GNOMAD OS design-token layer (`ModebiUI/Sources/ModebiUI/DesignSystem/` — `GnomadPalette`/`GnomadTypography`/`GnomadSpacing`/`GnomadRadius`, plain Swift color literals rather than an asset catalog, since `ModebiUI` is shared by the Xcode-built `Modebi` target and the xtool-built `ModebiLinuxApp` target and the latter has no real `actool` to compile an `.xcassets` catalog); shared primitives (`AdaptiveGeometryCardShape`, `GnomadCardBackground`, `StatusBadge`/`MachineAvailability`, and `Branding/GnomadMark` -- the hood-silhouette primary mark as SwiftUI vector `Shape`s; the full illustrated mascot is deferred, separately-approved future work); a rebuilt Machines dashboard (`SavedDesktopsView`'s cards get a prominent Connect action plus a separate edit affordance, `HostSetupView` gained real edit-mode support that preserves stored passwords/bridge ports/phone-display prefs, and a new `HostReachabilityProbe` TCP-probe actor in `ModebiCore` gives truthful Available/Offline/Unknown status for saved-but-inactive hosts); an honest connection experience (`ConnectionStageCopy` maps only the real `RDPConnectionState` cases to copy -- deliberately does not fabricate the redesign doc's proposed "PAL FOUND / NEGOTIATING SESSION" stages, since no such signal exists in `ConnectionCoordinator`/the FreeRDP bridge); the GNOMAD Node restyled on both stacks (SwiftUI pre-connect cluster gained Display/Session detail popovers; the native ObjC live-session bar in `ModebiFreeRDPDiagnosticSessionViewController.m` got a GNOMAD-tinted material, a `UIBezierPath`-drawn mark replacing its SF Symbol, and matching Display/Session action-sheet entries, while its existing `UIViewPropertyAnimator`/spring/velocity-docking motion code and `-modebiViewerFrame`/`TOOLBAR_HEIGHT` safe-area math were deliberately left untouched); and IA relabeling (tabs now read Machines/Desktop/Setup -- Activity was intentionally omitted, since no session-history data model exists and the redesign doc itself says not to ship a placeholder tab).

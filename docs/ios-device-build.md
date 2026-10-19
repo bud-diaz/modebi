@@ -1,36 +1,54 @@
 # Modebi iOS Device Build Runbook
 
-## Pinned FreeRDP integration (Task 0.2)
+## Pinned FreeRDP integration (Task 0.2) — RESOLVED 2026-10-19
 
-Use `python3 scripts/t640/stage-freerdp-ios-spike-runbook.py` to print the
-fresh-checkout → verified patch → unsigned framework **attempt** on t640.
-It stops after inspecting the generated framework layout; XcodeGen and the
-Modebi unsigned app build have **not** been reproduced with that layout.
-It requires macOS 15.7.9, Xcode 26.3, CMake 4.4.4 at
+**The path/layout mismatch below is fixed.** `apps/ios/project.yml` now
+resolves `../../../freerdp-ios-spike/FreeRDP-task02-makefiles` (the clone the
+Makefiles-generator runbook actually produced, not the never-built
+`FreeRDP-task02-bounded` path this doc previously described), with the
+`Debug-iphoneos/` segment removed from the framework/`FRAMEWORK_SEARCH_PATHS`
+entries (the Makefiles generator's output lands at
+`build/ios-device-nosign.client.build/iFreeRDP.app/Frameworks/*.framework`
+directly — there is no `Debug-iphoneos/` subdirectory the way the old
+Xcode-generator layout had). `xcodegen generate` plus an unsigned
+`CODE_SIGNING_ALLOWED=NO` build of the `Modebi` scheme now **succeeds**
+end-to-end on t640, confirmed via SSH against `~/modebi` (not
+`~/modebi-task02` — any Modebi checkout directly under `$HOME` resolves the
+same three-`..` relative path).
+
+Two more fixes were needed beyond the path rename, both already applied:
+- `apps/ios/Modebi/RDP/Bridge/RDPSessionViewController.h` was missing from
+  the native target entirely (only the `.mm` existed there) — the quote
+  `#import "RDPSessionViewController.h"` was silently falling through to the
+  *vendor* FreeRDP checkout's unmodified header via `HEADER_SEARCH_PATHS`,
+  which doesn't declare `ModebiInputMode`/`ModebiTouchTransportState`. Fixed
+  by copying the already-correct header from the Linux-cross mirror
+  (`apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/include/RDPSessionViewController.h`)
+  — the two should be kept in sync like the `.mm` files already were.
+- `scripts/t640/sync-to-t640.sh` didn't exclude local build-cache directories
+  (`apps/ios/ModebiCore/.build/`, `host/target/`), so permission errors on
+  those interrupted rsync's `--delete` pass partway through, leaving stale
+  pre-refactor files (`Modebi/Services/`, `Modebi/Features/`, `Modebi/Models/`)
+  on the Mac that no longer exist in this repo and caused duplicate-symbol
+  build failures. Now excluded; re-running the sync script cleans a
+  previously-poisoned `~/modebi` checkout on next run.
+
+**Historical context, now resolved** (kept for anyone debugging a similar
+mismatch in the future): `python3 scripts/t640/stage-freerdp-ios-spike-runbook.py`
+prints the fresh-checkout → verified-patch → unsigned-framework build script;
+it requires macOS 15.7.9, Xcode 26.3, CMake 4.4.4 at
 `~/.local/opt/cmake-4.4.4-macos-universal/CMake.app/Contents/bin/cmake`,
 pkgconf 3.0.8 (`~/.local/bin/pkg-config`), and XcodeGen 2.46.0
-(`~/.local/bin/xcodegen`). OpenSSL is built as an external dependency;
-do not disable it. The separate, exercised Linux/xtool iOS build path is at
-`scripts/linux-cross/README.md`; it does not prove t640/XcodeGen reproduction.
-
-`apps/ios/project.yml` currently resolves `../../../freerdp-ios-spike/FreeRDP-task02-bounded`
-from `~/modebi-task02/apps/ios` (or any Modebi directory directly under the
-same `$HOME`). **This does not match the current t640 runbook's separate
-`FreeRDP-task02-makefiles` clone. Do not run XcodeGen against the manifest
-until all its source/header/framework entries have been updated together to
-the verified framework layout and actual clone location.** The bounded clone
-has **not** been created or built yet; the
-prior `FreeRDP-task02-clean` build was stopped after its nested OpenSSL `make -j`
-spawned excessive compiler processes. The revised patch uses `make -j1`;
-the runbook checks that source for the bound before configuration. Do not
-start another heavy t640 run without Bud's approval. Sources, generated
-headers, and five unsigned frameworks must
-all come from that *same* clean clone. This is a relative layout assumption,
-not a portable dependency resolver: if you move either checkout, update **all**
-source/header/framework entries together and regenerate the project. Never
-point the project at the historical dirty `FreeRDP` checkout, or copy its built
-frameworks into the clean build. The patch guard refuses wrong SHA, dirty trees,
-wrong patch hash/paths, and mismatched preimages; it does not overwrite them.
+(`~/.local/bin/xcodegen`). OpenSSL is built as an external dependency; do not
+disable it. The separate Linux/xtool iOS build path at
+`scripts/linux-cross/README.md` is unrelated and does not prove this t640/
+XcodeGen path. The patch guard refuses wrong SHA, dirty trees, wrong patch
+hash/paths, and mismatched preimages; it does not overwrite them. Never point
+the project at the historical dirty `FreeRDP` checkout, or copy its built
+frameworks into the clean build. **Do not start another heavy FreeRDP rebuild
+without Bud's approval** — the OpenSSL nested `make -j1` pin exists because an
+earlier unbounded attempt froze the host three times; this doesn't apply to
+the now-completed build above, only to rebuilding FreeRDP itself from scratch.
 
 The unsigned build does not establish device install or live RDP behavior.
 For signed builds use GUI-unlocked Terminal.app, verify the current Xcode team,
@@ -38,6 +56,19 @@ provisioning profile and bundle ID in Xcode, and connect/unlock the phone. Do
 not export signing material over SSH. `CODE_SIGNING_ALLOWED=NO` must be removed
 for that separate signed step. The device identifier and IP below are historical
 examples, **not** discovery of a currently connected device.
+
+Separately: plain `xcodebuild` (even `-version`) was observed to hang
+indefinitely over a bare SSH session on this specific Hackintosh, every time,
+regardless of Spotlight/login state — but completes normally within a couple
+seconds run directly in Terminal.app at the console. Likely some
+Security-framework self-validation call scoped to the console's security
+session, not reachable from a plain SSH bootstrap context. The actual
+`xcodegen`/`cmake`/unsigned-`xcodebuild`-build commands above were run
+successfully over SSH regardless (launched detached via `nohup ... &` so a
+flaky SSH reconnect doesn't kill the build); only a bare interactive
+`xcodebuild -version`-style invocation was ever seen to hang. If a future
+signed/archive build run over SSH hangs similarly, don't fight it — it needs
+the console the same way codesigning already does.
 
 Use this after the iOS scaffold is synced to the t640 Hackintosh.
 
@@ -52,11 +83,12 @@ Use this after the iOS scaffold is synced to the t640 Hackintosh.
 - iPhone device install requires USB connection and unlocked phone.
 - If `xcrun devicectl` hangs, use `/Applications/Xcode.app/Contents/Developer/usr/bin/devicectl` directly.
 
-## Legacy signed build command (only after project dependencies are fixed)
+## Signed build command
 
-**Do not run yet** with the current `project.yml` dependency paths. Once the
-framework path/layout issue above is resolved and unsigned build succeeds,
-run from the console session:
+The project-dependency path/layout issue is resolved (see above) and the
+unsigned build succeeds. This signed step still needs the console session
+(GUI-unlocked keychain for codesigning; see the constraints above) — run it
+there:
 
 ```bash
 cd "$HOME/modebi/apps/ios"
