@@ -10,7 +10,7 @@ enum ModebiFreeRDPSessionLauncherError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .noPresenter:
-      "Modebi could not find a visible view controller to present the RDP session"
+      "GNOMAD could not find a visible view controller to present the RDP session"
     case .launchFailed(let message):
       message
     }

@@ -5,9 +5,10 @@ Priority: optional
 Architecture: amd64
 Maintainer: bud-diaz <cejaurrir@gmail.com>
 Depends: libc6
-Description: Modebi host companion daemon and pairing CLI
- modebid is a local-first companion API for the Modebi iOS client. It
- discovers desktop apps, pairs with the iOS app over a one-time code
- printed by the bundled modebi CLI, and exposes app launch over a
- bearer-token-authenticated HTTP API bound to 127.0.0.1 by default. It
- does not expose raw RDP and does not open any firewall.
+Description: GNOMAD host companion daemon and pairing CLI
+ modebid remains the local-first companion API for the GNOMAD iOS client.
+ The gnomad pair command prints a one-time pairing code; modebi pair is
+ retained as a compatibility alias. Both CLIs use the same modebid socket.
+ The bearer-token-authenticated HTTP API uses the packaged LAN bind setting
+ (0.0.0.0:8765); local development defaults to loopback. Installation does
+ not expose raw RDP or open a firewall.

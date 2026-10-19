@@ -98,7 +98,7 @@ struct FilePreviewView: View {
             .padding()
         }
       } else if cannotPreview {
-        unavailable(title: "Can't preview this file", systemImage: "doc.questionmark", message: "Modebi can't show \(entry.name) as text.")
+        unavailable(title: "Can't preview this file", systemImage: "doc.questionmark", message: "GNOMAD can't show \(entry.name) as text.")
       } else if let errorMessage {
         unavailable(title: "Couldn't open file", systemImage: "exclamationmark.triangle", message: errorMessage)
       } else if isLoading {

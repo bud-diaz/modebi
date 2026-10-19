@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDisplayName</key>
+  <string>GNOMAD</string>
   <key>UISupportedInterfaceOrientations</key>
   <array>
     <string>UIInterfaceOrientationPortrait</string>
@@ -17,7 +19,7 @@
   <dict>
     <!-- modebid is plain HTTP, LAN/VPN-only by design (docs/security.md).
          NSAllowsLocalNetworking alone doesn't cover Tailscale's CGNAT
-         range (100.64.0.0/10), so arbitrary loads are allowed instead --
+         range (100.64.0.0/10), so arbitrary loads are allowed instead;
          narrower once modebid has TLS or a fixed allow-list of hosts. -->
     <key>NSAllowsArbitraryLoads</key>
     <true/>

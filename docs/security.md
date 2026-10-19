@@ -1,4 +1,4 @@
-# Modebi Security Notes
+# GNOMAD Security Notes
 
 ## Hard rules
 
@@ -13,7 +13,7 @@
 
 MVP pairing flow:
 
-1. User runs `modebi pair` on Ubuntu.
+1. User runs `gnomad pair` on Ubuntu (`modebi pair` remains a compatibility alias).
 2. CLI prints a one-time pairing code and local host URL.
 3. iOS app submits the code.
 4. Host returns a long random token.
@@ -28,8 +28,10 @@ MVP pairing flow:
 - Every other endpoint requires an authorization token.
 - Missing, expired, or invalid tokens must return a structured auth error.
 - Tokens should be revocable in a later version.
-- `modebi pair` talks to `modebid` through a user-only Unix control socket; it
-  does not mint a bearer token itself or expose an unauthenticated LAN control endpoint.
+- `gnomad pair` and the retained `modebi pair` command use the same `modebid`
+  user-only Unix control socket. Neither mints a bearer token itself nor exposes
+  an unauthenticated LAN control endpoint. On older packages without `gnomad`,
+  use `modebi pair` until the host package is updated.
 - The MVP keeps one active paired-device token. Pairing again replaces it.
 - `modebid` persists only the token hash in a mode-`0600` state file.
 - The packaged `.deb` ships `/etc/modebi/modebid.env` with `MODEBID_BIND=0.0.0.0:8765`, since pairing requires the iPhone to reach `modebid` over LAN. `main.rs` detects the host's own LAN IPv4 address at startup for the pairing URL rather than requiring a static `MODEBID_PUBLIC_URL`. A user who wants loopback-only can edit or remove that env file. This is a deliberate change from the dev-era default of `127.0.0.1`; it does not open a firewall rule, and `POST /v1/pair` remains the only unauthenticated endpoint, gated by a five-minute single-use code.

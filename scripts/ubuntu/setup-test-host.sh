@@ -1,8 +1,8 @@
 #!/bin/bash
-# Builds modebid + the modebi CLI, packages them as a .deb using
-# host/packaging/debian/{control,postinst,postrm,modebid.service,
-# modebid.env,dconf-modebi.ini}, installs the package, and verifies the
-# companion is reachable. Intended for a real Ubuntu test host (e.g. potna)
+# Builds modebid + the modebi CLI (also exposed as gnomad), packages them
+# as a .deb using host/packaging/debian/, installs the package, and verifies
+# the companion is reachable. --stage-only builds the package without sudo
+# or verification. Intended for a real Ubuntu test host (e.g. potna)
 # with cargo/dpkg-deb/systemd/apt/dconf and a logged-in graphical session --
 # not a headless build sandbox.
 #
@@ -11,6 +11,13 @@
 # firewall and every endpoint past pairing requires a bearer token -- see
 # docs/security.md.
 set -euo pipefail
+
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != "--stage-only" ) ]]; then
+  echo "Usage: $0 [--stage-only]" >&2
+  exit 2
+fi
+STAGE_ONLY=false
+if [[ $# -eq 1 ]]; then STAGE_ONLY=true; fi
 
 MODEBI_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOST_DIR="$MODEBI_ROOT/host"
@@ -37,10 +44,13 @@ install -m 644 "$PACKAGING_DIR/dconf-modebi.ini" "$STAGE_DIR/usr/share/modebi/dc
 install -m 644 "$PACKAGING_DIR/modebid.env" "$STAGE_DIR/etc/modebi/modebid.env"
 install -m 755 "$HOST_DIR/target/release/modebid" "$STAGE_DIR/usr/bin/modebid"
 install -m 755 "$HOST_DIR/target/release/modebi" "$STAGE_DIR/usr/bin/modebi"
+install -m 755 "$PACKAGING_DIR/gnomad" "$STAGE_DIR/usr/bin/gnomad"
 
-OUTPUT="$MODEBI_ROOT/${PACKAGE}_${VERSION}_${ARCH}.deb"
+OUTPUT="${MODEBI_PACKAGE_OUTPUT:-$MODEBI_ROOT/${PACKAGE}_${VERSION}_${ARCH}.deb}"
 dpkg-deb --root-owner-group --build "$STAGE_DIR" "$OUTPUT"
 echo "==> Built $OUTPUT"
+
+if [[ "$STAGE_ONLY" == true ]]; then exit 0; fi
 
 echo "==> Installing (requires sudo)"
 sudo apt-get install -y "$OUTPUT"

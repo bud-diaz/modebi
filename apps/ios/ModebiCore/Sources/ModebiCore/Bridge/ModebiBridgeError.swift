@@ -16,11 +16,11 @@ extension ModebiBridgeError {
   public var userMessage: String {
     switch self {
     case .unauthorized:
-      "Modebi Host no longer recognizes this device. Pair again."
+      "GNOMAD Host no longer recognizes this device. Pair again."
     case .network:
-      "Couldn't reach Modebi Host. Check the connection and try again."
+      "Couldn't reach GNOMAD Host. Check the connection and try again."
     case .decoding:
-      "Modebi Host sent an unexpected response."
+      "GNOMAD Host sent an unexpected response."
     case .server(_, _, let message):
       message
     }

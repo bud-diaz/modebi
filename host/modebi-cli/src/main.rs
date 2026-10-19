@@ -39,7 +39,7 @@ fn pair() -> Result<()> {
             host_url,
             expires_in_seconds,
         } => {
-            println!("Modebi Host pairing code");
+            println!("GNOMAD Host pairing code");
             println!("host_url={host_url}");
             println!("code={code}");
             println!("expires_in_seconds={expires_in_seconds}");
@@ -80,7 +80,8 @@ enum ControlResponse {
 }
 
 fn print_help() {
-    println!("modebi host CLI");
+    println!("GNOMAD host CLI (modebi is a compatibility alias)");
     println!("usage:");
-    println!("  modebi pair    create a five-minute pairing code from the running daemon");
+    println!("  gnomad pair    create a five-minute pairing code from the running daemon");
+    println!("  modebi pair    legacy alias for gnomad pair");
 }

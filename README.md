@@ -1,8 +1,24 @@
-# Modebi
+# GNOMAD
 
-Modebi is a mobile-first remote Ubuntu environment for iPhone. It combines a native SwiftUI shell, a conventional RDP desktop fallback, and an optional Ubuntu companion service (`modebid`) for app discovery, launching, files, terminal, and session capability reporting.
+**GNOMAD** is short for **GNOMAD’s Not On My Actual Desk**. It is a mobile-first way to use your own Ubuntu desktop from an iPhone: a native SwiftUI shell, an RDP desktop fallback, and an optional Ubuntu companion for app discovery, launching, files, terminal, and session capability reporting.
 
-Modebi is **not** an Ubuntu emulator, an Ubuntu Touch replacement, or a promise that arbitrary Linux desktop apps magically become responsive mobile apps. The MVP proves a narrower promise: one Ubuntu computer should be easier to use from an iPhone than it is through a generic RDP client.
+GNOMAD is **not** an Ubuntu emulator, an Ubuntu Touch replacement, or a promise that arbitrary Linux desktop apps magically become responsive mobile apps. The MVP proves a narrower promise: one Ubuntu computer should be easier to use from an iPhone than it is through a generic RDP client.
+
+The GNOMAD name is public-facing. Internal and compatibility names remain intentionally unchanged: the Ubuntu daemon is `modebid`, the Debian package is `modebi-host`, and the existing host CLI is `modebi`. The documented `gnomad` command is an additional spelling for the same host CLI, not a separate service. See the [App Store listing draft](docs/app-store-listing.md); it is not a published listing.
+
+## Pair with your Ubuntu host
+
+1. On your own Ubuntu computer, configure RDP and install the `modebi-host` companion package if you want native host apps, Files, and Terminal. Check that the `modebid` user service is running. Basic RDP works without the companion.
+2. Keep the iPhone and host on the same LAN or a user-managed VPN. Do **not** expose raw RDP or the companion to the public internet. In GNOMAD, save the host profile and connect to its RDP desktop using the host's RDP credentials.
+3. On the Ubuntu host, as the desktop user running `modebid`, issue a one-time code:
+
+   ```bash
+   gnomad pair
+   ```
+
+4. In GNOMAD's host-pairing screen, enter the code and use the host URL printed by the command if prompted. The code expires after five minutes or first use. Pairing again replaces the single active companion token, so the previously paired device may need to pair again.
+
+`modebi pair` remains a working compatibility alias using the same daemon and control socket. If your installed package predates the GNOMAD CLI addition and `gnomad` is unavailable, use `modebi pair` until it is updated. The host companion and RDP have separate credentials. See [pairing and security notes](docs/security.md) for the authentication and network model.
 
 ## MVP scope
 
@@ -38,11 +54,11 @@ The v0.1 MVP targets:
 
 ## Architecture boundary
 
-Modebi has three independent seams:
+GNOMAD has three independent seams:
 
 1. **Native iOS shell** — SwiftUI navigation, host setup, Home, Desktop container, Files, Terminal, Settings.
 2. **RDP transport** — protocol-backed adapter so the library choice does not leak into UI code.
-3. **Modebi Host companion** — authenticated local service for enhanced capabilities.
+3. **Host companion (`modebid`)** — authenticated local service for enhanced capabilities.
 
 Basic RDP must remain useful without `modebid`. Companion features must degrade honestly when unavailable.
 
