@@ -37,11 +37,15 @@ public final class CompanionCoordinator {
       for index in 0..<max(1, attempts) {
         if index > 0 { await delay(index) }
         let result = try await client.displayMode(baseURL: baseURL, token: token)
-        if result.status == "ready" && result.mode == requested {
+        // `status` here is the same support/capability flag as capabilities'
+        // displayMode ("supported"/"unsupported") -- the host never reports
+        // a transient "ready"/"applying" status, so readiness is purely
+        // "has `mode` caught up to what we asked for."
+        if result.status == "unsupported" { break }
+        if result.mode == requested {
           activePhoneHost = phone ? profile.id : nil
           return phone
         }
-        if result.status == "unsupported" || result.status == "failed" { break }
       }
     } catch {
       // An old or temporarily unavailable companion must not block RDP.

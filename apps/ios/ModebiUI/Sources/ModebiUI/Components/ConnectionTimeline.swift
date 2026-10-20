@@ -33,7 +33,7 @@ struct ConnectionTimeline: View {
       }
       .frame(width: 14)
 
-      Text(ConnectionStageCopy.timelineLabel(for: step, hostName: flow.hostName))
+      Text(ConnectionStageCopy.timelineLabel(for: step, hostName: flow.hostName, viaFallback: flow.connectedVia == .tailscale))
         .textCase(.uppercase)
         .font(GnomadTypography.plexMono(state == .active ? 12 : 11, weight: .semibold, relativeTo: .caption))
         .tracking(GnomadTypography.statusTracking)

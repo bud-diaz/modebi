@@ -22,8 +22,22 @@ def test_display_channel_and_live_device_geometry():
 
 def test_native_bridge_mirrors_modified_sources():
     for name in ('RDPSessionViewController.mm', 'ios_freerdp_ui.mm',
-                 'ModebiFreeRDPDiagnosticSessionViewController.m', 'ModebiFreeRDPLauncher.m'):
+                 'ModebiFreeRDPDiagnosticSessionViewController.m', 'ModebiFreeRDPLauncher.m',
+                 'ModebiGnomadGlass.m'):
         assert (LINUX / name).read_bytes() == (NATIVE / name).read_bytes(), name
+
+
+def test_transport_failure_does_not_claim_the_host_is_unreachable():
+    controller = (LINUX / 'ModebiFreeRDPDiagnosticSessionViewController.m').read_text()
+    start = controller.index('if (code == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED)')
+    end = controller.index('\n\t\t\treturn [NSString stringWithFormat:', start)
+    transport_case = controller[start:end]
+    assert "Couldn't reach the host" not in transport_case
+    assert 'Remote Login' in transport_case
+    assert '3389' in transport_case
+    assert '3390' in transport_case
+    assert 'firewall' in transport_case.lower()
+    assert 'credentials' in transport_case.lower()
 
 
 def test_named_touch_phase_values_shared_across_files():

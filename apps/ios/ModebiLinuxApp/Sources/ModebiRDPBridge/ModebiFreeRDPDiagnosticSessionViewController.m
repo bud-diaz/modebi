@@ -1,5 +1,6 @@
 #import "ModebiFreeRDPDiagnosticSessionViewController.h"
 
+#import "ModebiGnomadGlass.h"
 #import "RDPSession.h"
 #import "RDPKeyboard.h"
 
@@ -518,6 +519,11 @@ static const CGFloat kModebiNodeDiameter = 54.0;
 static const CGFloat kModebiNodeEdgeClearance = 8.0;
 static const CGFloat kModebiNodeRowHeight = 50.0;
 static const CGFloat kModebiNodeHeaderHeight = 44.0;
+// Tag for the glass subview `modebiOverlayButtonWithTitle:action:` inserts,
+// so `modebiSetUtilityModifierButton:active:` can hide it and reveal the
+// flat active-highlight color underneath -- outside the 0/1001-1003 range
+// already used by utility key button tags themselves.
+static const NSInteger kModebiGlassSubviewTag = 7001;
 
 - (UIButton *)modebiOverlayButtonWithTitle:(NSString *)title action:(SEL)action
 {
@@ -525,10 +531,12 @@ static const CGFloat kModebiNodeHeaderHeight = 44.0;
 	[button setTitle:title forState:UIControlStateNormal];
 	[button setTitleColor:ModebiGnomadIvoryColor() forState:UIControlStateNormal];
 	[[button titleLabel] setFont:ModebiGnomadUIFont(14, UIFontWeightBold)];
-	[button setBackgroundColor:ModebiGnomadSurfaceColor()];
 	[[button layer] setCornerRadius:10.0];
 	[[button layer] setBorderWidth:1.0];
 	[[button layer] setBorderColor:[ModebiGnomadColor(0x675477, 0.55) CGColor]];
+	UIView *glass = ModebiGnomadGlassView([button bounds], ModebiGnomadGlassTintLavender, 10.0);
+	[glass setTag:kModebiGlassSubviewTag];
+	[button insertSubview:glass atIndex:0];
 	[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 	return button;
 }
@@ -540,7 +548,7 @@ static const CGFloat kModebiNodeHeaderHeight = 44.0;
 - (void)modebiInstallOverlayControls
 {
 	_modebiControlBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kModebiNodeDiameter, kModebiNodeDiameter)];
-	[_modebiControlBar setBackgroundColor:ModebiGnomadColor(0x241B31, 0.94)];
+	[_modebiControlBar addSubview:ModebiGnomadGlassView([_modebiControlBar bounds], ModebiGnomadGlassTintPlum, kModebiNodeDiameter / 2.0)];
 	CALayer *layer = [_modebiControlBar layer];
 	[layer setCornerRadius:kModebiNodeDiameter / 2.0];
 	[layer setBorderWidth:1.0];
@@ -691,7 +699,7 @@ static const CGFloat kModebiNodeHeaderHeight = 44.0;
 
 	CGFloat width = [self modebiNodePanelWidth];
 	_modebiNodePanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 100)];
-	[_modebiNodePanel setBackgroundColor:ModebiGnomadColor(0x241B31, 0.97)];
+	[_modebiNodePanel addSubview:ModebiGnomadGlassView([_modebiNodePanel bounds], ModebiGnomadGlassTintPlum, 20.0)];
 	CALayer *layer = [_modebiNodePanel layer];
 	[layer setCornerRadius:20.0];
 	[layer setBorderWidth:1.0];
@@ -1048,6 +1056,7 @@ static const CGFloat kModebiNodeHeaderHeight = 44.0;
 	UIButton *cancel = [self modebiOverlayButtonWithTitle:@"Cancel" action:@selector(modebiEndSession:)];
 	[[cancel titleLabel] setFont:ModebiGnomadUIFont(15, UIFontWeightBold)];
 	[[cancel layer] setCornerRadius:14.0];
+	[[[cancel viewWithTag:kModebiGlassSubviewTag] layer] setCornerRadius:14.0];
 	[[cancel layer] setBorderColor:[ModebiGnomadColor(0xB6A3E3, 0.7) CGColor]];
 	CGFloat buttonWidth = MIN(360.0, width - 40.0);
 	[cancel setFrame:CGRectMake((width - buttonWidth) / 2.0, height - self.view.safeAreaInsets.bottom - 24.0 - 48.0 - 16.0, buttonWidth, 48.0)];
@@ -1127,6 +1136,10 @@ static const CGFloat kModebiNodeHeaderHeight = 44.0;
 	UIButton *button = (UIButton *)[_modebiUtilityPad viewWithTag:tag];
 	[button setBackgroundColor:active ? [ModebiGnomadTangerineColor() colorWithAlphaComponent:0.85]
 	                                  : ModebiGnomadSurfaceColor()];
+	// The button's own backgroundColor only shows through once the glass
+	// subview covering it is hidden -- active state hides the glass so the
+	// flat tangerine highlight reads clearly; idle state restores the glass.
+	[[button viewWithTag:kModebiGlassSubviewTag] setHidden:active];
 }
 
 // A panel anchored to the Node, hidden by default and toggled by the Node
@@ -1597,6 +1610,12 @@ static const CGFloat kModebiNodeHeaderHeight = 44.0;
 	switch (reason)
 	{
 		case 128:
+			if (code == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED)
+			{
+				return [NSString stringWithFormat:@"RDP connection failed before login/render.\nFreeRDP: %s (0x%08X)\nThe connection closed during RDP negotiation; this code alone does not prove the port is unreachable. GNOME Remote Login (:3389) has separate RDP Login Details credentials from Desktop Sharing (:3390). Check the saved address, the firewall for this port, and the system Remote Login journal to distinguish a blocked connection from an authentication failure.",
+				                                  (code && description) ? description : "no error recorded",
+				                                  code];
+			}
 			return [NSString stringWithFormat:@"RDP connection failed before login/render.\nFreeRDP: %s (0x%08X)\nGNOME Remote Desktop requires NLA and its own RDP credentials (grdctl rdp set-credentials).",
 			                                  (code && description) ? description : "no error recorded",
 			                                  code];

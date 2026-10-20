@@ -17,6 +17,7 @@ struct HostSetupView: View {
   private let profileID: UUID
   @State private var displayName: String
   @State private var host: String
+  @State private var tailscaleHost: String
   @State private var port: String
   @State private var username: String
   @State private var password = ""
@@ -31,6 +32,7 @@ struct HostSetupView: View {
     profileID = editingProfile?.id ?? UUID()
     _displayName = State(initialValue: editingProfile?.displayName ?? "Ubuntu Desktop")
     _host = State(initialValue: editingProfile?.host ?? "")
+    _tailscaleHost = State(initialValue: editingProfile?.tailscaleHost ?? "")
     _port = State(initialValue: editingProfile.map { String($0.rdpPort) } ?? "3389")
     _username = State(initialValue: editingProfile?.username ?? "")
     _security = State(initialValue: editingProfile?.security ?? .nla)
@@ -48,6 +50,10 @@ struct HostSetupView: View {
             autocapitalization: .never, disablesAutocorrection: true
           )
           GnomadTextField(label: "Port", placeholder: "3389", text: $port, keyboard: .numberPad)
+          GnomadTextField(
+            label: "Tailscale IP (optional)", placeholder: "100.x.x.x", text: $tailscaleHost,
+            autocapitalization: .never, disablesAutocorrection: true
+          )
         }
 
         GnomadGroup(title: "Sign-in") {
@@ -98,6 +104,10 @@ struct HostSetupView: View {
           text: "Use a LAN or VPN connection only. Do not expose RDP to the public internet.",
           tone: .info
         )
+        GnomadInlineMessage(
+          text: "If set, GNOMAD automatically tries the Tailscale IP when the host isn't reachable on your LAN.",
+          tone: .info
+        )
       }
       .padding(.horizontal, GnomadSpacing.screenGutter)
       .padding(.vertical, GnomadSpacing.s5)
@@ -141,6 +151,8 @@ struct HostSetupView: View {
       id: profileID,
       displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? host : displayName,
       host: host.trimmingCharacters(in: .whitespacesAndNewlines),
+      tailscaleHost: tailscaleHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? nil : tailscaleHost.trimmingCharacters(in: .whitespacesAndNewlines),
       rdpPort: Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 3389,
       username: username.trimmingCharacters(in: .whitespacesAndNewlines),
       security: security,

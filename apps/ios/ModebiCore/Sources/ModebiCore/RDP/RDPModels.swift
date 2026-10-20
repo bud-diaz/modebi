@@ -38,6 +38,14 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
   public var preferredWidth: Int
   public var preferredHeight: Int
   public var security: RDPConnectionSecurity
+  /// Whether the companion (`modebid`) has a valid paired token for this
+  /// exact saved host profile, re-checked by `ModebiAppState` right before
+  /// connecting -- lets `FreeRDPAdapter.connect()` trust a host that doesn't
+  /// match the local/VPN scope's IP-range/suffix patterns (e.g. a bare LAN
+  /// hostname) because the user already proved intentional, local control of
+  /// it via the pairing code exchange, not because of what the string looks
+  /// like.
+  public var isTrustedViaPairing: Bool
 
   public init(
     host: String,
@@ -46,7 +54,8 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     displayName: String,
     preferredWidth: Int = 1179,
     preferredHeight: Int = 2556,
-    security: RDPConnectionSecurity = .automatic
+    security: RDPConnectionSecurity = .automatic,
+    isTrustedViaPairing: Bool = false
   ) {
     self.host = host
     self.port = port
@@ -55,6 +64,7 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     self.preferredWidth = preferredWidth
     self.preferredHeight = preferredHeight
     self.security = security
+    self.isTrustedViaPairing = isTrustedViaPairing
   }
 
   /// Selects a portrait request for hosts without an explicit saved size,
@@ -70,15 +80,26 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
   ///   omitted only by this package's own Linux tests and any caller with no
   ///   live view hierarchy yet, which fall back to `fallbackPortraitWidth`/
   ///   `fallbackPortraitHeight`.
-  public init(savedHost: HostProfile, viewerPixelSize: (width: Int, height: Int)? = nil) {
+  /// - Parameter resolvedHost: overrides `savedHost.host` for this one
+  ///   attempt without mutating the saved profile -- used when a reachability
+  ///   probe fell back to `savedHost.tailscaleHost` (spec 0.9: the actual
+  ///   connection target must match what the app told the user it found).
+  /// - Parameter isTrustedViaPairing: see the stored property's doc comment.
+  public init(
+    savedHost: HostProfile,
+    viewerPixelSize: (width: Int, height: Int)? = nil,
+    resolvedHost: String? = nil,
+    isTrustedViaPairing: Bool = false
+  ) {
     self.init(
-      host: savedHost.host,
+      host: resolvedHost ?? savedHost.host,
       port: savedHost.rdpPort,
       username: savedHost.username,
       displayName: savedHost.displayName,
       preferredWidth: savedHost.preferredWidth ?? viewerPixelSize?.width ?? Self.fallbackPortraitWidth,
       preferredHeight: savedHost.preferredHeight ?? viewerPixelSize?.height ?? Self.fallbackPortraitHeight,
-      security: savedHost.security
+      security: savedHost.security,
+      isTrustedViaPairing: isTrustedViaPairing
     )
   }
 }

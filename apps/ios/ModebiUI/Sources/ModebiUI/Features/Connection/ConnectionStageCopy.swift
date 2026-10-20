@@ -6,10 +6,10 @@
 /// each step. Nothing in this file may introduce a stage the app can't
 /// observe -- skip or combine instead.
 enum ConnectionStageCopy {
-  static func timelineLabel(for step: ConnectionFlow.Step, hostName: String) -> String {
+  static func timelineLabel(for step: ConnectionFlow.Step, hostName: String, viaFallback: Bool = false) -> String {
     switch step {
     case .locate: "Locating machine..."
-    case .found: "\(hostName) found."
+    case .found: viaFallback ? "\(hostName) found via Tailscale." : "\(hostName) found."
     case .adapt: "Adapting desktop..."
     case .negotiate: "Negotiating session..."
     case .ready: "You're not at your desk."
@@ -31,5 +31,11 @@ enum ConnectionStageCopy {
   /// Plain-language failure copy for a probe that positively failed.
   static func unreachable(hostName: String, port: Int) -> String {
     "Couldn't reach \(hostName) on port \(port). Check that it's awake and on this network, then try again."
+  }
+
+  /// Failure copy when both the primary and Tailscale addresses were tried
+  /// and neither responded (spec honesty rule: say what was actually tried).
+  static func unreachableBoth(hostName: String, port: Int) -> String {
+    "Couldn't reach \(hostName) on the local network or its Tailscale address (port \(port)). Check that it's awake and reachable, then try again."
   }
 }

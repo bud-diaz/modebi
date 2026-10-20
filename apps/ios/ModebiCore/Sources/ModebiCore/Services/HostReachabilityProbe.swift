@@ -1,3 +1,4 @@
+#if canImport(Network)
 import Foundation
 import Network
 
@@ -42,11 +43,14 @@ public actor HostReachabilityProbe {
     }
   }
 
-  /// Probes every profile concurrently, keyed by id.
+  /// Probes every profile concurrently, keyed by id. A profile with a saved
+  /// Tailscale address is reachable if *either* address answers -- a host
+  /// that's only up over Tailscale shouldn't show "Offline" on the dashboard
+  /// just because its LAN address didn't answer.
   public func probeAll(_ profiles: [HostProfile]) async -> [UUID: MachineAvailability] {
     await withTaskGroup(of: (UUID, MachineAvailability).self) { group in
       for profile in profiles {
-        group.addTask { (profile.id, await self.probe(host: profile.host, port: profile.rdpPort)) }
+        group.addTask { (profile.id, await self.probe(profile)) }
       }
       var results: [UUID: MachineAvailability] = [:]
       for await (id, availability) in group {
@@ -54,6 +58,16 @@ public actor HostReachabilityProbe {
       }
       return results
     }
+  }
+
+  private func probe(_ profile: HostProfile) async -> MachineAvailability {
+    async let primary = probe(host: profile.host, port: profile.rdpPort)
+    guard let tailscaleHost = profile.tailscaleHost, !tailscaleHost.isEmpty else { return await primary }
+    async let fallback = probe(host: tailscaleHost, port: profile.rdpPort)
+    let (primaryResult, fallbackResult) = await (primary, fallback)
+    if primaryResult == .available || fallbackResult == .available { return .available }
+    if primaryResult == .offline && fallbackResult == .offline { return .offline }
+    return .unknown
   }
 }
 
@@ -77,3 +91,4 @@ private final class ReachabilityResultBox: @unchecked Sendable {
     continuation.resume(returning: value)
   }
 }
+#endif

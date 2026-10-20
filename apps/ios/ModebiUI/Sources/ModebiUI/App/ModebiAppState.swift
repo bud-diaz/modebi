@@ -69,8 +69,14 @@ public final class ModebiAppState {
   /// Finishes the host display restart before RDP launches. A missing
   /// companion leaves the existing mirrored connection unchanged.
   private func prepareDisplay(for profile: RDPConnectionProfile) async -> Bool {
-    let matchingHost = hostProfile?.host.caseInsensitiveCompare(profile.host) == .orderedSame
-    guard matchingHost, let hostProfile else { return false }
+    // `profile.host` may be the saved host's Tailscale fallback address
+    // (see `resolvedHost` in `RDPConnectionProfile.init(savedHost:...)`),
+    // not `hostProfile.host` itself -- match against either so the
+    // staleness guard doesn't misfire for a legitimate Tailscale connect.
+    guard let hostProfile else { return false }
+    let matchingHost = profile.host.caseInsensitiveCompare(hostProfile.host) == .orderedSame
+      || (hostProfile.tailscaleHost.map { profile.host.caseInsensitiveCompare($0) == .orderedSame } ?? false)
+    guard matchingHost else { return false }
     if phoneDisplayEnabled {
       return await companionCoordinator.prepareDisplay(for: hostProfile, phone: true)
     }
@@ -126,20 +132,32 @@ public final class ModebiAppState {
     await selectProfile(profile)
     guard isCurrent(generation) else { return }
 
-    // LOCATING: a real TCP probe of the saved endpoint.
-    let availability = await reachabilityProbe.probe(host: profile.host, port: profile.rdpPort)
+    // LOCATING: a real TCP probe of the saved (primary) endpoint, falling
+    // back to the Tailscale address -- if one is saved -- only when the
+    // primary probe positively failed.
+    var availability = await reachabilityProbe.probe(host: profile.host, port: profile.rdpPort)
     guard isCurrent(generation) else { return }
+    var usedTailscale = false
+    if availability == .offline, let tailscaleHost = profile.tailscaleHost, !tailscaleHost.isEmpty {
+      let fallbackAvailability = await reachabilityProbe.probe(host: tailscaleHost, port: profile.rdpPort)
+      guard isCurrent(generation) else { return }
+      if fallbackAvailability != .offline {
+        availability = fallbackAvailability
+        usedTailscale = true
+      }
+    }
     reachability[profile.id] = availability
     if availability == .offline {
-      failConnection(
-        ConnectionStageCopy.unreachable(hostName: ConnectionFlow.sanitizedHostName(profile.displayName), port: profile.rdpPort),
-        canRetry: true
-      )
+      let message = profile.tailscaleHost?.isEmpty == false
+        ? ConnectionStageCopy.unreachableBoth(hostName: ConnectionFlow.sanitizedHostName(profile.displayName), port: profile.rdpPort)
+        : ConnectionStageCopy.unreachable(hostName: ConnectionFlow.sanitizedHostName(profile.displayName), port: profile.rdpPort)
+      failConnection(message, canRetry: true)
       return
     }
     // FOUND only when the probe positively confirmed the endpoint; an
     // inconclusive probe proceeds on the saved endpoint without claiming it.
     connectionFlow?.endpointConfirmed = availability == .available
+    connectionFlow?.connectedVia = usedTailscale ? .tailscale : .primary
 
     guard let password = try? credentialStore.readPassword(for: profile.id) else {
       failConnection("There's no saved password for this machine. Edit it in Machines to add one.", canRetry: false)
@@ -147,7 +165,12 @@ public final class ModebiAppState {
     }
     let rdpProfile = RDPConnectionProfile(
       savedHost: profile,
-      viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
+      viewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize(),
+      resolvedHost: usedTailscale ? profile.tailscaleHost : nil,
+      // selectProfile() above already refreshed isPaired for this exact
+      // profile.id, so this reflects a token proven to belong to this host,
+      // not a stale pairing from whatever profile was active before.
+      isTrustedViaPairing: companionCoordinator.isPaired
     )
 
     // ADAPTING: only when the companion is really reshaping the host display.

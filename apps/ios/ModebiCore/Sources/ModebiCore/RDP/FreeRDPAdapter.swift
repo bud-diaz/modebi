@@ -105,7 +105,7 @@ public final class FreeRDPAdapter: RDPClient {
     state = .connecting
     touchTransport = .negotiating
 
-    guard draft.isLocalNetworkOnly || certificatePolicy != .prompt else {
+    guard draft.isLocalNetworkOnly || draft.isTrustedViaPairing || certificatePolicy != .prompt else {
       let error = FreeRDPAdapterError.nonLocalHostRequiresExplicitTrust(profile.host)
       state = .failed(message: error.localizedDescription)
       throw error

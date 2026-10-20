@@ -25,7 +25,12 @@ public struct GnomadPrimaryButtonStyle: ButtonStyle {
     .foregroundStyle(GnomadPalette.onPrimary)
     .frame(maxWidth: .infinity, minHeight: 48)
     .padding(.horizontal, GnomadSpacing.s4)
-    .background(GnomadPalette.primaryButtonGradient, in: RoundedRectangle(cornerRadius: GnomadRadius.button, style: .continuous))
+    .gnomadLiquidGlass(
+      tint: GnomadPalette.primaryButtonGradient,
+      opaqueFallback: GnomadPalette.primary,
+      cornerRadius: GnomadRadius.button,
+      tintOpacity: 0.55
+    )
     .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
     .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
     .animation(GnomadMotion.fast, value: configuration.isPressed)
@@ -50,7 +55,12 @@ public struct GnomadSecondaryButtonStyle: ButtonStyle {
       .foregroundStyle(tint)
       .frame(maxWidth: .infinity, minHeight: 48)
       .padding(.horizontal, GnomadSpacing.s4)
-      .background(GnomadPalette.surface.opacity(configuration.isPressed ? 0.7 : 1), in: shape)
+      .gnomadLiquidGlass(
+        tint: GnomadPalette.secondary,
+        opaqueFallback: GnomadPalette.surface,
+        cornerRadius: GnomadRadius.button,
+        tintOpacity: configuration.isPressed ? 0.4 : 0.28
+      )
       .overlay { shape.strokeBorder(GnomadPalette.secondary.opacity(0.7), lineWidth: 1) }
       .opacity(isEnabled ? 1 : 0.45)
       .animation(GnomadMotion.fast, value: configuration.isPressed)

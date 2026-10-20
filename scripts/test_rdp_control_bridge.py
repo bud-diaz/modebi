@@ -10,9 +10,9 @@ CROSS_INCLUDE = CROSS_SRC / "include"
 
 class RDPControlBridgeTests(unittest.TestCase):
     def test_mirrors(self):
-        for name in ("ModebiFreeRDPLauncher.m", "ModebiFreeRDPDiagnosticSessionViewController.m"):
+        for name in ("ModebiFreeRDPLauncher.m", "ModebiFreeRDPDiagnosticSessionViewController.m", "ModebiGnomadGlass.m"):
             self.assertEqual((NATIVE / name).read_bytes(), (CROSS_SRC / name).read_bytes())
-        for name in ("ModebiFreeRDPLauncher.h", "ModebiFreeRDPDiagnosticSessionViewController.h"):
+        for name in ("ModebiFreeRDPLauncher.h", "ModebiFreeRDPDiagnosticSessionViewController.h", "ModebiGnomadGlass.h"):
             self.assertEqual((NATIVE / name).read_bytes(), (CROSS_INCLUDE / name).read_bytes())
 
     def test_launcher_exposes_keyboard_and_shortcut_entry_points(self):

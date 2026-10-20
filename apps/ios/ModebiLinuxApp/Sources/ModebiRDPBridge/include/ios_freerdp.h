@@ -50,6 +50,10 @@ struct mf_info
 	freerdp *instance;
 	mfContext *context;
 	rdpContext *_context;
+	// Snapshot of the real ServerHostname taken in ios_pre_connect, before any
+	// RDP-level server redirect can rewrite it -- used to recover from a
+	// redirect that points ServerHostname at loopback (see ios_on_redirect).
+	char *originalServerHostname;
 
 	// UI
 	RDPSession *session;

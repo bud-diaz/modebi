@@ -157,8 +157,10 @@ BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
 	layout.Width = width & ~1U;
 	layout.Height = height & ~1U;
 	layout.Orientation = width > height ? 90 : 0;
-	layout.DesktopScaleFactor = 200;
-	layout.DeviceScaleFactor = 200;
+	// Kept at 100 to match ios_pre_connect -- see the comment there on why
+	// this must not compound with the half-resolution buffer.
+	layout.DesktopScaleFactor = 100;
+	layout.DeviceScaleFactor = 100;
 	UINT result = mfi->disp->SendMonitorLayout(mfi->disp, 1, &layout);
 	if (result != CHANNEL_RC_OK)
 		WLog_WARN(TAG, "Display Control monitor layout failed: %u", result);
@@ -211,12 +213,31 @@ static BOOL ios_pre_connect(freerdp *instance)
 
 	settings = instance->context->settings;
 	WINPR_ASSERT(settings);
+
+	// Snapshot the real target once, before any server redirect can rewrite
+	// ServerHostname -- guarded so a PreConnect re-invoked by the core's own
+	// internal redirect/reconnect loop can't clobber it with the (possibly
+	// loopback) redirected target. See ios_on_redirect.
+	if (!MFI_FROM_INSTANCE(instance)->originalServerHostname)
+	{
+		const char *hostname = freerdp_settings_get_string(settings, FreeRDP_ServerHostname);
+		if (hostname)
+			MFI_FROM_INSTANCE(instance)->originalServerHostname = strdup(hostname);
+	}
+
 	if (MFI_FROM_INSTANCE(instance)->phone_display_enabled)
 	{
+		// Scale stays at 100: RDPSessionViewController's
+		// -modebiPhonePixelsForViewSize: already halves the requested pixel
+		// buffer as its own bandwidth trade-off (see that method's comment).
+		// A 200% DPI hint here on top of that already-halved buffer tells
+		// GNOME the logical desktop is HALF of what it requested *again* --
+		// compounding into a quarter-size logical workspace where no window
+		// can fit. The halved buffer alone is the full intended trade-off.
 		if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE) ||
 		    !freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, TRUE) ||
-		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, 200) ||
-		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 200))
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, 100) ||
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 100))
 			return FALSE;
 	}
 
@@ -527,6 +548,39 @@ int ios_run_freerdp(freerdp *instance)
 	return MF_EXIT_SUCCESS;
 }
 
+// GDM's "Remote Login" (port 3389) always answers with an RDP server
+// redirection rather than serving the desktop directly. If the redirect's
+// target hostname resolves to loopback (meaning "localhost relative to the
+// server", not to this phone), rewrite it back to the real host snapshotted
+// in ios_pre_connect before letting the core's automatic reconnect proceed.
+// A redirect to any other host is left untouched.
+static BOOL ios_on_redirect(freerdp *instance)
+{
+	if (!instance || !instance->context)
+		return TRUE;
+
+	mfInfo *mfi = MFI_FROM_INSTANCE(instance);
+	if (!mfi || !mfi->originalServerHostname)
+		return TRUE;
+
+	rdpSettings *settings = instance->context->settings;
+	const char *target = freerdp_settings_get_string(settings, FreeRDP_ServerHostname);
+	if (!target)
+		return TRUE;
+
+	BOOL isLoopback = (strncmp(target, "127.", 4) == 0) ||
+	                   (_stricmp(target, "localhost") == 0);
+	if (isLoopback)
+	{
+		WLog_INFO(TAG, "Redirect target '%s' is loopback; rewriting to original host '%s'",
+		          target, mfi->originalServerHostname);
+		freerdp_settings_set_string(settings, FreeRDP_ServerHostname,
+		                            mfi->originalServerHostname);
+	}
+
+	return TRUE;
+}
+
 #pragma mark -
 #pragma mark Context callbacks
 
@@ -554,6 +608,7 @@ static BOOL ios_client_new(freerdp *instance, rdpContext *context)
 	instance->VerifyCertificateEx = ios_ui_verify_certificate_ex;
 	instance->VerifyChangedCertificateEx = ios_ui_verify_changed_certificate_ex;
 	instance->LogonErrorInfo = nullptr;
+	instance->Redirect = ios_on_redirect;
 	return TRUE;
 }
 
@@ -566,6 +621,7 @@ static void ios_client_free(freerdp *instance, rdpContext *context)
 
 	mfi = ((mfContext *)context)->mfi;
 	ios_events_free_pipe(mfi);
+	free(mfi->originalServerHostname);
 	free(mfi);
 }
 

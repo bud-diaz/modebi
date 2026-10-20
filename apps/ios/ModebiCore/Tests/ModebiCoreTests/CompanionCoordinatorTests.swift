@@ -130,13 +130,17 @@ struct CompanionCoordinatorTests {
     #expect(profile.phoneDisplayEnabled != true)
   }
 
-  @Test func phoneModeWaitsForReadyBeforeConnecting() async {
+  @Test func phoneModeWaitsForModeToCatchUpBeforeConnecting() async {
+    // `status` is only ever the same support/capability flag as
+    // capabilities' displayMode ("supported"/"unsupported") -- the host
+    // never reports a transient "restarting"/"ready" status, so readiness
+    // has to come from `mode` alone.
     let client = FakeModebiBridgeClient()
     let coordinator = makeCoordinator(client: client)
     await coordinator.pair(code: "ABCDE-12345", host: profile)
     client.capabilitiesResult = .success(CapabilitiesResponse(appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported", sessionControl: "unsupported", displayMode: "supported"))
     await coordinator.refreshApps(for: profile)
-    client.displayModePollResults = [DisplayModeResponse(status: "restarting", mode: .phone), DisplayModeResponse(status: "ready", mode: .phone)]
+    client.displayModePollResults = [DisplayModeResponse(status: "supported", mode: .mirror), DisplayModeResponse(status: "supported", mode: .phone)]
     let ready = await coordinator.prepareDisplay(for: profile, phone: true, attempts: 3, delay: { _ in })
     #expect(ready)
     #expect(client.requestedDisplayModes == [.phone])
@@ -160,7 +164,8 @@ struct CompanionCoordinatorTests {
     await coordinator.pair(code: "ABCDE-12345", host: profile)
     client.capabilitiesResult = .success(CapabilitiesResponse(appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported", sessionControl: "unsupported", displayMode: "supported"))
     await coordinator.refreshApps(for: profile)
-    client.displayModeResult = .success(DisplayModeResponse(status: "restarting", mode: .phone))
+    // `mode` never catches up to `.phone` across every poll attempt.
+    client.displayModeResult = .success(DisplayModeResponse(status: "supported", mode: .mirror))
     let ready = await coordinator.prepareDisplay(for: profile, phone: true, attempts: 2, delay: { _ in })
     #expect(!ready)
     #expect(client.requestedDisplayModes == [.phone, .mirror])

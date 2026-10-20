@@ -10,6 +10,11 @@ import Testing
     #expect(isAllowed("100.114.196.114"))
   }
 
+  @Test func allowsTailscaleMagicDNSHostname() {
+    #expect(isAllowed("potna.tail88a859.ts.net"))
+    #expect(!isAllowed("ts.net"))
+  }
+
   @Test func rejectsLookalikePrivateAddress() {
     #expect(!isAllowed("10.evil.example"))
     #expect(!isAllowed("10.999.1.1"))

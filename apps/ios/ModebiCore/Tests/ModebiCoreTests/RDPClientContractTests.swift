@@ -320,4 +320,34 @@ struct RDPClientContractTests {
       #expect(Bool(false), "Expected FreeRDPAdapterError")
     }
   }
+
+  @Test func freeRDPAdapterRejectsNonLocalHostWithoutExplicitTrust() async {
+    let client = FreeRDPAdapter(launchSession: { _, _ in })
+    let profile = RDPConnectionProfile(host: "example.com", username: "bud", displayName: "Public Host")
+
+    do {
+      try await client.connect(profile, password: "secret")
+      #expect(Bool(false), "Expected non-local host without pairing to be rejected")
+    } catch let error as FreeRDPAdapterError {
+      #expect(error == .nonLocalHostRequiresExplicitTrust("example.com"))
+    } catch {
+      #expect(Bool(false), "Expected FreeRDPAdapterError")
+    }
+  }
+
+  @Test func freeRDPAdapterTrustsNonLocalHostWhenPaired() async throws {
+    var launchedDraft: FreeRDPBookmarkDraft?
+    let client = FreeRDPAdapter(launchSession: { draft, _ in launchedDraft = draft })
+    let profile = RDPConnectionProfile(
+      host: "example.com",
+      username: "bud",
+      displayName: "Public Host",
+      isTrustedViaPairing: true
+    )
+
+    try await client.connect(profile, password: "secret")
+
+    #expect(client.state == .connecting)
+    #expect(launchedDraft?.isTrustedViaPairing == true)
+  }
 }

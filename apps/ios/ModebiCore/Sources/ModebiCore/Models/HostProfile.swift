@@ -4,6 +4,9 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   public var id: UUID
   public var displayName: String
   public var host: String
+  /// Optional secondary address (typically a Tailscale `100.x` IP) tried
+  /// automatically when `host` is unreachable; absent in older saved profiles.
+  public var tailscaleHost: String?
   public var rdpPort: Int
   public var username: String
   public var security: RDPConnectionSecurity
@@ -18,6 +21,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     id: UUID = UUID(),
     displayName: String,
     host: String,
+    tailscaleHost: String? = nil,
     rdpPort: Int = 3389,
     username: String,
     security: RDPConnectionSecurity = .automatic,
@@ -29,6 +33,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.id = id
     self.displayName = displayName
     self.host = host
+    self.tailscaleHost = tailscaleHost
     self.rdpPort = rdpPort
     self.username = username
     self.security = security

@@ -28,6 +28,8 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
   /// The mode the native bridge should start the session in. Can still change live
   /// afterward via `RDPClient.setInputMode(_:)`.
   public var inputMode: RDPInputMode
+  /// See `RDPConnectionProfile.isTrustedViaPairing`.
+  public var isTrustedViaPairing: Bool
 
   public init(
     profile: RDPConnectionProfile,
@@ -45,6 +47,7 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
     self.security = profile.security
     self.certificatePolicy = certificatePolicy
     self.inputMode = inputMode
+    self.isTrustedViaPairing = profile.isTrustedViaPairing
   }
 
   public var endpoint: String {
@@ -54,6 +57,7 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
   public var isLocalNetworkOnly: Bool {
     let target = host.lowercased()
     if target.hasSuffix(".local"), target.count > ".local".count { return true }
+    if target.hasSuffix(".ts.net"), target.count > ".ts.net".count { return true }
 
     // Parse all four octets; string prefixes accept invalid and deceptive hostnames.
     let parts = target.split(separator: ".", omittingEmptySubsequences: false)

@@ -35,11 +35,22 @@ public struct ConnectionFlow: Equatable, Sendable {
     case pending, active, done, skipped
   }
 
+  /// Which saved address this attempt actually reached -- set only once a
+  /// reachability probe positively confirms one, so downstream copy never
+  /// claims a fallback that didn't really happen (spec 0.9/8.2 honesty rule).
+  public enum EndpointKind: Equatable, Sendable {
+    case primary
+    case tailscale
+  }
+
   public var profileID: UUID
   public var hostName: String
   public var stage: Stage
   /// The probe positively confirmed the endpoint (`found` really happened).
   public var endpointConfirmed: Bool
+  /// Set once a probe confirms which saved address this attempt is using.
+  /// `nil` until `endpointConfirmed` (or the attempt proceeds unconfirmed).
+  public var connectedVia: EndpointKind? = nil
   /// Phone display is on, so the adapt step is real for this attempt.
   public var adaptsDisplay: Bool
   /// Monotonic attempt id; late callbacks from a superseded or cancelled

@@ -93,4 +93,32 @@ struct HostProfileStoreTests {
       try store.save(.init(profiles: [self.makeProfile(host: "   ")]))
     }
   }
+
+  /// Profiles saved before `tailscaleHost` existed have no such key in their
+  /// persisted JSON; decoding must treat it as absent rather than fail.
+  @Test func loadingAProfileSavedBeforeTailscaleHostExistedDefaultsItToNil() throws {
+    let defaults = makeDefaults()
+    let id = UUID()
+    let json = """
+    {
+      "version": 2,
+      "profiles": [{
+        "id": "\(id.uuidString)",
+        "displayName": "Ubuntu",
+        "host": "ubuntu.local",
+        "rdpPort": 3389,
+        "username": "bud",
+        "security": 3
+      }],
+      "activeProfileID": "\(id.uuidString)"
+    }
+    """
+    defaults.set(Data(json.utf8), forKey: HostProfileStore.defaultsKey)
+    let store = HostProfileStore(defaults: defaults)
+
+    let snapshot = try store.load()
+
+    #expect(snapshot.profiles.count == 1)
+    #expect(snapshot.profiles.first?.tailscaleHost == nil)
+  }
 }

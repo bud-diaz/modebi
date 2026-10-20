@@ -58,6 +58,8 @@ public final class HostProfileStore {
       }
       var copy = profile
       copy.host = trimmedHost
+      let trimmedTailscaleHost = profile.tailscaleHost?.trimmingCharacters(in: .whitespacesAndNewlines)
+      copy.tailscaleHost = (trimmedTailscaleHost?.isEmpty ?? true) ? nil : trimmedTailscaleHost
       normalized.append(copy)
     }
     let payload = StoredPayload(version: 2, profiles: normalized, activeProfileID: snapshot.activeProfileID)
