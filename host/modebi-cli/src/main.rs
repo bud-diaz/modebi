@@ -6,12 +6,14 @@ use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
     path::PathBuf,
+    process::Command,
 };
 
 fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("pair") => pair(),
+        Some("dock-placement") => dock_placement(args.next().as_deref(), args.next()),
         Some("help") | Some("--help") | Some("-h") | None => {
             print_help();
             Ok(())
@@ -49,6 +51,58 @@ fn pair() -> Result<()> {
     }
 }
 
+const DOCK_PLACEMENT_UUID: &str = "gnomad-dock-placement@gnomad";
+
+fn dock_placement(action: Option<&str>, extra: Option<String>) -> Result<()> {
+    if extra.is_some() {
+        bail!("usage: gnomad dock-placement enable|disable|status");
+    }
+    let action = match action {
+        Some(action @ ("enable" | "disable" | "status")) => action,
+        _ => bail!("usage: gnomad dock-placement enable|disable|status"),
+    };
+    if action == "enable" || action == "status" {
+        let info = Command::new("gnome-extensions")
+            .args(["info", DOCK_PLACEMENT_UUID])
+            .output()
+            .context("run gnome-extensions in the logged-in GNOME desktop session")?;
+        if !info.status.success() {
+            bail!("GNOMAD dock placement is not visible to this GNOME session; install/upgrade modebi-host, then log out and back in before enabling it");
+        }
+        if action == "status" {
+            print!("{}", String::from_utf8_lossy(&info.stdout));
+            return Ok(());
+        }
+    }
+    let output = Command::new("gnome-extensions")
+        .args([action, DOCK_PLACEMENT_UUID])
+        .output()
+        .context("run gnome-extensions in the logged-in GNOME desktop session")?;
+    if !output.status.success() {
+        bail!(
+            "GNOMAD dock placement {action} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    if action == "enable" {
+        let info = Command::new("gnome-extensions")
+            .args(["info", DOCK_PLACEMENT_UUID])
+            .output()
+            .context("check GNOME Shell extension state after enabling")?;
+        let state = String::from_utf8_lossy(&info.stdout);
+        if !info.status.success()
+            || !state.lines().any(|line| {
+                let line = line.trim();
+                line == "State: ACTIVE" || line == "State: ENABLED"
+            })
+        {
+            bail!("GNOMAD dock placement did not become active; inspect `gnomad dock-placement status` and the GNOME Shell journal");
+        }
+    }
+    println!("GNOMAD dock placement {action}d for this desktop user");
+    Ok(())
+}
+
 fn control_socket_path() -> Result<PathBuf> {
     if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
         return Ok(PathBuf::from(path));
@@ -84,4 +138,7 @@ fn print_help() {
     println!("usage:");
     println!("  gnomad pair    create a five-minute pairing code from the running daemon");
     println!("  modebi pair    legacy alias for gnomad pair");
+    println!(
+        "  gnomad dock-placement enable|disable|status  opt-in GNOME Phone Display dock placement"
+    );
 }

@@ -20,6 +20,10 @@ The GNOMAD name is public-facing. Internal and compatibility names remain intent
 
 `modebi pair` remains a working compatibility alias using the same daemon and control socket. If your installed package predates the GNOMAD CLI addition and `gnomad` is unavailable, use `modebi pair` until it is updated. The host companion and RDP have separate credentials. See [pairing and security notes](docs/security.md) for the authentication and network model.
 
+### Optional Phone Display dock placement
+
+The `modebi-host` package also ships a GNOMAD-owned GNOME Shell extension (disabled by default) that can correct **new** windows opened from Ubuntu Dock icons to the monitor whose dock was tapped while an extended `Meta-0` phone display is connected. After installing/upgrading, log out and back in to make the extension discoverable, then run `gnomad dock-placement enable` as the logged-in desktop user. `gnomad dock-placement status` checks it; `gnomad dock-placement disable` reverses it. It does not alter GNOME global placement, and it is best-effort rather than guaranteed launch-origin tracking. See [scope, safety limits and validation](docs/dock-relative-placement.md).
+
 ## MVP scope
 
 The v0.1 MVP targets:

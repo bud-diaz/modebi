@@ -1,0 +1,6 @@
+{
+  "uuid": "gnomad-dock-placement@gnomad",
+  "name": "GNOMAD phone-display dock placement",
+  "description": "Opt-in correction for new windows opened from Ubuntu Dock during GNOMAD extended Phone Display sessions",
+  "shell-version": ["46", "47", "48", "49", "50"]
+}

@@ -1,0 +1,6 @@
+{
+  "uuid": "gnomad-window-observer@local",
+  "name": "GNOMAD window observer (temporary)",
+  "description": "Read-only window-created and first-frame tracing for Phone Display diagnosis",
+  "shell-version": ["50"]
+}

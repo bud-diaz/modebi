@@ -45,6 +45,13 @@ install -m 644 "$PACKAGING_DIR/modebid.env" "$STAGE_DIR/etc/modebi/modebid.env"
 install -m 755 "$HOST_DIR/target/release/modebid" "$STAGE_DIR/usr/bin/modebid"
 install -m 755 "$HOST_DIR/target/release/modebi" "$STAGE_DIR/usr/bin/modebi"
 install -m 755 "$PACKAGING_DIR/gnomad" "$STAGE_DIR/usr/bin/gnomad"
+# Stage GNOMAD-owned GNOME Shell extension without enabling it for any user.
+EXTENSION_DIR="gnomad-dock-placement@gnomad"
+install -d "$STAGE_DIR/usr/share/gnome-shell/extensions/$EXTENSION_DIR"
+for source in extension.js placement.js metadata.json; do
+  install -m 644 "$HOST_DIR/gnome-shell/$EXTENSION_DIR/$source" \
+    "$STAGE_DIR/usr/share/gnome-shell/extensions/$EXTENSION_DIR/$source"
+done
 
 OUTPUT="${MODEBI_PACKAGE_OUTPUT:-$MODEBI_ROOT/${PACKAGE}_${VERSION}_${ARCH}.deb}"
 dpkg-deb --root-owner-group --build "$STAGE_DIR" "$OUTPUT"

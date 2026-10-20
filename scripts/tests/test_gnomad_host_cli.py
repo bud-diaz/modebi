@@ -84,8 +84,67 @@ def test_stage_only_deb_contains_both_executables_without_installing(tmp_path):
     listing = subprocess.run(["dpkg-deb", "--contents", str(output)], capture_output=True, text=True, check=True).stdout
     assert "./usr/bin/modebi\n" in listing
     assert "./usr/bin/gnomad\n" in listing
+    assert "./usr/share/gnome-shell/extensions/gnomad-dock-placement@gnomad/extension.js\n" in listing
+    assert "./usr/share/gnome-shell/extensions/gnomad-dock-placement@gnomad/placement.js\n" in listing
+    assert "./usr/share/gnome-shell/extensions/gnomad-dock-placement@gnomad/metadata.json\n" in listing
     extracted = tmp_path / "extracted"
     subprocess.run(["dpkg-deb", "--extract", str(output), str(extracted)], check=True)
     for command in ("modebi", "gnomad"):
         help_text = subprocess.run([str(extracted / "usr/bin" / command), "--help"], capture_output=True, text=True, check=True).stdout
         assert "gnomad pair" in help_text and "modebi pair" in help_text
+        assert "dock-placement" in help_text
+
+
+def test_dock_placement_cli_controls_only_its_own_extension(modebi_binary, tmp_path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    extension_cli = fake_bin / "gnome-extensions"
+    extension_cli.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$GNOME_EXT_ARGS\"\n"
+                             "if [ \"$1\" = info ]; then printf 'State: ACTIVE\\n'; fi\n")
+    extension_cli.chmod(0o755)
+    recorded = tmp_path / "args"
+    env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "GNOME_EXT_ARGS": str(recorded)}
+    for action in ("enable", "status", "disable"):
+        result = subprocess.run([str(modebi_binary), "dock-placement", action],
+                                env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    assert recorded.read_text().splitlines() == [
+        "info gnomad-dock-placement@gnomad",
+        "enable gnomad-dock-placement@gnomad",
+        "info gnomad-dock-placement@gnomad",
+        "info gnomad-dock-placement@gnomad",
+        "disable gnomad-dock-placement@gnomad",
+    ]
+
+
+def test_dock_placement_enable_refuses_when_shell_has_not_discovered_extension(modebi_binary, tmp_path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    extension_cli = fake_bin / "gnome-extensions"
+    extension_cli.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$GNOME_EXT_ARGS\"\nexit 1\n")
+    extension_cli.chmod(0o755)
+    recorded = tmp_path / "args"
+    result = subprocess.run(
+        [str(modebi_binary), "dock-placement", "enable"],
+        env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}",
+             "GNOME_EXT_ARGS": str(recorded)},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "log out and back in" in result.stderr
+    assert recorded.read_text().splitlines() == ["info gnomad-dock-placement@gnomad"]
+
+
+def test_dock_placement_enable_reports_shell_error_instead_of_success(modebi_binary, tmp_path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    extension_cli = fake_bin / "gnome-extensions"
+    extension_cli.write_text("#!/bin/sh\nif [ \"$1\" = info ]; then printf 'State: ERROR\\n'; fi\n")
+    extension_cli.chmod(0o755)
+    result = subprocess.run(
+        [str(modebi_binary), "dock-placement", "enable"],
+        env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "did not become active" in result.stderr
