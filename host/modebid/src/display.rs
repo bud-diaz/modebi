@@ -12,6 +12,8 @@ use tokio::{process::Command, sync::Mutex};
 
 const SCHEMA: &str = "org.gnome.desktop.remote-desktop.rdp";
 const KEY: &str = "screen-share-mode";
+const DOCK_SCHEMA: &str = "org.gnome.shell.extensions.dash-to-dock";
+const DOCK_KEY: &str = "multi-monitor";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DisplaySupport {
@@ -54,6 +56,9 @@ pub trait DisplayBackend: Send + Sync {
     async fn restart(&self) -> Result<(), DisplayError>;
     /// Err on an uncertain connection check; never restart an active RDP session on recovery.
     async fn client_connected(&self) -> Result<bool, DisplayError>;
+    /// None means Ubuntu Dock is not installed; do not mutate unrelated docks.
+    async fn get_dock_multi_monitor(&self) -> Result<Option<bool>, DisplayError>;
+    async fn set_dock_multi_monitor(&self, enabled: bool) -> Result<(), DisplayError>;
 }
 
 #[cfg(test)]
@@ -147,6 +152,39 @@ impl DisplayBackend for GnomeDisplayBackend {
         let connections = run("ss", &["-Htn", "state", "established"]).await?;
         Ok(has_rdp_client(&connections))
     }
+    async fn get_dock_multi_monitor(&self) -> Result<Option<bool>, DisplayError> {
+        let schemas = run("gsettings", &["list-schemas"]).await?;
+        if !schemas.lines().any(|line| line == DOCK_SCHEMA) {
+            return Ok(None);
+        }
+        let keys = run("gsettings", &["list-keys", DOCK_SCHEMA]).await?;
+        if !keys.lines().any(|line| line == DOCK_KEY) {
+            return Ok(None);
+        }
+        match run("gsettings", &["get", DOCK_SCHEMA, DOCK_KEY])
+            .await?
+            .as_str()
+        {
+            "true" => Ok(Some(true)),
+            "false" => Ok(Some(false)),
+            value => Err(DisplayError::Backend(format!(
+                "invalid Ubuntu Dock value: {value}"
+            ))),
+        }
+    }
+    async fn set_dock_multi_monitor(&self, enabled: bool) -> Result<(), DisplayError> {
+        run(
+            "gsettings",
+            &[
+                "set",
+                DOCK_SCHEMA,
+                DOCK_KEY,
+                if enabled { "true" } else { "false" },
+            ],
+        )
+        .await
+        .map(|_| ())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -159,6 +197,10 @@ pub struct DisplayStatus {
 #[serde(deny_unknown_fields)]
 struct RestoreRecord {
     previous: String,
+    /// Some(false) only when Modebi changed Ubuntu Dock from false to true.
+    /// Optional for compatibility with restore files written by older releases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dock_multi_monitor: Option<bool>,
 }
 
 pub struct DisplayService {
@@ -232,8 +274,21 @@ impl DisplayService {
         if !matches!(previous.as_str(), "mirror-primary" | "extend") {
             return Err(DisplayError::InvalidSavedValue);
         }
-        if self.saved()?.is_none() {
-            self.save(&previous)?;
+        let saved = self.saved()?;
+        if saved.is_none() {
+            let dock_multi_monitor = match self.backend.get_dock_multi_monitor().await? {
+                Some(false) => Some(false),
+                _ => None,
+            };
+            self.save(&previous, dock_multi_monitor)?;
+        }
+        // Ownership was recorded durably before the dock preference is changed.
+        if self
+            .saved()?
+            .is_some_and(|record| record.dock_multi_monitor == Some(false))
+            && self.backend.get_dock_multi_monitor().await? == Some(false)
+        {
+            self.backend.set_dock_multi_monitor(true).await?;
         }
         self.backend.set_mode("extend").await?;
         self.backend.restart().await?;
@@ -247,10 +302,19 @@ impl DisplayService {
     }
     async fn restore_inner(&self) -> Result<(), DisplayError> {
         let saved = self.saved()?;
-        let target = saved.as_deref().unwrap_or("mirror-primary");
+        let target = saved
+            .as_ref()
+            .map_or("mirror-primary", |record| record.previous.as_str());
         if self.backend.get_mode().await? != target {
             self.backend.set_mode(target).await?;
             self.backend.restart().await?;
+        }
+        if saved
+            .as_ref()
+            .is_some_and(|record| record.dock_multi_monitor == Some(false))
+            && self.backend.get_dock_multi_monitor().await? == Some(true)
+        {
+            self.backend.set_dock_multi_monitor(false).await?;
         }
         if saved.is_some() {
             fs::remove_file(&self.restore_path)?;
@@ -268,7 +332,7 @@ impl DisplayService {
         }
         self.restore_inner().await
     }
-    fn saved(&self) -> Result<Option<String>, DisplayError> {
+    fn saved(&self) -> Result<Option<RestoreRecord>, DisplayError> {
         let bytes = match fs::read(&self.restore_path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -276,12 +340,14 @@ impl DisplayService {
         };
         let record: RestoreRecord =
             serde_json::from_slice(&bytes).map_err(|_| DisplayError::InvalidSavedValue)?;
-        if !matches!(record.previous.as_str(), "mirror-primary" | "extend") {
+        if !matches!(record.previous.as_str(), "mirror-primary" | "extend")
+            || record.dock_multi_monitor == Some(true)
+        {
             return Err(DisplayError::InvalidSavedValue);
         }
-        Ok(Some(record.previous))
+        Ok(Some(record))
     }
-    fn save(&self, previous: &str) -> Result<(), DisplayError> {
+    fn save(&self, previous: &str, dock_multi_monitor: Option<bool>) -> Result<(), DisplayError> {
         let parent = self
             .restore_path
             .parent()
@@ -301,6 +367,7 @@ impl DisplayService {
                 &mut file,
                 &RestoreRecord {
                     previous: previous.into(),
+                    dock_multi_monitor,
                 },
             )
             .map_err(io::Error::other)?;

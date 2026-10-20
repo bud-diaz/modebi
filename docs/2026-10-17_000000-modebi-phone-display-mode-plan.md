@@ -46,7 +46,7 @@ Right now GNOME Remote Desktop (GRD) on potna runs in **mirror** mode. The phone
 - If the companion is unavailable, fall back to today's mirror + scale-to-fit without errors. Basic RDP must keep working without `modebid`.
 
 ### 4. Known limitations (to note in `docs/host-compatibility-matrix.md`)
-- The virtual monitor *extends* the desktop. Windows already open on the physical monitor stay there. New windows open where the pointer is, which is the virtual monitor while you're using the phone.
+- The virtual monitor *extends* the desktop. Windows already open on the physical monitor stay there. The earlier assumption that new windows always open where the pointer is is **not reliable**: in Bud's live extended-session test, the dock appeared on the phone after enabling Ubuntu Dock's `multi-monitor` setting, but a **fresh** Files launch from that phone dock still opened on the physical primary. GNOME's `Super+Shift+Right` successfully moved Files to the phone; remote rendering and move-window both work, but initial placement does not. No automatic phone-window placement has been verified.
 - The `screen-share-mode` change and GRD restart drop any active RDP connection, so the toggle has to happen before connecting.
 - Whether GRD honors the client's scale factor on the virtual monitor is unverified. If it doesn't, have `modebid` set the virtual monitor's scale through Mutter's `org.gnome.Mutter.DisplayConfig`. That's a follow-up, only if needed.
 

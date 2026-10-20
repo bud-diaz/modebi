@@ -20,6 +20,7 @@ struct FakeBackend {
     support: DisplaySupport,
     clients: Mutex<bool>,
     restarts: Mutex<usize>,
+    dock_multi_monitor: Mutex<Option<bool>>,
 }
 impl FakeBackend {
     fn new(value: &str) -> Self {
@@ -28,6 +29,7 @@ impl FakeBackend {
             support: DisplaySupport::Supported,
             clients: Mutex::new(false),
             restarts: Mutex::new(0),
+            dock_multi_monitor: Mutex::new(Some(false)),
         }
     }
 }
@@ -50,6 +52,28 @@ impl DisplayBackend for FakeBackend {
     async fn client_connected(&self) -> Result<bool, DisplayError> {
         Ok(*self.clients.lock().unwrap())
     }
+    async fn get_dock_multi_monitor(&self) -> Result<Option<bool>, DisplayError> {
+        Ok(*self.dock_multi_monitor.lock().unwrap())
+    }
+    async fn set_dock_multi_monitor(&self, enabled: bool) -> Result<(), DisplayError> {
+        *self.dock_multi_monitor.lock().unwrap() = Some(enabled);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn phone_mode_enables_dock_on_all_monitors_and_restores_prior_value() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("display-restore.json");
+    let backend = Arc::new(FakeBackend::new("mirror-primary"));
+    let service = DisplayService::new(backend.clone(), path.clone());
+    service.enable_phone_mode().await.unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), Some(true));
+    assert!(std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("dock_multi_monitor"));
+    service.restore().await.unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), Some(false));
 }
 
 #[tokio::test]
@@ -162,6 +186,70 @@ async fn enable_phone_mode_refuses_while_a_client_is_connected() {
     assert_eq!(*backend.value.lock().unwrap(), "mirror-primary");
     assert_eq!(*backend.restarts.lock().unwrap(), 0);
     assert!(!temp.path().join("display-restore.json").exists());
+}
+
+#[tokio::test]
+async fn already_enabled_dock_is_not_reset_on_restore() {
+    let temp = tempfile::tempdir().unwrap();
+    let backend = Arc::new(FakeBackend::new("mirror-primary"));
+    *backend.dock_multi_monitor.lock().unwrap() = Some(true);
+    let service = DisplayService::new(backend.clone(), temp.path().join("display-restore.json"));
+    service.enable_phone_mode().await.unwrap();
+    service.restore().await.unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn missing_ubuntu_dock_is_ignored() {
+    let temp = tempfile::tempdir().unwrap();
+    let backend = Arc::new(FakeBackend::new("mirror-primary"));
+    *backend.dock_multi_monitor.lock().unwrap() = None;
+    let service = DisplayService::new(backend.clone(), temp.path().join("display-restore.json"));
+    service.enable_phone_mode().await.unwrap();
+    service.restore().await.unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), None);
+}
+
+#[tokio::test]
+async fn old_restore_record_never_resets_dock() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("display-restore.json");
+    std::fs::write(&path, r#"{"previous":"mirror-primary"}"#).unwrap();
+    let backend = Arc::new(FakeBackend::new("extend"));
+    *backend.dock_multi_monitor.lock().unwrap() = Some(true);
+    DisplayService::new(backend.clone(), path)
+        .restore()
+        .await
+        .unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn crash_recovery_restores_owned_dock_setting() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("display-restore.json");
+    let backend = Arc::new(FakeBackend::new("mirror-primary"));
+    DisplayService::new(backend.clone(), path.clone())
+        .enable_phone_mode()
+        .await
+        .unwrap();
+    DisplayService::new(backend.clone(), path.clone())
+        .recover()
+        .await
+        .unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), Some(false));
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn user_disabled_dock_during_session_is_not_overwritten() {
+    let temp = tempfile::tempdir().unwrap();
+    let backend = Arc::new(FakeBackend::new("mirror-primary"));
+    let service = DisplayService::new(backend.clone(), temp.path().join("display-restore.json"));
+    service.enable_phone_mode().await.unwrap();
+    *backend.dock_multi_monitor.lock().unwrap() = Some(false);
+    service.restore().await.unwrap();
+    assert_eq!(*backend.dock_multi_monitor.lock().unwrap(), Some(false));
 }
 
 #[tokio::test]
