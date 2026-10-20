@@ -2,6 +2,7 @@ pub mod apps;
 pub mod auth;
 pub mod display;
 pub mod files;
+pub mod geometry;
 pub mod launch;
 pub mod pairing;
 pub mod session;
@@ -19,6 +20,7 @@ use axum::{
 };
 use display::{DisplayError, DisplayService, DisplayStatus};
 use files::{FileError, FileService};
+use geometry::GeometryService;
 use launch::{GtkLaunchBackend, LaunchError, LaunchService};
 use pairing::{PairingExchangeError, PairingManager};
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,7 @@ pub struct AppState {
     terminal: Arc<TerminalManager>,
     session_control: SessionControlSupport,
     display: Arc<DisplayService>,
+    geometry: Arc<GeometryService>,
 }
 
 impl AppState {
@@ -57,6 +60,7 @@ impl AppState {
             terminal,
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
+            geometry: Self::new_geometry(),
         })
     }
 
@@ -75,6 +79,7 @@ impl AppState {
             terminal,
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
+            geometry: Self::new_geometry(),
         })
     }
 
@@ -93,6 +98,7 @@ impl AppState {
             terminal,
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
+            geometry: Self::new_geometry(),
         }
     }
 
@@ -111,9 +117,18 @@ impl AppState {
         service
     }
 
+    fn new_geometry() -> Arc<GeometryService> {
+        Arc::new(GeometryService::detect())
+    }
+
     /// Override the host display service for an isolated test/backend.
     pub fn set_display_service(&mut self, display: Arc<DisplayService>) {
         self.display = display;
+    }
+
+    /// Override the host geometry service for an isolated test/backend.
+    pub fn set_geometry_service(&mut self, geometry: Arc<GeometryService>) {
+        self.geometry = geometry;
     }
 }
 
@@ -267,12 +282,17 @@ async fn set_display_mode(
         .map_err(DisplayHttpError::Auth)?;
     let request: DisplayModeRequest =
         serde_json::from_slice(&body).map_err(|_| DisplayHttpError::InvalidRequest)?;
-    match request.mode {
+    let result = match request.mode {
         RequestedDisplayMode::Phone => state.display.enable_phone_mode().await,
         RequestedDisplayMode::Mirror => state.display.restore().await,
+    };
+    if matches!(request.mode, RequestedDisplayMode::Phone) && result.is_ok() {
+        let geometry = Arc::clone(&state.geometry);
+        tokio::spawn(async move {
+            geometry.fix_phone_display_geometry().await;
+        });
     }
-    .map(Json)
-    .map_err(DisplayHttpError::Display)
+    result.map(Json).map_err(DisplayHttpError::Display)
 }
 
 enum DisplayHttpError {

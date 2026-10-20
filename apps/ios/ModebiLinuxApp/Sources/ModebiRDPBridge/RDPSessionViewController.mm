@@ -819,25 +819,18 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	return size;
 }
 
-// `viewSize` is in points and expected to already be the *viewer's* size
-// (below the session toolbar, above the home indicator) -- every caller in
-// this file passes `[self modebiViewerFrame].size`, not the full screen --
-// so the requested framebuffer matches that region's aspect ratio rather
-// than the full physical screen's.
+// Fixed Phone Display geometry: always request a landscape 3840x2160
+// (16:9) framebuffer while phone-display mode is enabled, independent of
+// the live device viewport/orientation -- a deliberate fixed product
+// config (HANDOFF.md), not a per-device adaptive size or a user-facing
+// setting. DesktopScaleFactor/DeviceScaleFactor stay at 100 in
+// ios_pre_connect/ios_send_monitor_layout; the 375% logical-monitor scale
+// is applied separately, host-side, only to the virtual monitor
+// (host/modebid/src/geometry.rs). Do not compound a second DPI hint here.
 - (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize
 {
-	UIScreen *screen = [[self view] window] ? [[[self view] window] screen] : [UIScreen mainScreen];
-	CGFloat scale =
-	    [screen respondsToSelector:@selector(nativeScale)] ? [screen nativeScale] : [screen scale];
-	if (scale <= 0.0f)
-		scale = 1.0f;
-	// Two physical pixels per virtual desktop pixel (half resolution) --
-	// a deliberate bandwidth/perf trade-off for phone-display-mode, not a
-	// precision loss anyone's expected to notice on a phone screen. Rounded
-	// to even dimensions.
-	CGFloat halfScale = scale / 2.0;
-	return CGSizeMake(MAX(200, 2 * floor(viewSize.width * halfScale / 2.0)),
-	                  MAX(200, 2 * floor(viewSize.height * halfScale / 2.0)));
+	(void)viewSize;
+	return CGSizeMake(3840, 2160);
 }
 
 #pragma mark - Keyboard Toolbar Handlers

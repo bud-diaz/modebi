@@ -41,6 +41,8 @@ install -m 755 "$PACKAGING_DIR/postinst" "$STAGE_DIR/DEBIAN/postinst"
 install -m 755 "$PACKAGING_DIR/postrm" "$STAGE_DIR/DEBIAN/postrm"
 install -m 644 "$PACKAGING_DIR/modebid.service" "$STAGE_DIR/usr/lib/systemd/user/modebid.service"
 install -m 644 "$PACKAGING_DIR/dconf-modebi.ini" "$STAGE_DIR/usr/share/modebi/dconf-modebi.ini"
+install -m 755 "$MODEBI_ROOT/scripts/ubuntu/probe-display-topology.py" \
+  "$STAGE_DIR/usr/share/modebi/probe-display-topology.py"
 install -m 644 "$PACKAGING_DIR/modebid.env" "$STAGE_DIR/etc/modebi/modebid.env"
 install -m 755 "$HOST_DIR/target/release/modebid" "$STAGE_DIR/usr/bin/modebid"
 install -m 755 "$HOST_DIR/target/release/modebi" "$STAGE_DIR/usr/bin/modebi"

@@ -87,6 +87,7 @@ def test_stage_only_deb_contains_both_executables_without_installing(tmp_path):
     assert "./usr/share/gnome-shell/extensions/gnomad-dock-placement@gnomad/extension.js\n" in listing
     assert "./usr/share/gnome-shell/extensions/gnomad-dock-placement@gnomad/placement.js\n" in listing
     assert "./usr/share/gnome-shell/extensions/gnomad-dock-placement@gnomad/metadata.json\n" in listing
+    assert "./usr/share/modebi/probe-display-topology.py\n" in listing
     extracted = tmp_path / "extracted"
     subprocess.run(["dpkg-deb", "--extract", str(output), str(extracted)], check=True)
     for command in ("modebi", "gnomad"):
