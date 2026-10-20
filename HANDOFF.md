@@ -1,5 +1,135 @@
 # Modebi Handoff
 
+## 2026-10-20 — GNOMAD off-WiFi connectivity + phone-display mode: five real bugs fixed, one feature parked
+
+Direct continuation of the 2026-10-19 Liquid Glass/Tailscale-fallback work
+below, picking up Bud's live on-device reports against the installed build.
+Everything in this entry was verified live via `xtool install` to Bud's
+iPhone and real `modebid`/GRD state on potna, not just structurally.
+
+**Tailscale MagicDNS trust (`FreeRDPBookmarkDraft.swift`):** connecting via
+the Tailscale MagicDNS hostname (`potna.tail88a859.ts.net`) was refused by
+the local/VPN-scope gate -- `isLocalNetworkOnly` already trusted `.local`
+mDNS names and raw Tailscale CGNAT IPs (`100.64.0.0/10`) but had no branch
+for `.ts.net` suffixes. Added one, matching the `.local` pattern. Covered by
+a new `HostScopeTests` case.
+
+**Bare-hostname trust via companion pairing (`FreeRDPAdapter.swift`,
+`RDPModels.swift`, `ModebiAppState.swift`):** Bud's actual LAN hostname
+(`potna`, no suffix) still failed the same gate -- it's neither an IP nor a
+recognized suffix. Rather than keep special-casing hostname shapes, added
+`RDPConnectionProfile.isTrustedViaPairing`, set from
+`companionCoordinator.isPaired` for the exact profile being connected to
+(verified this is safely per-profile-scoped: the Keychain token store keys
+by `profile.id`, and `selectProfile`/`restoreSavedPairing` refresh `isPaired`
+for that exact profile right before `runConnection` builds the RDP profile
+-- no cross-host trust-leak risk). `FreeRDPAdapter.connect()`'s gate now
+accepts `isLocalNetworkOnly || isTrustedViaPairing`. Two new
+`RDPClientContractTests` cases (reject un-paired non-local host, accept a
+paired one).
+
+**Port 3389 (GDM Remote Login): investigated at length, confirmed not
+client-fixable, left alone.** Added a defensive native fix
+(`ios_freerdp.mm`'s `ios_on_redirect`, rewrites a redirect's `ServerHostname`
+back to the real host if GDM ever points it at loopback) since it's a safe
+no-op otherwise -- but live host-journal evidence across repeated attempts
+showed two *different* real failure modes, neither of them the loopback
+case: a TLS/NEGO handshake failure before any redirect logic even runs, and
+(on attempts that get further) `Failed to peek routing token: Cancelled` --
+GDM's own routing-token resolution failing server-side, which
+`libfreerdp`'s client-side redirect handling explicitly cannot work around
+(it skips hostname rewriting entirely when a routing token is present).
+Conclusion: 3389 is a `gnome-remote-desktop`/GDM-side limitation, not a
+GNOMAD bug. Port 3390 (Desktop Sharing) remains the supported path and
+already covers the real use case (mobile access to an already-logged-in
+session).
+
+**Phone-display mode: two real bugs found via live host-side monitoring,
+not guessing.** Live-watched `gsettings get
+org.gnome.desktop.remote-desktop.rdp screen-share-mode` + `ss` connection
+state during real connection attempts (not log reading after the fact) to
+catch what was actually happening in real time:
+- `CompanionCoordinator.prepareDisplay` polls `GET /v1/display/mode` after
+  requesting phone mode, waiting for `status == "ready"` -- a value the host
+  *never sends* (confirmed directly via the real API: `status` is only ever
+  the same `"supported"`/`"unsupported"` capability flag `/v1/capabilities`
+  reports, with readiness actually expressed by the separate `mode` field
+  catching up to what was requested). The mode switch was succeeding
+  almost instantly every time, but the client could never recognize
+  success, exhausted its poll budget, and ran its "best-effort restore to
+  mirror" fallback right as the RDP session launched -- exactly the "phone
+  display always shows a mirror" symptom Bud reported. Fixed to check
+  `result.mode == requested` instead. Two `CompanionCoordinatorTests` cases
+  rewritten to the corrected contract (they'd encoded the same wrong
+  `"restarting"`/`"ready"` assumption the production code had).
+- Separately, `ModebiAppState.prepareDisplay`'s staleness guard compared
+  the connecting `RDPConnectionProfile.host` against `hostProfile.host`
+  directly -- silently skipping the whole companion call (no error, just
+  falls back to normal mirrored RDP) whenever a connection actually
+  resolved via the Tailscale fallback host instead of the primary one.
+  Fixed to accept either `hostProfile.host` or `hostProfile.tailscaleHost`.
+- Once mode-switching actually worked, Bud reported the resulting virtual
+  desktop was unusable -- windows too large to see in full. Root cause:
+  `ios_freerdp.mm`'s phone-display block hardcodes
+  `DesktopScaleFactor`/`DeviceScaleFactor` to 200 (a DPI hint), while
+  `RDPSessionViewController.mm`'s `-modebiPhonePixelsForViewSize:`
+  *already* halves the requested pixel buffer as its own, separate
+  bandwidth trade-off. Applying both compounds: the logical GNOME desktop
+  ends up roughly a quarter of the real usable area, and GNOME windows
+  (fixed logical-pixel minimums, not aware of the virtual scale) can't fit.
+  Dropped both hardcoded values to 100 (in both `ios_pre_connect` and
+  `ios_send_monitor_layout`) so only the intentional pixel-buffer halving
+  applies. Confirmed by Bud live: "looks a lot better."
+
+**Host-side bug, unrelated to any of the above, found and fixed along the
+way:** `modebid`'s `/v1/capabilities` response was missing the `displayMode`
+field entirely (confirmed directly via `curl`+a throwaway CLI pairing),
+which the iOS client defaults to `"unsupported"` on a missing key -- this is
+why the Phone Display toggle stayed locked even after pairing succeeded.
+Root cause: the installed `/usr/bin/modebid` binary (built 2026-10-16, a
+"verification install, not the packaged .deb" per its own systemd
+description) predated the `displayMode`-in-capabilities work
+(`eda6df1 feat(modebi): device-adaptive virtual desktop sizing`,
+2026-10-17) entirely -- stale deployment, not a source bug. Also discovered
+a second, independent `modebid` instance running under a dedicated
+`modebi-phone` service account, bound to `127.0.0.1:8765` only, competing
+for the same port once Bud's instance (the one with the public `0.0.0.0`
+bind, confirmed as the one actually serving the phone all session) was
+restarted -- resolved via `sudo systemctl -M modebi-phone@ --user stop
+modebid.service`, then `sudo cp --remove-destination
+host/target/release/modebid /usr/bin/modebid` (the `--remove-destination`
+matters: a plain `cp` hits `ETXTBSY` while *any* process, owned by any
+user, is executing the target inode) and restarting Bud's instance.
+Verified post-fix via direct `curl`: `displayMode: "supported"` now present.
+
+**Parked, not implemented: exact resolution/orientation for phone-display
+mode.** Bud wants phone-display mode to mirror the primary monitor (not use
+GRD's separate `extend` virtual output -- the Ubuntu dock doesn't render on
+`extend`) at a fixed Portrait Right / 3840x2160 / 30Hz / 375% config,
+applied on connect and reverted on disconnect. Live-tested the mechanism
+this would need -- Mutter's `org.gnome.Mutter.DisplayConfig` D-Bus
+`GetCurrentState`/`ApplyMonitorsConfig` (confirmed potna's primary is a
+real physical 55" monitor on `HDMI-2`, not virtual/headless) -- and a
+single hand-built `ApplyMonitorsConfig` call **crashed gnome-shell/mutter
+outright**, kicking Bud's real session back to the GDM login screen (it
+auto-recovered within about a minute via what's presumably automatic
+login; no apparent data loss, but not confirmed beyond "looks normal
+now"). The orientation-transform value was never actually determined (the
+crash happened before any visible effect). Given a single raw D-Bus call
+broke the compositor on the first attempt against Bud's real, physical
+monitor, this needs a safer validation path next time -- not more
+hand-built `gdbus call` invocations live against production. Worth checking
+whether GNOME's own settings-daemon/control-center source shows the
+correct call shape before trying again, and testing against something
+lower-stakes than Bud's only monitor if at all possible.
+
+**Executed verification:** `swift test` in `apps/ios/ModebiCore` green
+(110 tests, +6 new) after every change above. `xtool dev build` clean after
+each change (only pre-existing, unrelated warnings). Every fix installed to
+Bud's real iPhone via `assemble-modebi-app.sh` + `xtool install` and
+confirmed live, except the parked Mutter work. All of the above is one
+commit, `19de927`.
+
 ## 2026-10-19 — Native Xcode FreeRDP path/build reconciliation: RESOLVED
 
 The long-standing blocker ("native-Xcode target has a pre-existing external
