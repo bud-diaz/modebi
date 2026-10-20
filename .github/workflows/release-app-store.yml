@@ -18,6 +18,7 @@ jobs:
   archive-and-upload:
     name: Archive, export, and upload to App Store Connect
     runs-on: macos-15
+    timeout-minutes: 60
     env:
       ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
       ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
@@ -33,11 +34,9 @@ jobs:
         # checkout + CMake build tree (source dirs, generated headers, and
         # .framework bundles -- not just the frameworks) at a path three
         # levels above apps/ios/. On this runner that resolves to the
-        # directory above the checked-out repo. This step will fail with a
-        # clear 404 until that release exists -- expected until the
-        # FreeRDP-task02-bounded path-reconciliation work (tracked in
-        # docs/ios-device-build.md) is done and its output is packaged and
-        # published as a release in this repo.
+        # directory above the checked-out repo. The release asset unzips to
+        # FreeRDP-task02-makefiles/, the same clone dir project.yml points at
+        # (see docs/ios-device-build.md).
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -50,8 +49,8 @@ jobs:
             --dir "$RUNNER_TEMP"
           ZIP="$(ls "$RUNNER_TEMP"/*.zip | head -1)"
           unzip -q "$ZIP" -d "$VENDOR_PARENT"
-          test -d "$VENDOR_PARENT/FreeRDP-task02-bounded" || {
-            echo "Expected $VENDOR_PARENT/FreeRDP-task02-bounded after unzip -- check the release asset's internal layout." >&2
+          test -d "$VENDOR_PARENT/FreeRDP-task02-makefiles" || {
+            echo "Expected $VENDOR_PARENT/FreeRDP-task02-makefiles after unzip -- check the release asset's internal layout." >&2
             exit 1
           }
 
