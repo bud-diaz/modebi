@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ModebiCore
 
@@ -23,5 +24,25 @@ import Testing
 
   @Test func rejectsPublicAddress() {
     #expect(!isAllowed("8.8.8.8"))
+  }
+
+  @Test func nonLocalHostIsBlockedByDefaultAndAllowedWithOverride() {
+    let profile = HostProfile(displayName: "Remote", host: "rdp.example.com", username: "user")
+    #expect(RDPConnectionProfile(savedHost: profile).allowNonLocalHost == false)
+
+    var optedIn = profile
+    optedIn.allowNonLocalHost = true
+    let draft = FreeRDPBookmarkDraft(profile: RDPConnectionProfile(savedHost: optedIn), password: "unused")
+    #expect(!draft.isLocalNetworkOnly)
+    #expect(draft.allowNonLocalHost)
+  }
+
+  @Test func oldSavedProfileWithoutOverrideDecodesWithOverrideOff() throws {
+    let json = """
+    {"id":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","displayName":"Old","host":"old.local","rdpPort":3389,"username":"user","security":0}
+    """
+    let profile = try JSONDecoder().decode(HostProfile.self, from: Data(json.utf8))
+    #expect(profile.allowNonLocalHost == nil)
+    #expect(RDPConnectionProfile(savedHost: profile).allowNonLocalHost == false)
   }
 }

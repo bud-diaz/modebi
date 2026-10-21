@@ -4,8 +4,8 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
-license = "MIT"
-repository = "https://github.com/bud-diaz/modebi"
+license-file = "../LICENSE"
+publish = false
 
 [workspace.dependencies]
 anyhow = "1"

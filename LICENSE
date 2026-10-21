@@ -1,0 +1,23 @@
+Copyright (c) 2026 Paperweight Systems LLC. All rights reserved.
+
+GNOMAD (the iOS app), modebid, modebi, gnomad and the modebi-host package
+(together, the "Software") are proprietary software of Paperweight Systems LLC.
+
+1. Use. You may install and use the Software for your own personal or internal
+   business purposes. The iOS app is also subject to Apple's standard
+   Licensed Application End User License Agreement.
+2. Restrictions. Except as permitted by applicable law or by a separate written
+   agreement with Paperweight Systems LLC, you may not copy (other than for
+   backup and normal installation), modify, redistribute, sublicense, sell,
+   rent, or reverse engineer the Software.
+3. Third-party software. The Software includes third-party components that are
+   licensed to you under their own terms. See THIRD-PARTY-NOTICES.md. Nothing
+   in this license restricts your rights under those licenses.
+4. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL PAPERWEIGHT
+   SYSTEMS LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM
+   THE USE OF THE SOFTWARE.
+5. Security. The Software gives remote access to your computer. You are
+   responsible for the credentials, network exposure and devices you connect.
+   Do not expose RDP directly to the public internet.

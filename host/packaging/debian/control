@@ -3,7 +3,7 @@ Version: 0.1.0
 Section: net
 Priority: optional
 Architecture: amd64
-Maintainer: bud-diaz <cejaurrir@gmail.com>
+Maintainer: Paperweight Systems LLC <rollingwoodsmedia@gmail.com>
 Depends: libc6
 Description: GNOMAD host companion daemon and pairing CLI
  modebid remains the local-first companion API for the GNOMAD iOS client.

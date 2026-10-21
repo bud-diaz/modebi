@@ -1,6 +1,6 @@
 [Unit]
 Description=Modebi host companion daemon
-Documentation=https://github.com/bud-diaz/modebi
+Documentation=https://paperweighthq.com/gnomad
 After=graphical-session.target
 PartOf=graphical-session.target
 

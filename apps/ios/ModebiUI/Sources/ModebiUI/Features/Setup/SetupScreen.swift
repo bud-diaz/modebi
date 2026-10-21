@@ -14,6 +14,7 @@ struct SetupScreen: View {
   @State private var isPresentingPairHost = false
   @State private var didResetNode = false
   @State private var isChangingAppLock = false
+  @State private var isPresentingAcknowledgements = false
 
   /// NSUserDefaults keys the native in-session Node persists its position
   /// and collapsed state under (`ModebiFreeRDPDiagnosticSessionViewController.m`).
@@ -39,6 +40,9 @@ struct SetupScreen: View {
     }
     .sheet(isPresented: $isPresentingPairHost) {
       PairHostView()
+    }
+    .sheet(isPresented: $isPresentingAcknowledgements) {
+      NavigationStack { AcknowledgementsView() }
     }
   }
 
@@ -219,6 +223,15 @@ struct SetupScreen: View {
         }
       }
       .accessibilityElement(children: .combine)
+
+      divider
+
+      Button { isPresentingAcknowledgements = true } label: {
+        GnomadRow(systemImage: "doc.text", title: "Acknowledgements", subtitle: "Third-party software licenses.") {
+          chevron
+        }
+      }
+      .buttonStyle(.plain)
     }
   }
 

@@ -22,6 +22,7 @@ struct HostSetupView: View {
   @State private var username: String
   @State private var password = ""
   @State private var security: RDPConnectionSecurity
+  @State private var allowNonLocalHost: Bool
   @State private var testResult: ConnectionTestResult = .idle
   @State private var saveError: String?
   @State private var saveSuccessTick = 0
@@ -36,9 +37,20 @@ struct HostSetupView: View {
     _port = State(initialValue: editingProfile.map { String($0.rdpPort) } ?? "3389")
     _username = State(initialValue: editingProfile?.username ?? "")
     _security = State(initialValue: editingProfile?.security ?? .nla)
+    _allowNonLocalHost = State(initialValue: editingProfile?.allowNonLocalHost ?? false)
   }
 
   private var isEditing: Bool { editingProfile != nil }
+
+  /// Whether the entered host falls outside the app's local/VPN scope, so the
+  /// explicit override is relevant. Uses the same predicate the connection
+  /// guard does.
+  private var hostIsOutsideLocalScope: Bool {
+    let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    let probe = RDPConnectionProfile(host: trimmed, username: "", displayName: "")
+    return !FreeRDPBookmarkDraft(profile: probe, password: "").isLocalNetworkOnly
+  }
 
   var body: some View {
     ScrollView {
@@ -80,6 +92,23 @@ struct HostSetupView: View {
             .tint(GnomadPalette.primary)
           }
           .frame(minHeight: 44)
+        }
+
+        if hostIsOutsideLocalScope {
+          VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+            Toggle(isOn: $allowNonLocalHost) {
+              GnomadRow(
+                systemImage: "exclamationmark.shield",
+                title: "Allow connecting outside LAN/VPN",
+                subtitle: "This host isn't on a LAN, .local or Tailscale address. Only enable this if you trust the network path."
+              )
+            }
+            .tint(GnomadPalette.primary)
+            GnomadInlineMessage(
+              text: "Raw RDP should never be exposed directly to the public internet. Use a VPN.",
+              tone: .info
+            )
+          }
         }
 
         VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
@@ -159,7 +188,8 @@ struct HostSetupView: View {
       bridgePort: editingProfile?.bridgePort,
       preferredWidth: editingProfile?.preferredWidth,
       preferredHeight: editingProfile?.preferredHeight,
-      phoneDisplayEnabled: editingProfile?.phoneDisplayEnabled
+      phoneDisplayEnabled: editingProfile?.phoneDisplayEnabled,
+      allowNonLocalHost: allowNonLocalHost ? true : nil
     )
   }
 
