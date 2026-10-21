@@ -46,6 +46,9 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
   /// it via the pairing code exchange, not because of what the string looks
   /// like.
   public var isTrustedViaPairing: Bool
+  /// The user's explicit per-host opt-in to connect outside the local/VPN
+  /// scope (`HostProfile.allowNonLocalHost`).
+  public var allowNonLocalHost: Bool
 
   public init(
     host: String,
@@ -55,7 +58,8 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     preferredWidth: Int = 1179,
     preferredHeight: Int = 2556,
     security: RDPConnectionSecurity = .automatic,
-    isTrustedViaPairing: Bool = false
+    isTrustedViaPairing: Bool = false,
+    allowNonLocalHost: Bool = false
   ) {
     self.host = host
     self.port = port
@@ -65,6 +69,7 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     self.preferredHeight = preferredHeight
     self.security = security
     self.isTrustedViaPairing = isTrustedViaPairing
+    self.allowNonLocalHost = allowNonLocalHost
   }
 
   /// Selects a portrait request for hosts without an explicit saved size,
@@ -99,7 +104,8 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
       preferredWidth: savedHost.preferredWidth ?? viewerPixelSize?.width ?? Self.fallbackPortraitWidth,
       preferredHeight: savedHost.preferredHeight ?? viewerPixelSize?.height ?? Self.fallbackPortraitHeight,
       security: savedHost.security,
-      isTrustedViaPairing: isTrustedViaPairing
+      isTrustedViaPairing: isTrustedViaPairing,
+      allowNonLocalHost: savedHost.allowNonLocalHost ?? false
     )
   }
 }

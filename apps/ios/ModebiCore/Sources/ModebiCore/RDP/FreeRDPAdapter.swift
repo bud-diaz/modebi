@@ -9,7 +9,7 @@ public enum FreeRDPAdapterError: LocalizedError, Equatable {
     case .engineUnavailable:
       "FreeRDP engine is not linked yet"
     case .nonLocalHostRequiresExplicitTrust(let host):
-      "Refusing to launch RDP outside the local/VPN scope without explicit trust: \(host)"
+      "Refusing to launch RDP outside the local/VPN scope without explicit trust: \(host). To allow it, turn on \"Allow connecting outside LAN/VPN\" in the machine's details."
     }
   }
 }
@@ -105,7 +105,7 @@ public final class FreeRDPAdapter: RDPClient {
     state = .connecting
     touchTransport = .negotiating
 
-    guard draft.isLocalNetworkOnly || draft.isTrustedViaPairing || certificatePolicy != .prompt else {
+    guard draft.isLocalNetworkOnly || draft.isTrustedViaPairing || draft.allowNonLocalHost || certificatePolicy != .prompt else {
       let error = FreeRDPAdapterError.nonLocalHostRequiresExplicitTrust(profile.host)
       state = .failed(message: error.localizedDescription)
       throw error

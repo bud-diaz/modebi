@@ -30,6 +30,8 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
   public var inputMode: RDPInputMode
   /// See `RDPConnectionProfile.isTrustedViaPairing`.
   public var isTrustedViaPairing: Bool
+  /// See `RDPConnectionProfile.allowNonLocalHost`.
+  public var allowNonLocalHost: Bool
 
   public init(
     profile: RDPConnectionProfile,
@@ -48,6 +50,7 @@ public struct FreeRDPBookmarkDraft: Equatable, Sendable {
     self.certificatePolicy = certificatePolicy
     self.inputMode = inputMode
     self.isTrustedViaPairing = profile.isTrustedViaPairing
+    self.allowNonLocalHost = profile.allowNonLocalHost
   }
 
   public var endpoint: String {

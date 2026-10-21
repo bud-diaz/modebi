@@ -16,6 +16,10 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   public var preferredHeight: Int?
   /// Optional so profiles saved by older versions continue decoding unchanged.
   public var phoneDisplayEnabled: Bool?
+  /// Explicit per-host opt-in to connect outside the local/VPN scope (see
+  /// `FreeRDPBookmarkDraft.isLocalNetworkOnly`). Optional so profiles saved by
+  /// older versions continue decoding with the override off.
+  public var allowNonLocalHost: Bool?
 
   public init(
     id: UUID = UUID(),
@@ -28,7 +32,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     bridgePort: Int? = nil,
     preferredWidth: Int? = nil,
     preferredHeight: Int? = nil,
-    phoneDisplayEnabled: Bool? = nil
+    phoneDisplayEnabled: Bool? = nil,
+    allowNonLocalHost: Bool? = nil
   ) {
     self.id = id
     self.displayName = displayName
@@ -41,6 +46,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.preferredWidth = preferredWidth
     self.preferredHeight = preferredHeight
     self.phoneDisplayEnabled = phoneDisplayEnabled
+    self.allowNonLocalHost = allowNonLocalHost
   }
 }
 

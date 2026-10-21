@@ -34,7 +34,7 @@ echo "==> Building modebid and modebi (release)"
 
 echo "==> Staging ${PACKAGE}_${VERSION}_${ARCH}.deb"
 mkdir -p "$STAGE_DIR/DEBIAN" "$STAGE_DIR/usr/bin" "$STAGE_DIR/usr/lib/systemd/user" \
-  "$STAGE_DIR/usr/share/modebi" "$STAGE_DIR/etc/modebi"
+  "$STAGE_DIR/usr/share/modebi" "$STAGE_DIR/etc/modebi" "$STAGE_DIR/usr/share/doc/$PACKAGE"
 
 sed "s/^Version:.*/Version: ${VERSION}/" "$PACKAGING_DIR/control" > "$STAGE_DIR/DEBIAN/control"
 install -m 755 "$PACKAGING_DIR/postinst" "$STAGE_DIR/DEBIAN/postinst"
@@ -47,6 +47,8 @@ install -m 644 "$PACKAGING_DIR/modebid.env" "$STAGE_DIR/etc/modebi/modebid.env"
 install -m 755 "$HOST_DIR/target/release/modebid" "$STAGE_DIR/usr/bin/modebid"
 install -m 755 "$HOST_DIR/target/release/modebi" "$STAGE_DIR/usr/bin/modebi"
 install -m 755 "$PACKAGING_DIR/gnomad" "$STAGE_DIR/usr/bin/gnomad"
+install -m 644 "$MODEBI_ROOT/LICENSE" "$STAGE_DIR/usr/share/doc/$PACKAGE/copyright"
+install -m 644 "$MODEBI_ROOT/THIRD-PARTY-NOTICES.md" "$STAGE_DIR/usr/share/doc/$PACKAGE/THIRD-PARTY-NOTICES.md"
 # Stage GNOMAD-owned GNOME Shell extension without enabling it for any user.
 EXTENSION_DIR="gnomad-dock-placement@gnomad"
 install -d "$STAGE_DIR/usr/share/gnome-shell/extensions/$EXTENSION_DIR"
