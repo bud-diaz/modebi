@@ -11,7 +11,7 @@ public enum GnomadRootTab: Hashable, CaseIterable, Sendable {
     switch self {
     case .machines: "Machines"
     case .activity: "Activity"
-    case .setup: "Setup"
+    case .setup: "Settings"
     }
   }
 

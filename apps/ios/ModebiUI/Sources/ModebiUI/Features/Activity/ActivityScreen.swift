@@ -1,13 +1,16 @@
 import ModebiCore
 import SwiftUI
 
-/// Activity (docs/gnomad-redesign-spec.md section 12.1): real local session
-/// history only -- machine label, when, outcome, duration. No usage charts
-/// or invented telemetry. Clearing needs explicit confirmation.
+/// Activity (docs/gnomad-redesign-spec.md section 12.1, corrected by
+/// docs/gnomad-ubuntu-window-delta-spec.md): real local session history
+/// only -- machine label, when, outcome, duration. No usage charts or
+/// invented telemetry. Clearing needs explicit confirmation.
 ///
-/// Styled as an Ubuntu terminal window: each session reads as a typed
-/// command followed by its output. The close dot takes over what used to be
-/// a standalone "Clear" button; minimize/maximize stay inert.
+/// Renders as an unmistakable Ubuntu Terminal window: deep terminal
+/// aubergine canvas, monospace throughout, each session a typed
+/// `connect "<machine>"` command followed by its real output line.
+/// Minimize/maximize are always inert; close clears history (with
+/// confirmation) once there's something to clear.
 struct ActivityScreen: View {
   @Environment(ModebiAppState.self) private var appState
   @State private var isConfirmingClear = false
@@ -18,12 +21,13 @@ struct ActivityScreen: View {
         GnomadScreenHeader()
           .padding(.top, GnomadSpacing.s4)
 
-        GnomadWindowCard(
-          title: "~/recent-sessions",
-          titleFont: GnomadTypography.technical,
-          close: appState.sessionHistory.isEmpty ? nil : { isConfirmingClear = true },
-          minimize: nil,
-          maximize: nil
+        GnomadWindow(
+          title: "gnomad@iphone: ~/activity",
+          style: .terminal,
+          close: appState.sessionHistory.isEmpty
+            ? .inert
+            : .active(accessibilityLabel: "Clear recent activity", action: { isConfirmingClear = true }),
+          closeIsDestructive: true
         ) {
           terminalBody
         }
@@ -41,64 +45,88 @@ struct ActivityScreen: View {
     }
   }
 
+  @ViewBuilder
   private var terminalBody: some View {
-    Group {
-      if appState.sessionHistory.isEmpty {
-        StatusIllustration(kind: .noHistory, mascotSize: 88)
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, GnomadSpacing.s10)
-      } else {
-        LazyVStack(alignment: .leading, spacing: GnomadSpacing.s4) {
-          ForEach(appState.sessionHistory) { entry in
-            TerminalSessionLine(entry: entry)
-          }
+    if appState.sessionHistory.isEmpty {
+      emptyPrompt
+    } else {
+      LazyVStack(alignment: .leading, spacing: GnomadSpacing.s4) {
+        ForEach(appState.sessionHistory) { entry in
+          TerminalSessionLine(entry: entry)
         }
-        .padding(GnomadSpacing.s4)
       }
     }
-    .frame(maxWidth: .infinity)
-    .background(GnomadPalette.black)
+  }
+
+  /// Keeps the terminal canvas rather than swapping in the mascot-led
+  /// `StatusIllustration` -- a real prompt reads as a terminal even with no
+  /// history; a big centered heading + mascot wouldn't.
+  private var emptyPrompt: some View {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+      terminalPrompt
+      Text("No recent sessions yet.")
+        .foregroundStyle(GnomadPalette.textMuted)
+    }
+    .font(GnomadTypography.plexMono(13, weight: .medium, relativeTo: .footnote))
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, GnomadSpacing.s8)
   }
 }
 
-/// One session rendered as a typed command plus its output, terminal-style.
+private var terminalPrompt: Text {
+  Text("gnomad@iphone").foregroundStyle(GnomadPalette.success)
+    + Text(":~$").foregroundStyle(GnomadPalette.primary)
+}
+
+/// One session rendered as a typed command plus its real output,
+/// terminal-style (spec's exact two-line shape):
+/// ```
+/// gnomad@iphone:~$ connect "Machine name"
+/// → cancelled · Oct 20, 11:42 PM · 12s
+/// ```
 private struct TerminalSessionLine: View {
   var entry: SessionHistoryEntry
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      HStack(alignment: .firstTextBaseline, spacing: GnomadSpacing.s2) {
-        Text("$")
-          .foregroundStyle(GnomadPalette.primary)
-        Text("gnomad connect \(entry.machineLabel)")
-          .foregroundStyle(GnomadPalette.text)
-          .lineLimit(1)
-          .truncationMode(.middle)
-        Spacer(minLength: GnomadSpacing.s2)
-        Text(entry.startedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
-          .foregroundStyle(GnomadPalette.textMuted)
-      }
-      .font(GnomadTypography.plexMono(13, weight: .medium, relativeTo: .footnote))
+    VStack(alignment: .leading, spacing: 4) {
+      (terminalPrompt + Text(" connect \(quotedMachineLabel)").foregroundStyle(GnomadPalette.text))
+        .font(GnomadTypography.plexMono(13, weight: .medium, relativeTo: .footnote))
+        .lineLimit(1)
+        .truncationMode(.middle)
 
       HStack(spacing: GnomadSpacing.s2) {
+        Text("→")
+          .foregroundStyle(GnomadPalette.textMuted)
         Text(outcomeLabel)
           .foregroundStyle(tint)
+        Text("·")
+          .foregroundStyle(GnomadPalette.textMuted)
+        Text(entry.startedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
+          .foregroundStyle(GnomadPalette.textMuted)
         if let duration = entry.duration {
-          Text("· \(Self.durationText(duration))")
+          Text("·")
+            .foregroundStyle(GnomadPalette.textMuted)
+          Text(Self.durationText(duration))
             .foregroundStyle(GnomadPalette.textMuted)
         }
       }
       .font(GnomadTypography.plexMono(12, weight: .regular, relativeTo: .caption))
-      .padding(.leading, GnomadSpacing.s4)
     }
     .accessibilityElement(children: .combine)
   }
 
+  /// Quoted and escaped so a machine name can never read as executable
+  /// terminal syntax (spec: "never make a name look like executable
+  /// terminal syntax").
+  private var quotedMachineLabel: String {
+    "\"\(entry.machineLabel.replacingOccurrences(of: "\"", with: "\\\""))\""
+  }
+
   private var outcomeLabel: String {
     switch entry.outcome {
-    case .connected: entry.endedAt == nil ? "Connected" : "Session ended"
-    case .failed: "Couldn't connect"
-    case .cancelled: "Cancelled"
+    case .connected: entry.endedAt == nil ? "connected" : "session ended"
+    case .failed: "couldn’t connect"
+    case .cancelled: "cancelled"
     }
   }
 
@@ -116,4 +144,50 @@ private struct TerminalSessionLine: View {
     formatter.unitsStyle = .abbreviated
     return formatter.string(from: duration) ?? ""
   }
+}
+
+// MARK: - Preview fixtures
+
+private let previewHistory: [SessionHistoryEntry] = {
+  let machineID = UUID()
+  let now = Date()
+  return [
+    SessionHistoryEntry(profileID: machineID, machineLabel: "t640", startedAt: now.addingTimeInterval(-300), endedAt: now.addingTimeInterval(-120), outcome: .connected),
+    SessionHistoryEntry(profileID: machineID, machineLabel: "Garage Pi", startedAt: now.addingTimeInterval(-900), outcome: .failed),
+    SessionHistoryEntry(profileID: machineID, machineLabel: "Office tower", startedAt: now.addingTimeInterval(-1800), outcome: .cancelled),
+  ]
+}()
+
+#Preview("Required state 5: connected, failed, cancelled") {
+  ScrollView {
+    GnomadWindow(
+      title: "gnomad@iphone: ~/activity",
+      style: .terminal,
+      close: .active(accessibilityLabel: "Clear recent activity", action: {}),
+      closeIsDestructive: true
+    ) {
+      LazyVStack(alignment: .leading, spacing: GnomadSpacing.s4) {
+        ForEach(previewHistory) { entry in
+          TerminalSessionLine(entry: entry)
+        }
+      }
+    }
+    .padding()
+  }
+  .background(GnomadPalette.backgroundGradient)
+}
+
+#Preview("Required state 6: Activity empty") {
+  GnomadWindow(title: "gnomad@iphone: ~/activity", style: .terminal) {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+      terminalPrompt
+      Text("No recent sessions yet.")
+        .foregroundStyle(GnomadPalette.textMuted)
+    }
+    .font(GnomadTypography.plexMono(13, weight: .medium, relativeTo: .footnote))
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.vertical, GnomadSpacing.s8)
+  }
+  .padding()
+  .background(GnomadPalette.backgroundGradient)
 }

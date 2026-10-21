@@ -42,34 +42,140 @@ struct AppGridView: View {
             }
           }
         }
-      } else {
-        PhoneDisplayCTACard(action: onPairHost)
+      }
+      // Unpaired: the "Pair host" tile above is the only pairing affordance
+      // here. The persuasive pitch now lives in the standalone Phone
+      // Display CTA card between the two Machines windows (MachinesScreen),
+      // so it isn't duplicated inside this window too.
+    }
+  }
+}
+
+/// "On Ubuntu Desktop"'s default compact preview (gnomad-ubuntu-window-
+/// delta-spec.md): paired shows the first row of real destinations --
+/// Terminal, Files, then discovered host apps -- with a quiet overflow
+/// count; unpaired shows a short locked explanation only, never a second
+/// pairing button (the standalone CTA card already covers that pitch).
+struct OnDesktopCompactPreview: View {
+  var isCompanionPaired: Bool
+  var hostApps: [HostApp]
+  var onSelectTerminal: () -> Void
+  var onSelectFiles: () -> Void
+  var onSelectHostApp: (HostApp) -> Void
+
+  private struct Destination: Identifiable {
+    var id: String
+    var title: String
+    var systemImage: String
+    var isEnabled: Bool
+    var action: () -> Void
+  }
+
+  private var destinations: [Destination] {
+    var items = [
+      Destination(id: "terminal", title: "Terminal", systemImage: "terminal", isEnabled: true, action: onSelectTerminal),
+      Destination(id: "files", title: "Files", systemImage: "folder", isEnabled: true, action: onSelectFiles),
+    ]
+    items += hostApps.map { app in
+      Destination(id: app.id, title: app.name, systemImage: "app.badge", isEnabled: app.launchable) {
+        onSelectHostApp(app)
+      }
+    }
+    return items
+  }
+
+  private let columns = [GridItem(.adaptive(minimum: 84), spacing: GnomadSpacing.s3)]
+
+  var body: some View {
+    if isCompanionPaired {
+      let shown = Array(destinations.prefix(4))
+      let remaining = destinations.count - shown.count
+      VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+        LazyVGrid(columns: columns, spacing: GnomadSpacing.s3) {
+          ForEach(shown) { destination in
+            ModebiAppIcon(title: destination.title, systemImage: destination.systemImage, isEnabled: destination.isEnabled, action: destination.action)
+          }
+        }
+        if remaining > 0 {
+          Text("\(remaining) more \(remaining == 1 ? "item" : "items")")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+        }
+      }
+    } else {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+        Label("Locked until GNOMAD Host is paired", systemImage: "lock")
+          .font(GnomadTypography.bodyStrong)
+          .foregroundStyle(GnomadPalette.textSecondary)
+        Text("Pair GNOMAD Host to unlock Terminal, Files, and host apps here.")
+          .font(GnomadTypography.caption)
+          .foregroundStyle(GnomadPalette.textMuted)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }
 }
 
-/// Nudges unpaired users toward pairing by leading with the Phone Display
-/// payoff, not the generic "unlocks host apps" copy. Shares the Phone
-/// Display description used on Setup (`SetupScreen.swift`) so the pitch
-/// stays consistent wherever it's made.
-private struct PhoneDisplayCTACard: View {
-  var action: () -> Void
+// MARK: - Preview fixtures
 
-  var body: some View {
-    VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
-      Label("Turn your iPhone into a second monitor", systemImage: "iphone")
-        .font(GnomadTypography.bodyStrong)
-        .foregroundStyle(GnomadPalette.text)
-      Text("Creates a virtual monitor sized for this iPhone before connecting. Ending the session restores the original display.")
-        .font(GnomadTypography.caption)
-        .foregroundStyle(GnomadPalette.textSecondary)
-        .fixedSize(horizontal: false, vertical: true)
-      Button("Pair GNOMAD Host", action: action)
-        .buttonStyle(.gnomadPrimary)
+private let previewHostApps: [HostApp] = [
+  HostApp(id: "1", name: "GIMP", categories: ["Graphics"]),
+  HostApp(id: "2", name: "Blender", categories: ["Graphics"]),
+  HostApp(id: "3", name: "LibreOffice Writer", categories: ["Office"]),
+  HostApp(id: "4", name: "Firefox", categories: ["Network"]),
+  HostApp(id: "5", name: "Inkscape", categories: ["Graphics"]),
+]
+
+#Preview("Required state 4: On Ubuntu Desktop expanded, paired") {
+  ScrollView {
+    GnomadWindow(
+      title: "On Ubuntu Desktop",
+      minimize: .active(accessibilityLabel: "Minimize On Ubuntu Desktop", action: {})
+    ) {
+      AppGridView(
+        isCompanionPaired: true,
+        hostApps: previewHostApps,
+        onPairHost: {},
+        onSelectHostApp: { _ in },
+        onSelectTerminal: {},
+        onSelectFiles: {}
+      )
     }
-    .padding(GnomadSpacing.s4)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .gnomadCard()
+    .padding()
   }
+  .background(GnomadPalette.backgroundGradient)
+}
+
+#Preview("On Ubuntu Desktop compact: paired, overflow") {
+  GnomadWindow(
+    title: "On Ubuntu Desktop",
+    minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
+  ) {
+    OnDesktopCompactPreview(
+      isCompanionPaired: true,
+      hostApps: previewHostApps,
+      onSelectTerminal: {},
+      onSelectFiles: {},
+      onSelectHostApp: { _ in }
+    )
+  }
+  .padding()
+  .background(GnomadPalette.backgroundGradient)
+}
+
+#Preview("On Ubuntu Desktop compact: unpaired, locked") {
+  GnomadWindow(
+    title: "On Ubuntu Desktop",
+    minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
+  ) {
+    OnDesktopCompactPreview(
+      isCompanionPaired: false,
+      hostApps: [],
+      onSelectTerminal: {},
+      onSelectFiles: {},
+      onSelectHostApp: { _ in }
+    )
+  }
+  .padding()
+  .background(GnomadPalette.backgroundGradient)
 }

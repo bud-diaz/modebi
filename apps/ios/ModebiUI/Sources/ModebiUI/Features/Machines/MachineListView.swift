@@ -45,25 +45,96 @@ struct MachineListView: View {
     }
   }
 
-  /// The active profile always has a real, live `RDPConnectionState`; every
-  /// other saved profile only has whatever `HostReachabilityProbe` last
-  /// found (`.unknown` until the first probe resolves) -- never fabricated
-  /// as "Available."
   private func availability(for profile: HostProfile) -> MachineAvailability {
-    guard profile.id == activeProfileID else {
-      return reachability[profile.id] ?? .unknown
-    }
-    switch activeConnectionState {
-    case .connected: return .available
-    case .connecting: return .connecting
-    case .reconnecting, .disconnected, .failed: return reachability[profile.id] ?? .unknown
-    }
+    machineAvailability(for: profile, activeProfileID: activeProfileID, activeConnectionState: activeConnectionState, reachability: reachability)
   }
 
-  /// Spec 7.3: populate from actual metadata only, never a fabricated OS
-  /// version. A paired companion means a GNOMAD Host (Linux-only) answered.
   private func osDescriptor(for profile: HostProfile) -> String {
-    profile.id == activeProfileID && isCompanionPaired ? "Linux machine" : "Remote machine"
+    machineOSDescriptor(for: profile, activeProfileID: activeProfileID, isCompanionPaired: isCompanionPaired)
+  }
+}
+
+/// The active profile always has a real, live `RDPConnectionState`; every
+/// other saved profile only has whatever `HostReachabilityProbe` last found
+/// (`.unknown` until the first probe resolves) -- never fabricated as
+/// "Available." Shared by `MachineListView` and `MachinesCompactPreview` so
+/// the compact window preview's single card is never less truthful than
+/// the expanded list.
+func machineAvailability(
+  for profile: HostProfile,
+  activeProfileID: UUID?,
+  activeConnectionState: RDPConnectionState,
+  reachability: [UUID: MachineAvailability]
+) -> MachineAvailability {
+  guard profile.id == activeProfileID else {
+    return reachability[profile.id] ?? .unknown
+  }
+  switch activeConnectionState {
+  case .connected: return .available
+  case .connecting: return .connecting
+  case .reconnecting, .disconnected, .failed: return reachability[profile.id] ?? .unknown
+  }
+}
+
+/// Spec 7.3: populate from actual metadata only, never a fabricated OS
+/// version. A paired companion means a GNOMAD Host (Linux-only) answered.
+func machineOSDescriptor(for profile: HostProfile, activeProfileID: UUID?, isCompanionPaired: Bool) -> String {
+  profile.id == activeProfileID && isCompanionPaired ? "Linux machine" : "Remote machine"
+}
+
+/// The "Your Machines" window's default compact state (gnomad-ubuntu-window-
+/// delta-spec.md): one condensed preview of the active/preferred machine --
+/// name, truthful availability, its existing primary connect action -- plus
+/// a quiet "N more machines" summary. Deliberately reuses `MachineCard`
+/// rather than a second hand-rolled summary row, so the compact preview can
+/// never drift from the expanded list's real connect/availability behavior.
+struct MachinesCompactPreview: View {
+  var profiles: [HostProfile]
+  var activeProfileID: UUID?
+  var activeConnectionState: RDPConnectionState
+  var reachability: [UUID: MachineAvailability]
+  var isCheckingReachability: Bool
+  var isCompanionPaired: Bool
+  var onConnect: (HostProfile) -> Void
+  var onEdit: (HostProfile) -> Void
+  var onRecheck: () -> Void
+  var onAddMachine: () -> Void
+
+  private var preferred: HostProfile? {
+    profiles.first(where: { $0.id == activeProfileID }) ?? profiles.first
+  }
+
+  var body: some View {
+    if let preferred {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+        MachineCard(
+          profile: preferred,
+          osDescriptor: machineOSDescriptor(for: preferred, activeProfileID: activeProfileID, isCompanionPaired: isCompanionPaired),
+          availability: machineAvailability(for: preferred, activeProfileID: activeProfileID, activeConnectionState: activeConnectionState, reachability: reachability),
+          isChecking: isCheckingReachability,
+          isSelected: false,
+          onConnect: { onConnect(preferred) },
+          onEdit: { onEdit(preferred) },
+          onRecheck: onRecheck
+        )
+        if profiles.count > 1 {
+          let remaining = profiles.count - 1
+          Text("\(remaining) more \(remaining == 1 ? "machine" : "machines")")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+        }
+      }
+    } else {
+      VStack(spacing: GnomadSpacing.s4) {
+        Text("No machines yet.")
+          .font(GnomadTypography.body)
+          .foregroundStyle(GnomadPalette.textSecondary)
+        Button("Add a machine", action: onAddMachine)
+          .buttonStyle(.gnomadPrimary)
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, GnomadSpacing.s3)
+    }
   }
 }
 
@@ -71,7 +142,7 @@ struct MachineListView: View {
 /// the separate 44pt settings affordance, which only opens details. Offline
 /// cards drop the Connect CTA and open details instead of a doomed session;
 /// an inconclusive ("unknown") probe still allows connecting.
-private struct MachineCard: View {
+struct MachineCard: View {
   var profile: HostProfile
   var osDescriptor: String
   var availability: MachineAvailability
@@ -248,4 +319,81 @@ private struct SwipeToDeleteRow<Content: View>: View {
     }
     .accessibilityAction(named: "Delete", onDelete)
   }
+}
+
+// MARK: - Preview fixtures
+
+private let previewProfiles: [HostProfile] = [
+  HostProfile(displayName: "t640", host: "10.0.0.141", username: "bud"),
+  HostProfile(displayName: "Garage Pi", host: "10.0.0.52", username: "bud"),
+  HostProfile(displayName: "Office tower", host: "10.0.0.8", username: "bud"),
+]
+
+#Preview("Required state 3: Your Machines expanded, several hosts") {
+  ScrollView {
+    GnomadWindow(
+      title: "Your Machines",
+      minimize: .active(accessibilityLabel: "Minimize Your Machines", action: {})
+    ) {
+      MachineListView(
+        profiles: previewProfiles,
+        activeProfileID: previewProfiles[0].id,
+        activeConnectionState: .disconnected,
+        reachability: [previewProfiles[1].id: .available, previewProfiles[2].id: .offline],
+        isCheckingReachability: false,
+        isCompanionPaired: true,
+        onConnect: { _ in },
+        onEdit: { _ in },
+        onDelete: { _ in },
+        onRecheck: {},
+        onAddMachine: {}
+      )
+    }
+    .padding()
+  }
+  .background(GnomadPalette.backgroundGradient)
+}
+
+#Preview("Machines compact: one host, more below") {
+  GnomadWindow(
+    title: "Your Machines",
+    minimize: .active(accessibilityLabel: "Expand Your Machines", action: {})
+  ) {
+    MachinesCompactPreview(
+      profiles: previewProfiles,
+      activeProfileID: previewProfiles[0].id,
+      activeConnectionState: .disconnected,
+      reachability: [:],
+      isCheckingReachability: false,
+      isCompanionPaired: false,
+      onConnect: { _ in },
+      onEdit: { _ in },
+      onRecheck: {},
+      onAddMachine: {}
+    )
+  }
+  .padding()
+  .background(GnomadPalette.backgroundGradient)
+}
+
+#Preview("Machines compact: empty") {
+  GnomadWindow(
+    title: "Your Machines",
+    minimize: .active(accessibilityLabel: "Expand Your Machines", action: {})
+  ) {
+    MachinesCompactPreview(
+      profiles: [],
+      activeProfileID: nil,
+      activeConnectionState: .disconnected,
+      reachability: [:],
+      isCheckingReachability: false,
+      isCompanionPaired: false,
+      onConnect: { _ in },
+      onEdit: { _ in },
+      onRecheck: {},
+      onAddMachine: {}
+    )
+  }
+  .padding()
+  .background(GnomadPalette.backgroundGradient)
 }

@@ -2,13 +2,16 @@ import ModebiCore
 import SwiftUI
 
 /// Machines dashboard -- the default landing (docs/gnomad-redesign-spec.md
-/// section 7): compact lockup + Setup gear, `YOUR MACHINES`, machine cards,
-/// the dashed add row, then the companion section. One tap on an available
-/// card or its Connect button starts exactly one connection attempt.
+/// section 7, corrected by docs/gnomad-ubuntu-window-delta-spec.md): compact
+/// lockup + Settings gear, the "Your Machines" window, the standalone Phone
+/// Display CTA, then the "On Ubuntu Desktop" window -- that order is
+/// non-negotiable. One tap on an available card or its Connect button
+/// starts exactly one connection attempt.
 struct MachinesScreen: View {
-  /// Window state for the collapsible Machines/apps sections. Always starts
-  /// `.minimized` -- there's no persistence, each launch opens title-bar-only.
-  private enum SectionReveal { case minimized, peek }
+  /// Window reveal state for the two Machines-tab windows. Always starts
+  /// `.compact` -- there's no persistence, each launch opens to a useful
+  /// condensed preview, never title-bar-only and never fully expanded.
+  private enum SectionReveal { case compact, expanded }
 
   @Environment(ModebiAppState.self) private var appState
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,13 +22,8 @@ struct MachinesScreen: View {
   @State private var editingProfile: HostProfile?
   @State private var searchText = ""
   @State private var launchErrorMessage: String?
-  @State private var machinesReveal: SectionReveal = .minimized
-  @State private var appsReveal: SectionReveal = .minimized
-
-  /// Fixed peek height (spec "not closed, but not fully opened"): content
-  /// taller than this scrolls internally rather than clipping anything out
-  /// of reach.
-  private static let peekHeight: CGFloat = 220
+  @State private var machinesReveal: SectionReveal = .compact
+  @State private var appsReveal: SectionReveal = .compact
 
   private var filteredHostApps: [HostApp] {
     let apps = appState.companionCoordinator.hostApps
@@ -37,39 +35,27 @@ struct MachinesScreen: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         GnomadScreenHeader {
-          GnomadIconButton(systemImage: "gearshape", accessibilityLabel: "Setup") {
+          GnomadIconButton(systemImage: "gearshape", accessibilityLabel: "Settings") {
             appState.selectedTab = .setup
           }
         }
         .padding(.top, GnomadSpacing.s4)
 
-        GnomadWindowCard(
-          title: "Your machines",
-          close: nil,
-          minimize: { toggle($machinesReveal) },
-          maximize: nil
+        GnomadWindow(
+          title: "Your Machines",
+          minimize: .active(
+            accessibilityLabel: machinesReveal == .expanded ? "Minimize Your Machines" : "Expand Your Machines",
+            action: { toggle($machinesReveal) }
+          )
         ) {
-          peekContainer(isRevealed: machinesReveal == .peek) {
-            if appState.savedProfiles.isEmpty {
-              emptyState
-            } else {
-              MachineListView(
-                profiles: appState.savedProfiles,
-                activeProfileID: appState.hostProfile?.id,
-                activeConnectionState: appState.connectionCoordinator.state,
-                reachability: appState.reachability,
-                isCheckingReachability: appState.isCheckingReachability,
-                isCompanionPaired: appState.companionCoordinator.isPaired,
-                onConnect: { appState.beginConnection(to: $0) },
-                onEdit: { editingProfile = $0 },
-                onDelete: { profile in Task { await appState.deleteProfile(profile) } },
-                onRecheck: { Task { await appState.refreshReachability() } },
-                onAddMachine: { isPresentingAddMachine = true }
-              )
-            }
-          }
+          machinesWindowContent
         }
         .padding(.top, GnomadSpacing.s8)
+
+        if appState.hostProfile != nil, !appState.companionCoordinator.isPaired {
+          PhoneDisplayCTA(action: { isPresentingPairHost = true })
+            .padding(.top, GnomadSpacing.s5)
+        }
 
         if let launchErrorMessage {
           LaunchErrorBanner(message: launchErrorMessage) { self.launchErrorMessage = nil }
@@ -77,27 +63,14 @@ struct MachinesScreen: View {
         }
 
         if let host = appState.hostProfile {
-          GnomadWindowCard(
-            title: "On \(ConnectionFlow.sanitizedHostName(host.displayName))",
-            close: nil,
-            minimize: { toggle($appsReveal) },
-            maximize: nil
+          GnomadWindow(
+            title: "On Ubuntu Desktop",
+            minimize: .active(
+              accessibilityLabel: appsReveal == .expanded ? "Minimize On Ubuntu Desktop" : "Expand On Ubuntu Desktop",
+              action: { toggle($appsReveal) }
+            )
           ) {
-            peekContainer(isRevealed: appsReveal == .peek) {
-              VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
-                if appState.companionCoordinator.hostApps.count > 8 {
-                  searchField
-                }
-                AppGridView(
-                  isCompanionPaired: appState.companionCoordinator.isPaired,
-                  hostApps: filteredHostApps,
-                  onPairHost: { isPresentingPairHost = true },
-                  onSelectHostApp: { launch($0) },
-                  onSelectTerminal: { isPresentingTerminal = true },
-                  onSelectFiles: { isPresentingFiles = true }
-                )
-              }
-            }
+            onDesktopWindowContent(host: host)
           }
           .padding(.top, GnomadSpacing.s8)
         }
@@ -130,24 +103,82 @@ struct MachinesScreen: View {
     }
   }
 
-  private func toggle(_ reveal: Binding<SectionReveal>) {
-    withAnimation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard) {
-      reveal.wrappedValue = reveal.wrappedValue == .minimized ? .peek : .minimized
+  @ViewBuilder
+  private var machinesWindowContent: some View {
+    switch machinesReveal {
+    case .compact:
+      MachinesCompactPreview(
+        profiles: appState.savedProfiles,
+        activeProfileID: appState.hostProfile?.id,
+        activeConnectionState: appState.connectionCoordinator.state,
+        reachability: appState.reachability,
+        isCheckingReachability: appState.isCheckingReachability,
+        isCompanionPaired: appState.companionCoordinator.isPaired,
+        onConnect: { appState.beginConnection(to: $0) },
+        onEdit: { editingProfile = $0 },
+        onRecheck: { Task { await appState.refreshReachability() } },
+        onAddMachine: { isPresentingAddMachine = true }
+      )
+    case .expanded:
+      if appState.savedProfiles.isEmpty {
+        emptyState
+      } else {
+        MachineListView(
+          profiles: appState.savedProfiles,
+          activeProfileID: appState.hostProfile?.id,
+          activeConnectionState: appState.connectionCoordinator.state,
+          reachability: appState.reachability,
+          isCheckingReachability: appState.isCheckingReachability,
+          isCompanionPaired: appState.companionCoordinator.isPaired,
+          onConnect: { appState.beginConnection(to: $0) },
+          onEdit: { editingProfile = $0 },
+          onDelete: { profile in Task { await appState.deleteProfile(profile) } },
+          onRecheck: { Task { await appState.refreshReachability() } },
+          onAddMachine: { isPresentingAddMachine = true }
+        )
+      }
     }
   }
 
-  /// `.minimized` renders nothing below the title bar; `.peek` clips content
-  /// to a fixed height, wrapping it in its own scroll view so nothing taller
-  /// than that is ever unreachable.
+  /// Sanitized host name lives in body metadata, never the window title
+  /// (spec: the title stays the fixed "On Ubuntu Desktop").
   @ViewBuilder
-  private func peekContainer<Content: View>(isRevealed: Bool, @ViewBuilder content: () -> Content) -> some View {
-    if isRevealed {
-      ScrollView {
-        content()
-          .padding(GnomadSpacing.s4)
+  private func onDesktopWindowContent(host: HostProfile) -> some View {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+      Text(ConnectionFlow.sanitizedHostName(host.displayName))
+        .font(GnomadTypography.technical)
+        .foregroundStyle(GnomadPalette.textMuted)
+        .lineLimit(1)
+        .truncationMode(.middle)
+
+      switch appsReveal {
+      case .compact:
+        OnDesktopCompactPreview(
+          isCompanionPaired: appState.companionCoordinator.isPaired,
+          hostApps: appState.companionCoordinator.hostApps,
+          onSelectTerminal: { isPresentingTerminal = true },
+          onSelectFiles: { isPresentingFiles = true },
+          onSelectHostApp: { launch($0) }
+        )
+      case .expanded:
+        if appState.companionCoordinator.hostApps.count > 8 {
+          searchField
+        }
+        AppGridView(
+          isCompanionPaired: appState.companionCoordinator.isPaired,
+          hostApps: filteredHostApps,
+          onPairHost: { isPresentingPairHost = true },
+          onSelectHostApp: { launch($0) },
+          onSelectTerminal: { isPresentingTerminal = true },
+          onSelectFiles: { isPresentingFiles = true }
+        )
       }
-      .frame(maxHeight: Self.peekHeight)
-      .background(GnomadPalette.surface)
+    }
+  }
+
+  private func toggle(_ reveal: Binding<SectionReveal>) {
+    withAnimation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard) {
+      reveal.wrappedValue = reveal.wrappedValue == .compact ? .expanded : .compact
     }
   }
 
@@ -213,4 +244,138 @@ private struct LaunchErrorBanner: View {
     .padding(GnomadSpacing.s4)
     .gnomadCard()
   }
+}
+
+/// Standalone card between the two Machines windows -- not another fake
+/// window -- shown only while there's a saved/selected host whose companion
+/// isn't paired yet, and hidden the instant pairing succeeds (plain
+/// condition on `companionCoordinator.isPaired`, no extra bookkeeping
+/// needed since `ModebiAppState` is `@Observable`). Leads with the Phone
+/// Display benefit rather than implementation jargon.
+private struct PhoneDisplayCTA: View {
+  var action: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+      HStack(spacing: GnomadSpacing.s3) {
+        Image(systemName: "iphone")
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundStyle(GnomadPalette.primary)
+          .frame(width: 40, height: 40)
+          .background(GnomadPalette.surfaceDeep, in: RoundedRectangle(cornerRadius: GnomadRadius.chip, style: .continuous))
+          .accessibilityHidden(true)
+        GnomadEyebrow("Phone display")
+      }
+      Text("Make Ubuntu fit your phone")
+        .font(GnomadTypography.cardTitle)
+        .tracking(GnomadTypography.cardTitleTracking)
+        .foregroundStyle(GnomadPalette.text)
+      Text("Pair GNOMAD Host to create a phone-sized Ubuntu display, plus access host apps, Terminal, and Files.")
+        .font(GnomadTypography.body)
+        .foregroundStyle(GnomadPalette.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+      Button("Set up Phone Display", action: action)
+        .buttonStyle(.gnomadPrimary)
+    }
+    .padding(GnomadSpacing.s4)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .gnomadCard()
+  }
+}
+
+// MARK: - Preview fixtures
+
+private let previewUnpairedProfile = HostProfile(displayName: "t640", host: "10.0.0.141", username: "bud")
+
+#Preview("Required state 1: unpaired host, both compact, CTA visible") {
+  ScrollView {
+    VStack(alignment: .leading, spacing: 0) {
+      GnomadWindow(
+        title: "Your Machines",
+        minimize: .active(accessibilityLabel: "Expand Your Machines", action: {})
+      ) {
+        MachinesCompactPreview(
+          profiles: [previewUnpairedProfile],
+          activeProfileID: previewUnpairedProfile.id,
+          activeConnectionState: .disconnected,
+          reachability: [:],
+          isCheckingReachability: false,
+          isCompanionPaired: false,
+          onConnect: { _ in },
+          onEdit: { _ in },
+          onRecheck: {},
+          onAddMachine: {}
+        )
+      }
+      PhoneDisplayCTA(action: {})
+        .padding(.top, GnomadSpacing.s5)
+      GnomadWindow(
+        title: "On Ubuntu Desktop",
+        minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
+      ) {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+          Text("t640")
+            .font(GnomadTypography.technical)
+            .foregroundStyle(GnomadPalette.textMuted)
+          OnDesktopCompactPreview(
+            isCompanionPaired: false,
+            hostApps: [],
+            onSelectTerminal: {},
+            onSelectFiles: {},
+            onSelectHostApp: { _ in }
+          )
+        }
+      }
+      .padding(.top, GnomadSpacing.s8)
+    }
+    .padding(.horizontal, GnomadSpacing.screenGutter)
+  }
+  .background(GnomadPalette.backgroundGradient)
+}
+
+#Preview("Required state 2: paired host, both compact, no CTA") {
+  let pairedProfile = HostProfile(displayName: "t640", host: "10.0.0.141", username: "bud")
+  let apps = [HostApp(id: "1", name: "GIMP"), HostApp(id: "2", name: "Firefox")]
+  return ScrollView {
+    VStack(alignment: .leading, spacing: 0) {
+      GnomadWindow(
+        title: "Your Machines",
+        minimize: .active(accessibilityLabel: "Expand Your Machines", action: {})
+      ) {
+        MachinesCompactPreview(
+          profiles: [pairedProfile],
+          activeProfileID: pairedProfile.id,
+          activeConnectionState: .connected,
+          reachability: [:],
+          isCheckingReachability: false,
+          isCompanionPaired: true,
+          onConnect: { _ in },
+          onEdit: { _ in },
+          onRecheck: {},
+          onAddMachine: {}
+        )
+      }
+      // No PhoneDisplayCTA here: companion is paired.
+      GnomadWindow(
+        title: "On Ubuntu Desktop",
+        minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
+      ) {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+          Text("t640")
+            .font(GnomadTypography.technical)
+            .foregroundStyle(GnomadPalette.textMuted)
+          OnDesktopCompactPreview(
+            isCompanionPaired: true,
+            hostApps: apps,
+            onSelectTerminal: {},
+            onSelectFiles: {},
+            onSelectHostApp: { _ in }
+          )
+        }
+      }
+      .padding(.top, GnomadSpacing.s8)
+    }
+    .padding(.horizontal, GnomadSpacing.screenGutter)
+  }
+  .background(GnomadPalette.backgroundGradient)
 }

@@ -101,3 +101,46 @@ xtool bundle layout, Node drag versus tap on hardware, panel flipping near
 each edge, that no touches pass through to the remote session, the
 negotiation overlay sitting above iFreeRDP's connecting card, VoiceOver
 order in the native panel, and Dynamic Type at the largest sizes.
+
+## 2026-10-21: Ubuntu-window corrective pass (`docs/gnomad-ubuntu-window-delta-spec.md`)
+
+Implements the delta spec that superseded commit `04ad385`'s first pass at
+Ubuntu/GNOME window chrome. `GnomadWindowChrome.swift` is a new `GnomadWindow`
+component (right-side 35pt minus/maximize/close controls with 44×44pt hit
+targets via an outward `contentShape` inset, 52pt title bar, geometrically
+centered title, `.standard`/`.terminal` styles) replacing the old
+macOS-reading left-dot `GnomadWindowCard`. Machines now opens both windows to
+a real compact preview (`MachinesCompactPreview`, `OnDesktopCompactPreview`)
+instead of title-bar-only, with purpose-built compact/expanded layouts
+(no nested clipped `ScrollView`). The Phone Display CTA moved out of
+`AppGridView` into a standalone card between the two Machines windows.
+Activity is now styled as an Ubuntu Terminal window (`GnomadPalette.terminalSurface`,
+`#2C001E`) with real command/output session lines. The third tab's visible
+label changed from "Setup" to "Settings" (the `.setup` case name and
+`SetupScreen` type are unchanged, per the spec's explicit allowance).
+Settings groups render as Ubuntu windows with all-inert chrome via the same
+`GnomadWindow`. Pair Host's guide is now an ordered 3-step list with
+`gnomad pair` rendered as a distinct monospace pill (`GnomadCommandPill`)
+instead of a sentence with visible backticks.
+
+**Validated here:** `swift test --package-path apps/ios/ModebiCore` (110
+tests, unaffected), `python3 scripts/validate_structure.py` (two needles
+updated to match the new mandated copy: `"Your machines"` → `"Your
+Machines"`, tab bar `"Setup"` → `"Settings"`), and the
+`scripts/linux-cross/README.md` "quick path" real-SDK typecheck recipe for
+both `ModebiUI` alone and the full `ModebiLinuxApp` (FreeRDP bridge
+included) -- both build clean against the real iOS SDK with no new warnings.
+
+**Not verified here (needs a device/simulator; none available in this
+sandbox):** actual rendering of Geist/IBM Plex Mono at the new sizes, visual
+confirmation of the 9 required review states (previews were added at the
+states' call sites per the spec instead -- `GnomadWindowChrome.swift` has 4
+control-state previews, `MachineListView.swift`/`AppGridView.swift` have the
+Machines-tab compact/expanded states, `MachinesScreen.swift` has the two
+full-screen compositions, `ActivityScreen.swift` has the terminal/empty
+states, `SetupScreen.swift` and `PairHostView.swift` have the remaining two
+including large Dynamic Type), live VoiceOver behavior for the inert vs.
+active controls, Reduce Motion toggling live, and whether the 44×44pt
+`contentShape`-inset hit targets feel right side-by-side on hardware (the
+layout math is sound, but touch feel is not something a Linux sandbox can
+confirm).

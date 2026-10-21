@@ -53,9 +53,10 @@ struct GnomadTextField: View {
 }
 
 /// A grouped plum card with an uppercase monospace heading (spec 12.2).
-/// `chrome: true` dresses the group as an inert Ubuntu app window (greyed,
-/// non-pressable close/minimize/maximize dots in the title bar) instead of
-/// the plain eyebrow heading -- opt in per call site.
+/// `chrome: true` dresses the group as a Settings window (spec: gray, truly
+/// inert minimize/maximize/close -- never a `Button`, never in the
+/// accessibility tree, body always fully open) instead of the plain eyebrow
+/// heading -- opt in per call site.
 struct GnomadGroup<Content: View>: View {
   var title: String
   var chrome: Bool = false
@@ -63,13 +64,10 @@ struct GnomadGroup<Content: View>: View {
 
   var body: some View {
     if chrome {
-      GnomadWindowCard(title: title, close: nil, minimize: nil, maximize: nil) {
+      GnomadWindow(title: title) {
         VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
           content
         }
-        .padding(GnomadSpacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GnomadPalette.surface)
       }
     } else {
       VStack(alignment: .leading, spacing: GnomadSpacing.s3) {

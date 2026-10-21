@@ -205,6 +205,26 @@ struct SetupScreen: View {
   }
 }
 
+#Preview("Required state 7: two inert-chrome Settings windows") {
+  ScrollView {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s6) {
+      GnomadGroup(title: "Connections", chrome: true) {
+        GnomadRow(systemImage: "plus", title: "Add a machine", subtitle: "3 saved")
+        Rectangle().fill(GnomadPalette.secondary.opacity(0.18)).frame(height: 1)
+        GnomadRow(systemImage: "lock.shield", title: "LAN or VPN only", subtitle: "Do not expose RDP to the public internet.")
+      }
+      GnomadGroup(title: "Help & diagnostics", chrome: true) {
+        GnomadRow(systemImage: "figure.walk.motion", title: "Motion", subtitle: "GNOMAD follows the iOS Reduce Motion setting.")
+        Rectangle().fill(GnomadPalette.secondary.opacity(0.18)).frame(height: 1)
+        GnomadRow(systemImage: "doc.text.magnifyingglass", title: "Session diagnostics", subtitle: "Connection logs are written locally. They never leave the device.")
+      }
+    }
+    .padding(.horizontal, GnomadSpacing.screenGutter)
+    .padding(.vertical, GnomadSpacing.s6)
+  }
+  .background(GnomadPalette.backgroundGradient)
+}
+
 extension RDPInputMode {
   /// Spec 10.3/11.2 labels: Direct Touch is "Touch (Direct)"; the explicit
   /// alternate pointer mode is "Precision".

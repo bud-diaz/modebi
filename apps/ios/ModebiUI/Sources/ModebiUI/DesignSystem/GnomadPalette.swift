@@ -45,6 +45,9 @@ public enum GnomadPalette {
   public static let chrome = Color(hex: 0x241B31)
   /// Tab bar top hairline. `#554365`.
   public static let chromeBorder = Color(hex: 0x554365)
+  /// Deep Ubuntu-terminal aubergine: the Activity terminal window body.
+  /// Deliberately not pure black (`gnomad-ubuntu-window-delta-spec.md`). `#2C001E`.
+  public static let terminalSurface = Color(hex: 0x2C001E)
   /// Dark label on the tangerine primary fill (spec 2.4: never white on orange).
   public static let onPrimary = bg
 
