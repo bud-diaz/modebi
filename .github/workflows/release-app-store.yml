@@ -86,6 +86,17 @@ jobs:
           chmod 600 "$KEY_PATH"
           echo "ASC_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
+          # altool (unlike xcodebuild's -authenticationKeyPath) has no flag to
+          # point at an arbitrary key path -- it only auto-discovers
+          # AuthKey_<ID>.p8 in a fixed list of directories. Place a copy there
+          # for the "Upload to App Store Connect" step.
+          ALTOOL_KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$ALTOOL_KEY_DIR"
+          ALTOOL_KEY_PATH="$ALTOOL_KEY_DIR/AuthKey_${ASC_API_KEY_ID}.p8"
+          cp "$KEY_PATH" "$ALTOOL_KEY_PATH"
+          chmod 600 "$ALTOOL_KEY_PATH"
+          echo "ASC_API_ALTOOL_KEY_PATH=$ALTOOL_KEY_PATH" >> "$GITHUB_ENV"
+
       - name: Archive
         working-directory: apps/ios
         run: |
@@ -123,17 +134,19 @@ jobs:
         run: |
           set -euo pipefail
           IPA="$(ls build/export/*.ipa | head -1)"
+          # No --private-key flag exists; altool finds the key itself from
+          # the AuthKey_<ASC_API_KEY_ID>.p8 file placed in $HOME/.appstoreconnect/private_keys
+          # by the "Write App Store Connect API key to a temp file" step.
           xcrun altool --upload-app \
             --type ios \
             --file "$IPA" \
             --apiKey "$ASC_API_KEY_ID" \
             --apiIssuer "$ASC_API_ISSUER_ID" \
-            --private-key "$ASC_API_KEY_PATH" \
             2>&1 | tee "$RUNNER_TEMP/upload.log"
 
       - name: Remove API key from disk
         if: always()
-        run: rm -f "${ASC_API_KEY_PATH:-}"
+        run: rm -f "${ASC_API_KEY_PATH:-}" "${ASC_API_ALTOOL_KEY_PATH:-}"
 
       - name: Upload build logs on failure
         if: failure()
