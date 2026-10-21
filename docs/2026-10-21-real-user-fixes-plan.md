@@ -1,7 +1,7 @@
 # Real-user fixes (App Store app + site `.deb`)
 
 ## Context
-Distribution is the App Store (iOS app) and the project site (`.deb`). Users never build from source, so the signing/bundle ID, FreeRDP build path and dev scripts are out of scope here (see `docs/2026-10-21-open-source-scrub-plan.md`). What can still trip up real users: the app's LAN/VPN-only host check, a personal email and a possibly dead repo link inside the `.deb`, and undocumented `.deb` platform limits.
+Distribution is the App Store (iOS app) and the project site (`.deb`). Users never build from source, so the signing/bundle ID, FreeRDP build path and dev scripts are out of scope here (see `docs/2026-10-21-open-source-scrub-plan.md`). What can still trip up real users: the app's LAN/VPN-only host check, a personal email and a possibly dead repo link inside the `.deb`, undocumented `.deb` platform limits, and no license/third-party notices shipped with the binaries.
 
 ## Changes
 
@@ -14,7 +14,7 @@ Distribution is the App Store (iOS app) and the project site (`.deb`). Users nev
    - Keep the default blocking behavior unchanged for everyone who doesn't flip it.
 
 2. **`.deb` contact and links**
-   - `host/packaging/debian/control`: change `Maintainer` to the address you want public (needs your input; currently your personal Gmail).
+   - `host/packaging/debian/control`: change `Maintainer` to `Paperweight Systems LLC <public contact address>` (address needs your input; currently your personal Gmail).
    - `host/packaging/debian/modebid.service` `Documentation=` and `host/Cargo.toml` `repository`: point at the project site (or drop `repository`) if the GitHub repo stays private.
 
 3. **Document `.deb` limits on the download page / README**
