@@ -6,6 +6,58 @@
 
 **Next investigation/acceptance:** trace whether this happens for GNOME Dock launches, GNOMAD companion `gtk-launch`, or both; record app/window IDs and selected/focused monitor before and after a fresh launch. Find the smallest GNOME/Wayland-compatible way to target the **newly created window** to `Meta-0` without moving pre-existing windows or changing the physical primary. Test a fresh Files launch from the phone and a companion-launched app, plus mirror mode and a disconnected/reconnected session. Keep any compositor/window-control mutation behind an explicit consent and rollback gate; a hand-built `ApplyMonitorsConfig` call previously crashed GNOME Shell. Do **not** conflate this issue with the still-parked exact-resolution/orientation/scale feature. The dock lifecycle fix is committed but its staged `.deb` has **not** been installed or live-tested yet.
 
+## 2026-10-21 — App Store release workflow (`.github/workflows/release-app-store.yml`): two failures fixed, not yet green
+
+Branch: `claude/github-workflow-failure-wimbsh`. Its first commit (`0236439`) was merged to `main` as PR #4. The second commit (`2decc1d`) is pushed to the branch but **not merged and has no PR yet**. It's a manual `workflow_dispatch` job on `macos-15`; nothing triggers it automatically.
+
+**Run #2 (`39497966661`, `7cd2ed9`):** the job never got a runner (`runner_id: 0`, no logs) and was cancelled ~15 min after queueing. Nothing in the repo caused it. The likely cause was Actions billing or spending limit on this private repo (macOS minutes bill at 10×); it went away by run #3 without any repo change. While reading the workflow, I found a real bug: the "Fetch vendored FreeRDP tree" step asserted `FreeRDP-task02-bounded`. The `freerdp-ios-frameworks-v1` release zip extracts to `FreeRDP-task02-makefiles/{build,client}` (checked by downloading the asset), which matches `apps/ios/project.yml`. Fixed in `0236439`, which also added `timeout-minutes: 60` and dropped the stale "will 404 until the release exists" comment.
+
+**Run #3 (`39502303541`, `52445fb`):** Checkout, XcodeGen, the FreeRDP fetch and `xcodegen generate` all passed. It then failed in "Write App Store Connect API key to a temp file" with `base64: stdin: (null): error decoding base64 input stream`, so the `ASC_API_KEY_P8_BASE64` secret's value is not clean base64. That probably means the raw `.p8` PEM was pasted in, or the value has wrapped lines or CRLF. Fixed in `2decc1d`:
+- The secret is now passed via `env:` instead of being inlined into the script.
+- The step accepts either the raw PEM or base64; whitespace and CR are stripped before decoding.
+- It errors out clearly if `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` or the key secret is empty, or if the result has no `BEGIN PRIVATE KEY` header.
+
+I tested the extracted step script locally on Linux with a throwaway EC key in each form. Raw PEM, single-line base64 and 40-col CRLF-wrapped base64 all wrote a byte-identical key. Garbage, non-key base64 and empty each exit 1 with the intended message. `python3 scripts/test_certificate_bridge.py` passes.
+
+**Run #4 (`39505602462`, same branch, 2026-10-20 22:06):** re-dispatched before the secret was fixed on GitHub; failed at the same base64 step as run #3, confirming the repo-side fix was correct and the remaining problem was purely the secret's stored value.
+
+**Run #5 (`39529748329`, same branch, 2026-10-21 01:52):** Bud moved the `.p8` to `/home/bud/.yeyo/apple/AuthKey_32XA25KYMQ.p8` locally; I base64'd it and set `ASC_API_KEY_P8_BASE64` via `gh secret set` (value never printed/logged). That step now passes, and **Archive passes** too — first time this job has gotten that far. It failed one step later, in **Export IPA**:
+```
+error: exportArchive Cloud signing permission error
+error: exportArchive No signing certificate "iOS Distribution" found
+error: exportArchive No profiles for 'systems.paperweight.modebi' were found
+```
+`apps/ios/Modebi/ExportOptions.plist` is correctly configured for automatic cloud signing (`method: app-store-connect`, `teamID: 6PA43G2WVX`, `signingStyle: automatic`), so this isn't a repo bug. The ASC API key (`ASC_API_KEY_ID` = `32XA25KYMQ`) most likely lacked **Access to Certificates, Identifiers & Profiles**, which requires the key's role to be Admin or App Manager — narrower roles (e.g. Developer) can't drive Xcode Cloud-managed signing. This is set once at key creation and can't be changed after.
+
+**Run #6 (`39530854105`, same branch, 2026-10-21 02:03):** Bud generated a new admin-role key, `GAUWTB7BMV`, at `/home/bud/.yeyo/apple/AuthKey_GAUWTB7BMV.p8`. I set `ASC_API_KEY_ID` and re-base64'd `ASC_API_KEY_P8_BASE64` for it. **Archive and Export IPA both passed** — confirms the new key has the right role. Failed one step later, in **Upload to App Store Connect**:
+```
+altool: option '-' is unknown: ignored
+Unable to upload archive. Failed to authenticate ... Failed to load AuthKey file ... could not be found in any of these locations:
+'~/work/modebi/modebi/apps/ios/private_keys', '~/private_keys', '~/.private_keys', '~/.appstoreconnect/private_keys'
+```
+Real, pre-existing workflow bug, unrelated to secrets: unlike `xcodebuild`, `xcrun altool --upload-app` has **no `--private-key` flag** — the one in the workflow was silently ignored, and altool only auto-discovers `AuthKey_<ID>.p8` in a fixed list of directories. Fixed in `5dbbbea`: the "Write App Store Connect API key to a temp file" step now also copies the key into `~/.appstoreconnect/private_keys/AuthKey_<ID>.p8` (mode 600), and the bogus `--private-key` flag is dropped from the altool invocation. Validated the updated step script locally on Linux with a throwaway key and a fake `$HOME` — both the `xcodebuild` path and the new altool path end up byte-identical to the source key, correct permissions. `python3 scripts/test_certificate_bridge.py` passes.
+
+**Run #7 (`39531173486`, same branch, 2026-10-21 02:06):** Archive and Export IPA still pass; Upload got **past authentication** this time (confirms the altool fix worked) and failed on a new, unrelated error:
+```
+No suitable application records were found. Verify your bundle identifier "systems.paperweight.modebi" is correct and that you are signed in with an Apple ID that has access to the app in App Store Connect. (-19000)
+```
+`apps/ios/project.yml` confirms the bundle ID is exactly `systems.paperweight.modebi` (not a typo in the repo). This means **no App record exists yet in App Store Connect** for that bundle ID under team `6PA43G2WVX`, or the `GAUWTB7BMV` key doesn't have access to it. Bud created/fixed the App Store Connect app record between this run and the next.
+
+**Run #8 (`39532601034`, same branch, 2026-10-21 02:21):** app record problem resolved; Archive/Export IPA/auth all pass. Upload failed on a new, final-infrastructure error:
+```
+Validation failed (409) SDK version issue. This app was built with the iOS 18.5 SDK. All iOS and iPadOS apps
+must be built with the iOS 26 SDK or later, included in Xcode 26 or later, in order to be uploaded to App
+Store Connect or submitted for distribution.
+```
+`runs-on: macos-15` only has Xcode 16.4 (iOS 18.5 SDK). Confirmed via web search that `macos-26` has been GA on GitHub-hosted runners since 2026-02-26 and defaults to Xcode 26.6 (iOS 26 SDK). Fixed in `69a466b`: bumped `runs-on` to `macos-26`.
+
+**Run #9 (`39532894470`, same branch, 2026-10-21 02:25): ALL GREEN.** Every step passed — Checkout, XcodeGen, FreeRDP fetch, Generate Xcode project, write API key, Archive, Export IPA, and **Upload to App Store Connect**. This is the first fully successful run of this workflow. The build is now in App Store Connect processing (TestFlight/App Review from here is outside CI).
+
+**Branch `claude/github-workflow-failure-wimbsh` now has 5 commits beyond main's last merge of it:** `0236439` (merged via PR #4), then `2decc1d`, `fbbc465`, `6a80360`, `5dbbbea`, `4787964`, `69a466b` — not yet merged to `main`. **Open a PR and merge it** so the next manual dispatch from `main` is the known-good config; don't re-derive these fixes from scratch next time.
+
+**If this regresses:** the fixes layered in order were (1) correct FreeRDP release folder name, (2) accept raw-or-base64 `.p8` + validate secrets, (3) give the ASC API key Admin/App Manager role in App Store Connect (not a repo change), (4) copy the key into `~/.appstoreconnect/private_keys` for `altool` (it has no `--private-key` flag), (5) create the App Store Connect app record for `systems.paperweight.modebi` (not a repo change), (6) bump to `macos-26` for the iOS 26 SDK requirement. Any future SDK-version bump from Apple will likely need another `runs-on` bump the same way.
+5. CI warns that `actions/checkout@v4` and `actions/upload-artifact@v4` target the deprecated Node 20. This is harmless for now; bump them when convenient.
+
 ## 2026-10-20 — Fixed Phone Display geometry (3840x2160 @ 375% scale): implemented, staged, not yet live-tested
 
 Picks up the "Parked, not implemented" exact-resolution/scale feature from the 2026-10-19 entry below, now simplified to a straight landscape 16:9 config (no Portrait Right rotation) since the dock-on-extend fix already lands the dock on the virtual monitor without needing mirror mode. Before writing any code, checked whether the prior `ApplyMonitorsConfig` crash (`signal 11`, 2026-10-20 02:23:05) matches a known, patchable Mutter bug: it doesn't. The closest match, Launchpad #2148655 (SIGSEGV in `meta_logical_monitor_get_layout` on duplicate-EDID monitor hotplug), is a different trigger and is already fixed in potna's installed `mutter 50.1-0ubuntu2.2` (fix landed in `50.1-0ubuntu2.1`). The likely cause remains a malformed hand-rolled D-Bus payload, not an upstream defect — consistent with `docs/phone-display-geometry-investigation.md`'s own conclusion to use `gdctl` with `--verify` first.
