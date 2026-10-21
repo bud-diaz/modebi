@@ -6,7 +6,12 @@ import SwiftUI
 /// the dashed add row, then the companion section. One tap on an available
 /// card or its Connect button starts exactly one connection attempt.
 struct MachinesScreen: View {
+  /// Window state for the collapsible Machines/apps sections. Always starts
+  /// `.minimized` -- there's no persistence, each launch opens title-bar-only.
+  private enum SectionReveal { case minimized, peek }
+
   @Environment(ModebiAppState.self) private var appState
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isPresentingPairHost = false
   @State private var isPresentingTerminal = false
   @State private var isPresentingFiles = false
@@ -14,6 +19,13 @@ struct MachinesScreen: View {
   @State private var editingProfile: HostProfile?
   @State private var searchText = ""
   @State private var launchErrorMessage: String?
+  @State private var machinesReveal: SectionReveal = .minimized
+  @State private var appsReveal: SectionReveal = .minimized
+
+  /// Fixed peek height (spec "not closed, but not fully opened"): content
+  /// taller than this scrolls internally rather than clipping anything out
+  /// of reach.
+  private static let peekHeight: CGFloat = 220
 
   private var filteredHostApps: [HostApp] {
     let apps = appState.companionCoordinator.hostApps
@@ -31,27 +43,33 @@ struct MachinesScreen: View {
         }
         .padding(.top, GnomadSpacing.s4)
 
-        GnomadEyebrow("Your machines")
-          .padding(.top, GnomadSpacing.s8)
-          .padding(.bottom, GnomadSpacing.s3)
-
-        if appState.savedProfiles.isEmpty {
-          emptyState
-        } else {
-          MachineListView(
-            profiles: appState.savedProfiles,
-            activeProfileID: appState.hostProfile?.id,
-            activeConnectionState: appState.connectionCoordinator.state,
-            reachability: appState.reachability,
-            isCheckingReachability: appState.isCheckingReachability,
-            isCompanionPaired: appState.companionCoordinator.isPaired,
-            onConnect: { appState.beginConnection(to: $0) },
-            onEdit: { editingProfile = $0 },
-            onDelete: { profile in Task { await appState.deleteProfile(profile) } },
-            onRecheck: { Task { await appState.refreshReachability() } },
-            onAddMachine: { isPresentingAddMachine = true }
-          )
+        GnomadWindowCard(
+          title: "Your machines",
+          close: nil,
+          minimize: { toggle($machinesReveal) },
+          maximize: nil
+        ) {
+          peekContainer(isRevealed: machinesReveal == .peek) {
+            if appState.savedProfiles.isEmpty {
+              emptyState
+            } else {
+              MachineListView(
+                profiles: appState.savedProfiles,
+                activeProfileID: appState.hostProfile?.id,
+                activeConnectionState: appState.connectionCoordinator.state,
+                reachability: appState.reachability,
+                isCheckingReachability: appState.isCheckingReachability,
+                isCompanionPaired: appState.companionCoordinator.isPaired,
+                onConnect: { appState.beginConnection(to: $0) },
+                onEdit: { editingProfile = $0 },
+                onDelete: { profile in Task { await appState.deleteProfile(profile) } },
+                onRecheck: { Task { await appState.refreshReachability() } },
+                onAddMachine: { isPresentingAddMachine = true }
+              )
+            }
+          }
         }
+        .padding(.top, GnomadSpacing.s8)
 
         if let launchErrorMessage {
           LaunchErrorBanner(message: launchErrorMessage) { self.launchErrorMessage = nil }
@@ -59,21 +77,29 @@ struct MachinesScreen: View {
         }
 
         if let host = appState.hostProfile {
-          GnomadEyebrow("On \(ConnectionFlow.sanitizedHostName(host.displayName))")
-            .padding(.top, GnomadSpacing.s8)
-            .padding(.bottom, GnomadSpacing.s3)
-          if appState.companionCoordinator.hostApps.count > 8 {
-            searchField
-              .padding(.bottom, GnomadSpacing.s3)
+          GnomadWindowCard(
+            title: "On \(ConnectionFlow.sanitizedHostName(host.displayName))",
+            close: nil,
+            minimize: { toggle($appsReveal) },
+            maximize: nil
+          ) {
+            peekContainer(isRevealed: appsReveal == .peek) {
+              VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+                if appState.companionCoordinator.hostApps.count > 8 {
+                  searchField
+                }
+                AppGridView(
+                  isCompanionPaired: appState.companionCoordinator.isPaired,
+                  hostApps: filteredHostApps,
+                  onPairHost: { isPresentingPairHost = true },
+                  onSelectHostApp: { launch($0) },
+                  onSelectTerminal: { isPresentingTerminal = true },
+                  onSelectFiles: { isPresentingFiles = true }
+                )
+              }
+            }
           }
-          AppGridView(
-            isCompanionPaired: appState.companionCoordinator.isPaired,
-            hostApps: filteredHostApps,
-            onPairHost: { isPresentingPairHost = true },
-            onSelectHostApp: { launch($0) },
-            onSelectTerminal: { isPresentingTerminal = true },
-            onSelectFiles: { isPresentingFiles = true }
-          )
+          .padding(.top, GnomadSpacing.s8)
         }
       }
       .padding(.horizontal, GnomadSpacing.screenGutter)
@@ -101,6 +127,27 @@ struct MachinesScreen: View {
       NavigationStack {
         HostSetupView(editingProfile: profile)
       }
+    }
+  }
+
+  private func toggle(_ reveal: Binding<SectionReveal>) {
+    withAnimation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard) {
+      reveal.wrappedValue = reveal.wrappedValue == .minimized ? .peek : .minimized
+    }
+  }
+
+  /// `.minimized` renders nothing below the title bar; `.peek` clips content
+  /// to a fixed height, wrapping it in its own scroll view so nothing taller
+  /// than that is ever unreachable.
+  @ViewBuilder
+  private func peekContainer<Content: View>(isRevealed: Bool, @ViewBuilder content: () -> Content) -> some View {
+    if isRevealed {
+      ScrollView {
+        content()
+          .padding(GnomadSpacing.s4)
+      }
+      .frame(maxHeight: Self.peekHeight)
+      .background(GnomadPalette.surface)
     }
   }
 

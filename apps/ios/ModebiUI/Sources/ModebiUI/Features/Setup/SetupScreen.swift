@@ -41,7 +41,7 @@ struct SetupScreen: View {
   // MARK: Groups
 
   private var connections: some View {
-    GnomadGroup(title: "Connections") {
+    GnomadGroup(title: "Connections", chrome: true) {
       Button { isPresentingAddMachine = true } label: {
         GnomadRow(systemImage: "plus", title: "Add a machine", subtitle: "\(appState.savedProfiles.count) saved") {
           chevron
@@ -87,7 +87,7 @@ struct SetupScreen: View {
   }
 
   private var viewer: some View {
-    GnomadGroup(title: "Viewer") {
+    GnomadGroup(title: "Viewer", chrome: true) {
       VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
         Text("Default input")
           .font(GnomadTypography.geist(13, weight: .semibold, relativeTo: .footnote))
@@ -148,7 +148,7 @@ struct SetupScreen: View {
   }
 
   private var help: some View {
-    GnomadGroup(title: "Help & diagnostics") {
+    GnomadGroup(title: "Help & diagnostics", chrome: true) {
       GnomadRow(systemImage: "figure.walk.motion", title: "Motion", subtitle: "GNOMAD follows the iOS Reduce Motion setting.")
       divider
       GnomadRow(systemImage: "doc.text.magnifyingglass", title: "Session diagnostics", subtitle: "Connection logs are written to Documents/ModebiRDPDebug.log on this iPhone. They never leave the device.")
@@ -156,7 +156,7 @@ struct SetupScreen: View {
   }
 
   private var about: some View {
-    GnomadGroup(title: "About GNOMAD") {
+    GnomadGroup(title: "About GNOMAD", chrome: true) {
       HStack(spacing: GnomadSpacing.s3) {
         GnomadMascot(.curious, showsFeet: true)
           .frame(width: 64, height: 64)

@@ -53,20 +53,35 @@ struct GnomadTextField: View {
 }
 
 /// A grouped plum card with an uppercase monospace heading (spec 12.2).
+/// `chrome: true` dresses the group as an inert Ubuntu app window (greyed,
+/// non-pressable close/minimize/maximize dots in the title bar) instead of
+/// the plain eyebrow heading -- opt in per call site.
 struct GnomadGroup<Content: View>: View {
   var title: String
+  var chrome: Bool = false
   @ViewBuilder var content: Content
 
   var body: some View {
-    VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
-      GnomadEyebrow(title)
-        .padding(.horizontal, GnomadSpacing.s1)
-      VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
-        content
+    if chrome {
+      GnomadWindowCard(title: title, close: nil, minimize: nil, maximize: nil) {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+          content
+        }
+        .padding(GnomadSpacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GnomadPalette.surface)
       }
-      .padding(GnomadSpacing.s4)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .gnomadCard()
+    } else {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+        GnomadEyebrow(title)
+          .padding(.horizontal, GnomadSpacing.s1)
+        VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+          content
+        }
+        .padding(GnomadSpacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .gnomadCard()
+      }
     }
   }
 }

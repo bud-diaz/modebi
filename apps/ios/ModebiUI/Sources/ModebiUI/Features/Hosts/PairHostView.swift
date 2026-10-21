@@ -50,6 +50,22 @@ struct PairHostView: View {
     }
     .listRowBackground(GnomadPalette.surface)
 
+    Section {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+        installStep(1, "Install GNOMAD Host on your Ubuntu machine.")
+        installStep(2, "Open a terminal and run `gnomad pair`.")
+        installStep(3, "Enter the code it prints below.")
+        Link(destination: GnomadLinks.productPage) {
+          Text("Need help installing? Visit the GNOMAD page")
+            .underline()
+        }
+        .font(GnomadTypography.caption)
+        .foregroundStyle(GnomadPalette.primary)
+        .padding(.top, GnomadSpacing.s1)
+      }
+    }
+    .listRowBackground(GnomadPalette.surface)
+
     Section("Pairing code") {
       TextField("ABCDE-12345", text: $code)
         .font(GnomadTypography.plexMono(17, weight: .medium, relativeTo: .body))
@@ -103,6 +119,18 @@ struct PairHostView: View {
     }
     .listRowBackground(Color.clear)
     .listRowInsets(EdgeInsets())
+  }
+
+  private func installStep(_ number: Int, _ text: String) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: GnomadSpacing.s2) {
+      Text("\(number).")
+        .font(GnomadTypography.plexMono(14, weight: .semibold, relativeTo: .footnote))
+        .foregroundStyle(GnomadPalette.textMuted)
+      Text(text)
+        .font(GnomadTypography.body)
+        .foregroundStyle(GnomadPalette.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
   }
 
   private func pair() async {

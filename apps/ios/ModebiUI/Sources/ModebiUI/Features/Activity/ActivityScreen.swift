@@ -4,6 +4,10 @@ import SwiftUI
 /// Activity (docs/gnomad-redesign-spec.md section 12.1): real local session
 /// history only -- machine label, when, outcome, duration. No usage charts
 /// or invented telemetry. Clearing needs explicit confirmation.
+///
+/// Styled as an Ubuntu terminal window: each session reads as a typed
+/// command followed by its output. The close dot takes over what used to be
+/// a standalone "Clear" button; minimize/maximize stay inert.
 struct ActivityScreen: View {
   @Environment(ModebiAppState.self) private var appState
   @State private var isConfirmingClear = false
@@ -14,30 +18,16 @@ struct ActivityScreen: View {
         GnomadScreenHeader()
           .padding(.top, GnomadSpacing.s4)
 
-        HStack(alignment: .firstTextBaseline) {
-          GnomadEyebrow("Recent sessions")
-          Spacer()
-          if !appState.sessionHistory.isEmpty {
-            Button("Clear") { isConfirmingClear = true }
-              .font(GnomadTypography.bodyStrong)
-              .foregroundStyle(GnomadPalette.textSecondary)
-              .frame(minHeight: 44)
-          }
+        GnomadWindowCard(
+          title: "~/recent-sessions",
+          titleFont: GnomadTypography.technical,
+          close: appState.sessionHistory.isEmpty ? nil : { isConfirmingClear = true },
+          minimize: nil,
+          maximize: nil
+        ) {
+          terminalBody
         }
         .padding(.top, GnomadSpacing.s8)
-        .padding(.bottom, GnomadSpacing.s3)
-
-        if appState.sessionHistory.isEmpty {
-          StatusIllustration(kind: .noHistory, mascotSize: 88)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, GnomadSpacing.s10)
-        } else {
-          LazyVStack(spacing: GnomadSpacing.s3) {
-            ForEach(appState.sessionHistory) { entry in
-              ActivityRow(entry: entry)
-            }
-          }
-        }
       }
       .padding(.horizontal, GnomadSpacing.screenGutter)
       .padding(.bottom, GnomadSpacing.s8)
@@ -50,41 +40,57 @@ struct ActivityScreen: View {
       Text("This removes the list of recent sessions from this iPhone. Saved machines aren't affected.")
     }
   }
+
+  private var terminalBody: some View {
+    Group {
+      if appState.sessionHistory.isEmpty {
+        StatusIllustration(kind: .noHistory, mascotSize: 88)
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, GnomadSpacing.s10)
+      } else {
+        LazyVStack(alignment: .leading, spacing: GnomadSpacing.s4) {
+          ForEach(appState.sessionHistory) { entry in
+            TerminalSessionLine(entry: entry)
+          }
+        }
+        .padding(GnomadSpacing.s4)
+      }
+    }
+    .frame(maxWidth: .infinity)
+    .background(GnomadPalette.black)
+  }
 }
 
-private struct ActivityRow: View {
+/// One session rendered as a typed command plus its output, terminal-style.
+private struct TerminalSessionLine: View {
   var entry: SessionHistoryEntry
 
   var body: some View {
-    HStack(alignment: .center, spacing: GnomadSpacing.s3) {
-      Image(systemName: icon)
-        .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(tint)
-        .frame(width: 34, height: 34)
-        .background(GnomadPalette.surfaceDeep, in: RoundedRectangle(cornerRadius: GnomadRadius.chip, style: .continuous))
-      VStack(alignment: .leading, spacing: 2) {
-        Text(entry.machineLabel)
-          .font(GnomadTypography.bodyStrong)
+    VStack(alignment: .leading, spacing: 2) {
+      HStack(alignment: .firstTextBaseline, spacing: GnomadSpacing.s2) {
+        Text("$")
+          .foregroundStyle(GnomadPalette.primary)
+        Text("gnomad connect \(entry.machineLabel)")
           .foregroundStyle(GnomadPalette.text)
           .lineLimit(1)
+          .truncationMode(.middle)
+        Spacer(minLength: GnomadSpacing.s2)
         Text(entry.startedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
-          .font(GnomadTypography.technical)
           .foregroundStyle(GnomadPalette.textMuted)
       }
-      Spacer(minLength: 0)
-      VStack(alignment: .trailing, spacing: 2) {
+      .font(GnomadTypography.plexMono(13, weight: .medium, relativeTo: .footnote))
+
+      HStack(spacing: GnomadSpacing.s2) {
         Text(outcomeLabel)
-          .font(GnomadTypography.caption)
-          .foregroundStyle(GnomadPalette.textSecondary)
+          .foregroundStyle(tint)
         if let duration = entry.duration {
-          Text(Self.durationText(duration))
-            .font(GnomadTypography.technical)
+          Text("· \(Self.durationText(duration))")
             .foregroundStyle(GnomadPalette.textMuted)
         }
       }
+      .font(GnomadTypography.plexMono(12, weight: .regular, relativeTo: .caption))
+      .padding(.leading, GnomadSpacing.s4)
     }
-    .padding(GnomadSpacing.s3)
-    .gnomadCard()
     .accessibilityElement(children: .combine)
   }
 
@@ -93,14 +99,6 @@ private struct ActivityRow: View {
     case .connected: entry.endedAt == nil ? "Connected" : "Session ended"
     case .failed: "Couldn't connect"
     case .cancelled: "Cancelled"
-    }
-  }
-
-  private var icon: String {
-    switch entry.outcome {
-    case .connected: "checkmark.circle"
-    case .failed: "exclamationmark.circle"
-    case .cancelled: "xmark.circle"
     }
   }
 

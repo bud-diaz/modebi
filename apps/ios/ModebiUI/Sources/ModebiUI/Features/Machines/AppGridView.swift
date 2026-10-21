@@ -43,13 +43,33 @@ struct AppGridView: View {
           }
         }
       } else {
-        Text("Pair GNOMAD Host to unlock host apps, terminal, and files.")
-          .font(GnomadTypography.caption)
-          .foregroundStyle(GnomadPalette.textSecondary)
-          .padding(GnomadSpacing.s4)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .gnomadCard()
+        PhoneDisplayCTACard(action: onPairHost)
       }
     }
+  }
+}
+
+/// Nudges unpaired users toward pairing by leading with the Phone Display
+/// payoff, not the generic "unlocks host apps" copy. Shares the Phone
+/// Display description used on Setup (`SetupScreen.swift`) so the pitch
+/// stays consistent wherever it's made.
+private struct PhoneDisplayCTACard: View {
+  var action: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+      Label("Turn your iPhone into a second monitor", systemImage: "iphone")
+        .font(GnomadTypography.bodyStrong)
+        .foregroundStyle(GnomadPalette.text)
+      Text("Creates a virtual monitor sized for this iPhone before connecting. Ending the session restores the original display.")
+        .font(GnomadTypography.caption)
+        .foregroundStyle(GnomadPalette.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+      Button("Pair GNOMAD Host", action: action)
+        .buttonStyle(.gnomadPrimary)
+    }
+    .padding(GnomadSpacing.s4)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .gnomadCard()
   }
 }
