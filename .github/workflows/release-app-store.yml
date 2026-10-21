@@ -129,6 +129,49 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/export.log"
           ls -lh build/export/*.ipa
 
+      - name: Verify app icon is embedded in exported IPA
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          {
+            IPA="$(ls build/export/*.ipa | head -1)"
+            echo "Inspecting $IPA for embedded app icon..."
+
+            VERIFY_DIR="$RUNNER_TEMP/ipa-verify"
+            rm -rf "$VERIFY_DIR"
+            mkdir -p "$VERIFY_DIR"
+            unzip -q "$IPA" -d "$VERIFY_DIR"
+
+            APP_DIR="$VERIFY_DIR/Payload/Modebi.app"
+            if [ ! -d "$APP_DIR" ]; then
+              echo "::error::Expected $APP_DIR after unzipping the IPA, but it was not found. The Payload layout did not match the assumption this check relies on (e.g. PRODUCT_NAME changed) -- update this step."
+              exit 1
+            fi
+
+            FAILED=0
+
+            if [ ! -f "$APP_DIR/Assets.car" ]; then
+              echo "::error::$APP_DIR/Assets.car is missing. The compiled asset catalog (which contains the AppIcon images) was never copied into the app bundle. This is a real build defect, not App Store Connect processing lag."
+              FAILED=1
+            else
+              echo "OK: $APP_DIR/Assets.car is present."
+            fi
+
+            ICON_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$APP_DIR/Info.plist" 2>/dev/null || true)"
+            if [ "$ICON_NAME" != "AppIcon" ]; then
+              echo "::error::CFBundleIconName in $APP_DIR/Info.plist is '${ICON_NAME:-<missing>}', expected 'AppIcon'. Xcode's Info.plist processing did not inject the icon name into the built app. This is a real build defect, not App Store Connect processing lag."
+              FAILED=1
+            else
+              echo "OK: CFBundleIconName is 'AppIcon' as expected."
+            fi
+
+            if [ "$FAILED" -ne 0 ]; then
+              exit 1
+            fi
+
+            echo "CONCLUSION: Assets.car and CFBundleIconName are both present and correct in the exported .app. The binary itself is fine. If App Store Connect's 'App Information' page is still not showing the icon, that is Apple-side processing lag, not a repo/build bug -- wait and recheck rather than re-uploading."
+          } 2>&1 | tee "$RUNNER_TEMP/icon-verify.log"
+
       - name: Upload to App Store Connect
         working-directory: apps/ios
         run: |
@@ -148,13 +191,15 @@ jobs:
         if: always()
         run: rm -f "${ASC_API_KEY_PATH:-}" "${ASC_API_ALTOOL_KEY_PATH:-}"
 
-      - name: Upload build logs on failure
-        if: failure()
+      - name: Upload build logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: release-app-store-logs
           path: |
             ${{ runner.temp }}/archive.log
             ${{ runner.temp }}/export.log
+            ${{ runner.temp }}/icon-verify.log
             ${{ runner.temp }}/upload.log
           if-no-files-found: ignore
+          retention-days: 14
