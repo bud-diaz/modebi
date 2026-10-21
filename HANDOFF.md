@@ -41,14 +41,21 @@ Real, pre-existing workflow bug, unrelated to secrets: unlike `xcodebuild`, `xcr
 ```
 No suitable application records were found. Verify your bundle identifier "systems.paperweight.modebi" is correct and that you are signed in with an Apple ID that has access to the app in App Store Connect. (-19000)
 ```
-`apps/ios/project.yml` confirms the bundle ID is exactly `systems.paperweight.modebi` (not a typo in the repo). This means **no App record exists yet in App Store Connect** for that bundle ID under team `6PA43G2WVX`, or the `GAUWTB7BMV` key doesn't have access to it.
+`apps/ios/project.yml` confirms the bundle ID is exactly `systems.paperweight.modebi` (not a typo in the repo). This means **no App record exists yet in App Store Connect** for that bundle ID under team `6PA43G2WVX`, or the `GAUWTB7BMV` key doesn't have access to it. Bud created/fixed the App Store Connect app record between this run and the next.
 
-**Next, locally:**
-1. `git fetch origin && git checkout claude/github-workflow-failure-wimbsh`.
-2. Open a PR for this branch (`0236439`, `2decc1d`, `5dbbbea`) — still not merged; `0236439` from an earlier push already landed on `main` via PR #4, the rest hasn't.
-3. In App Store Connect → My Apps, create a New App for bundle ID `systems.paperweight.modebi` under team `6PA43G2WVX` if it doesn't exist yet (the bundle ID itself is likely already registered as an Identifier, since Export IPA's auto-provisioning succeeded). If the app already exists, confirm key `GAUWTB7BMV` has access to it under Users and Access → Integrations.
-4. Re-dispatch: `gh workflow run release-app-store.yml --repo bud-diaz/modebi --ref claude/github-workflow-failure-wimbsh`.
-5. Upload has never fully succeeded in CI. Once the app record/access is sorted, watch for a build/version number already used in App Store Connect as the next possible failure. On failure, the job uploads `archive.log`/`export.log`/`upload.log` as the `release-app-store-logs` artifact.
+**Run #8 (`39532601034`, same branch, 2026-10-21 02:21):** app record problem resolved; Archive/Export IPA/auth all pass. Upload failed on a new, final-infrastructure error:
+```
+Validation failed (409) SDK version issue. This app was built with the iOS 18.5 SDK. All iOS and iPadOS apps
+must be built with the iOS 26 SDK or later, included in Xcode 26 or later, in order to be uploaded to App
+Store Connect or submitted for distribution.
+```
+`runs-on: macos-15` only has Xcode 16.4 (iOS 18.5 SDK). Confirmed via web search that `macos-26` has been GA on GitHub-hosted runners since 2026-02-26 and defaults to Xcode 26.6 (iOS 26 SDK). Fixed in `69a466b`: bumped `runs-on` to `macos-26`.
+
+**Run #9 (`39532894470`, same branch, 2026-10-21 02:25): ALL GREEN.** Every step passed — Checkout, XcodeGen, FreeRDP fetch, Generate Xcode project, write API key, Archive, Export IPA, and **Upload to App Store Connect**. This is the first fully successful run of this workflow. The build is now in App Store Connect processing (TestFlight/App Review from here is outside CI).
+
+**Branch `claude/github-workflow-failure-wimbsh` now has 5 commits beyond main's last merge of it:** `0236439` (merged via PR #4), then `2decc1d`, `fbbc465`, `6a80360`, `5dbbbea`, `4787964`, `69a466b` — not yet merged to `main`. **Open a PR and merge it** so the next manual dispatch from `main` is the known-good config; don't re-derive these fixes from scratch next time.
+
+**If this regresses:** the fixes layered in order were (1) correct FreeRDP release folder name, (2) accept raw-or-base64 `.p8` + validate secrets, (3) give the ASC API key Admin/App Manager role in App Store Connect (not a repo change), (4) copy the key into `~/.appstoreconnect/private_keys` for `altool` (it has no `--private-key` flag), (5) create the App Store Connect app record for `systems.paperweight.modebi` (not a repo change), (6) bump to `macos-26` for the iOS 26 SDK requirement. Any future SDK-version bump from Apple will likely need another `runs-on` bump the same way.
 5. CI warns that `actions/checkout@v4` and `actions/upload-artifact@v4` target the deprecated Node 20. This is harmless for now; bump them when convenient.
 
 ## 2026-10-20 — Fixed Phone Display geometry (3840x2160 @ 375% scale): implemented, staged, not yet live-tested
