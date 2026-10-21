@@ -17,13 +17,24 @@ Branch: `claude/github-workflow-failure-wimbsh`. Its first commit (`0236439`) wa
 - The step accepts either the raw PEM or base64; whitespace and CR are stripped before decoding.
 - It errors out clearly if `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` or the key secret is empty, or if the result has no `BEGIN PRIVATE KEY` header.
 
-I tested the extracted step script locally on Linux with a throwaway EC key in each form. Raw PEM, single-line base64 and 40-col CRLF-wrapped base64 all wrote a byte-identical key. Garbage, non-key base64 and empty each exit 1 with the intended message. It has **not** been exercised on the macOS runner yet, where BSD `base64 --decode` is used. `python3 scripts/test_certificate_bridge.py` passes.
+I tested the extracted step script locally on Linux with a throwaway EC key in each form. Raw PEM, single-line base64 and 40-col CRLF-wrapped base64 all wrote a byte-identical key. Garbage, non-key base64 and empty each exit 1 with the intended message. `python3 scripts/test_certificate_bridge.py` passes.
+
+**Run #4 (`39505602462`, same branch, 2026-10-20 22:06):** re-dispatched before the secret was fixed on GitHub; failed at the same base64 step as run #3, confirming the repo-side fix was correct and the remaining problem was purely the secret's stored value.
+
+**Run #5 (`39529748329`, same branch, 2026-10-21 01:52):** Bud moved the `.p8` to `/home/bud/.yeyo/apple/AuthKey_32XA25KYMQ.p8` locally; I base64'd it and set `ASC_API_KEY_P8_BASE64` via `gh secret set` (value never printed/logged). That step now passes, and **Archive passes** too — first time this job has gotten that far. It failed one step later, in **Export IPA**:
+```
+error: exportArchive Cloud signing permission error
+error: exportArchive No signing certificate "iOS Distribution" found
+error: exportArchive No profiles for 'systems.paperweight.modebi' were found
+```
+`apps/ios/Modebi/ExportOptions.plist` is correctly configured for automatic cloud signing (`method: app-store-connect`, `teamID: 6PA43G2WVX`, `signingStyle: automatic`), so this isn't a repo bug. The ASC API key (`ASC_API_KEY_ID` = `32XA25KYMQ`) most likely lacks **Access to Certificates, Identifiers & Profiles**, which requires the key's role to be Admin or App Manager — narrower roles (e.g. Developer) can't drive Xcode Cloud-managed signing. This is set once at key creation and can't be changed after; if wrong, a new key must be generated and both `ASC_API_KEY_ID`/`ASC_API_KEY_P8_BASE64` swapped.
 
 **Next, locally:**
 1. `git fetch origin && git checkout claude/github-workflow-failure-wimbsh`.
-2. Open a PR for `2decc1d` (or merge it), or dispatch the workflow directly on the branch: Actions → Release to App Store → Run workflow → pick the branch.
-3. If it still fails at the key step, the secret itself is bad. Regenerate it with `base64 -i AuthKey_XXXX.p8 | tr -d '\n'` and replace `ASC_API_KEY_P8_BASE64` (repo Settings → Secrets and variables → Actions).
-4. **Archive, Export IPA and Upload have never run in CI.** Expect the next failures there: automatic signing/provisioning via `-allowProvisioningUpdates` with the ASC API key (the key needs App Manager/Admin role), the bundle ID/team in `project.yml`, `Modebi/ExportOptions.plist` method/teamID, and the build/version number already used in App Store Connect. On failure, the job uploads `archive.log`/`export.log`/`upload.log` as the `release-app-store-logs` artifact.
+2. Open a PR for `2decc1d` (or merge it) — still not merged.
+3. In App Store Connect → Users and Access → Integrations → App Store Connect API, check key `32XA25KYMQ`'s role/access. Fix or replace it, update secrets if replaced.
+4. Re-dispatch: `gh workflow run release-app-store.yml --repo bud-diaz/modebi --ref claude/github-workflow-failure-wimbsh`.
+5. **Upload to App Store Connect has never run in CI.** Watch for the build/version number already being used in App Store Connect once Export IPA passes. On failure, the job uploads `archive.log`/`export.log`/`upload.log` as the `release-app-store-logs` artifact.
 5. CI warns that `actions/checkout@v4` and `actions/upload-artifact@v4` target the deprecated Node 20. This is harmless for now; bump them when convenient.
 
 ## 2026-10-20 — Fixed Phone Display geometry (3840x2160 @ 375% scale): implemented, staged, not yet live-tested
