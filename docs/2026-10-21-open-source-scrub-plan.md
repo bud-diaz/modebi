@@ -1,4 +1,7 @@
-# Make modebi usable by anyone (remove owner/machine ties)
+# Open-source scrub plan (only if modebi goes public)
+
+> **Not needed for the current distribution** (App Store app + `.deb` from the project site): end users never build from source, and the App Store build *must* keep the real team ID and bundle ID. Run this only if the repo is opened up. The user-facing fixes live in `docs/2026-10-21-real-user-fixes-plan.md`.
+> Item 4 (scope override) is already covered there; skip it here if that plan has landed.
 
 ## Context
 The repo has your Apple team ID, bundle ID, `/home/bud/...` paths, a LAN IP + username in a sync script, and a build that depends on a sibling `~/freerdp-ios-spike` directory. Anyone else cloning it can't build or run the scripts. The "IP not in scope" block you remember is the iOS app's local/VPN-only host check (`FreeRDPBookmarkDraft.isLocalNetworkOnly`): it's a safety feature, not tied to you, but there's no way for another user to override it.
