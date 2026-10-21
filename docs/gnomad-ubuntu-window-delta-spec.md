@@ -135,8 +135,8 @@ Show when there is a current saved host and `companionCoordinator.isPaired == fa
 - It is not another fake window.
 - Lead with the benefit rather than implementation jargon.
 - Visible copy:
-  - Eyebrow: `What Desk?`
-  - Title: `NOT-DESK.`
+  - Eyebrow: `NOT-DESK`
+  - Title: `What desk?`
   - Body: `Pair GNOMAD Host to create a dedicated Ubuntu display for your iPhone, plus access host apps, Terminal, and Files.`
   - Button: `Set up Not-Desk`
 - The button must open the existing `PairHostView` route/sheet.

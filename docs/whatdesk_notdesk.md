@@ -2,7 +2,7 @@ Implement a user-facing rename of GNOMAD’s “Phone Display” feature to “N
 
 Brand direction:
 - Feature name: “Not-Desk”
-- CTA headline: “NOT-DESK.” (preceded by the “What Desk?” eyebrow)
+- CTA headline: “What desk?”
 - The name comes from “GNOMAD’s Not On My Actual Desk.”
 - Keep the voice playful before connection, but calm and literal during connection, errors, and diagnostics.
 
@@ -22,10 +22,10 @@ Scope:
 Update the Machines CTA to use this exact copy:
 
 Eyebrow:
-What Desk?
+NOT-DESK
 
 Headline:
-NOT-DESK.
+What desk?
 
 Body:
 Pair GNOMAD Host to create a dedicated Ubuntu display for your iPhone, plus access host apps, Terminal, and Files.
@@ -66,7 +66,7 @@ Likely primary files:
 - Any tests or snapshots that assert the affected visible strings
 
 Acceptance criteria:
-1. The Machines CTA displays “What Desk?” above “NOT-DESK.” and “Set up Not-Desk.”
+1. The Machines CTA displays “NOT-DESK,” “What desk?”, and “Set up Not-Desk.”
 2. Settings displays “Not-Desk” with the new descriptive copy.
 3. No shipped user-facing screen still presents “Phone Display” as the feature name.
 4. Existing behavior, availability gating, pairing flow, display restoration, and saved profile decoding are unchanged.
