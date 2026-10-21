@@ -17,7 +17,7 @@ concurrency:
 jobs:
   archive-and-upload:
     name: Archive, export, and upload to App Store Connect
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
