@@ -76,7 +76,7 @@ struct SetupScreen: View {
         .frame(minHeight: 44)
       } else {
         Button { isPresentingPairHost = true } label: {
-          GnomadRow(systemImage: "link", title: "Pair GNOMAD Host", subtitle: "Unlocks host apps, terminal, files and phone display.") {
+          GnomadRow(systemImage: "link", title: "Pair GNOMAD Host", subtitle: "Unlocks host apps, terminal, files and Not-Desk.") {
             chevron
           }
         }
@@ -123,10 +123,10 @@ struct SetupScreen: View {
       )) {
         GnomadRow(
           systemImage: "iphone",
-          title: "Phone display",
+          title: "Not-Desk",
           subtitle: appState.phoneDisplayAvailable
-            ? "Creates a virtual monitor sized for this iPhone before connecting. Ending the session restores the original display."
-            : "Requires a paired GNOMAD Host with display mode support. Ordinary mirrored RDP remains available."
+            ? "Creates a dedicated Ubuntu display for this iPhone. Ending the session restores your original display setup."
+            : "Requires a paired GNOMAD Host with display support. Ordinary mirrored RDP remains available."
         )
       }
       .tint(GnomadPalette.primary)

@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Machines dashboard -- the default landing (docs/gnomad-redesign-spec.md
 /// section 7, corrected by docs/gnomad-ubuntu-window-delta-spec.md): compact
-/// lockup + Settings gear, the "Your Machines" window, the standalone Phone
-/// Display CTA, then the "On Ubuntu Desktop" window -- that order is
+/// lockup + Settings gear, the "Your Machines" window, the standalone Not-Desk
+/// CTA, then the "On Ubuntu Desktop" window -- that order is
 /// non-negotiable. One tap on an available card or its Connect button
 /// starts exactly one connection attempt.
 struct MachinesScreen: View {
@@ -54,7 +54,7 @@ struct MachinesScreen: View {
         .padding(.top, GnomadSpacing.s8)
 
         if appState.hostProfile != nil, !appState.companionCoordinator.isPaired {
-          PhoneDisplayCTA(action: { isPresentingPairHost = true })
+          NotDeskCTA(action: { isPresentingPairHost = true })
             .padding(.top, GnomadSpacing.s5)
         }
 
@@ -260,9 +260,9 @@ private struct LaunchErrorBanner: View {
 /// window -- shown only while there's a saved/selected host whose companion
 /// isn't paired yet, and hidden the instant pairing succeeds (plain
 /// condition on `companionCoordinator.isPaired`, no extra bookkeeping
-/// needed since `ModebiAppState` is `@Observable`). Leads with the Phone
-/// Display benefit rather than implementation jargon.
-private struct PhoneDisplayCTA: View {
+/// needed since `ModebiAppState` is `@Observable`). Leads with the Not-Desk
+/// benefit rather than implementation jargon.
+private struct NotDeskCTA: View {
   var action: () -> Void
 
   var body: some View {
@@ -274,17 +274,17 @@ private struct PhoneDisplayCTA: View {
           .frame(width: 40, height: 40)
           .background(GnomadPalette.surfaceDeep, in: RoundedRectangle(cornerRadius: GnomadRadius.chip, style: .continuous))
           .accessibilityHidden(true)
-        GnomadEyebrow("Phone display")
+        GnomadEyebrow("NOT-DESK")
       }
-      Text("Make Ubuntu fit your phone")
+      Text("What desk?")
         .font(GnomadTypography.cardTitle)
         .tracking(GnomadTypography.cardTitleTracking)
         .foregroundStyle(GnomadPalette.text)
-      Text("Pair GNOMAD Host to create a phone-sized Ubuntu display, plus access host apps, Terminal, and Files.")
+      Text("Pair GNOMAD Host to create a dedicated Ubuntu display for your iPhone, plus access host apps, Terminal, and Files.")
         .font(GnomadTypography.body)
         .foregroundStyle(GnomadPalette.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
-      Button("Set up Phone Display", action: action)
+      Button("Set up Not-Desk", action: action)
         .buttonStyle(.gnomadPrimary)
     }
     .padding(GnomadSpacing.s4)
@@ -317,7 +317,7 @@ private let previewUnpairedProfile = HostProfile(displayName: "Example desktop",
           onAddMachine: {}
         )
       }
-      PhoneDisplayCTA(action: {})
+      NotDeskCTA(action: {})
         .padding(.top, GnomadSpacing.s5)
       GnomadWindow(
         title: "On Ubuntu Desktop",
@@ -365,7 +365,7 @@ private let previewUnpairedProfile = HostProfile(displayName: "Example desktop",
           onAddMachine: {}
         )
       }
-      // No PhoneDisplayCTA here: companion is paired.
+      // No NotDeskCTA here: companion is paired.
       GnomadWindow(
         title: "On Ubuntu Desktop",
         maximize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})

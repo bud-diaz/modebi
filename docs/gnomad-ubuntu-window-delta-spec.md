@@ -19,7 +19,7 @@ Correct these specific problems rather than polishing around them:
 
 1. The current title bar reads as macOS: three tiny traffic-light dots placed on the left. The references show Ubuntu/GNOME controls as substantial circular buttons on the **right**, ordered **minimize, maximize, close**.
 2. The current Machines sections start fully closed, showing only a title bar. “Not fully opened by default” means a useful **compact preview**, not zero content.
-3. The Phone Display CTA is currently nested inside the “On Ubuntu Desktop” window. It must be a standalone card **between** the two Machines windows and remain visible even when either window is compact.
+3. The Not-Desk CTA was nested inside the “On Ubuntu Desktop” window. It must be a standalone card **between** the two Machines windows and remain visible even when either window is compact.
 4. The window header is too short and the controls are too small. It looks like decoration attached to a GNOMAD card rather than recognizable GNOME window chrome.
 5. Activity is generically black and uses the same tiny left-side controls. It should read immediately as an Ubuntu Terminal window, while still using real GNOMAD session data.
 6. The visible third tab is currently named “Setup.” In this refresh its user-facing label and screen terminology are **Settings**. Internal enum or route names may remain unchanged if renaming them adds risk.
@@ -106,7 +106,7 @@ The order is non-negotiable:
 
 1. GNOMAD screen header
 2. “Your Machines” Ubuntu window
-3. Phone Display CTA, only for a selected/saved host whose companion is not paired
+3. Not-Desk CTA, only for a selected/saved host whose companion is not paired
 4. “On Ubuntu Desktop” Ubuntu window
 
 The CTA must not be inside either window.
@@ -127,18 +127,18 @@ Compact preview rules:
 - Do not implement compact mode by wrapping a clipped full list in a nested `ScrollView`.
 - Do not hide all content in the default state.
 
-### Phone Display CTA
+### Not-Desk CTA
 
 Show when there is a current saved host and `companionCoordinator.isPaired == false`.
 
 - Position: standalone, full-width card between the two windows, with 16–20 pt vertical separation.
 - It is not another fake window.
 - Lead with the benefit rather than implementation jargon.
-- Suggested copy:
-  - Eyebrow: `PHONE DISPLAY`
-  - Title: `Make Ubuntu fit your phone`
-  - Body: `Pair GNOMAD Host to create a phone-sized Ubuntu display, plus access host apps, Terminal, and Files.`
-  - Button: `Set up Phone Display`
+- Visible copy:
+  - Eyebrow: `NOT-DESK`
+  - Title: `What desk?`
+  - Body: `Pair GNOMAD Host to create a dedicated Ubuntu display for your iPhone, plus access host apps, Terminal, and Files.`
+  - Button: `Set up Not-Desk`
 - The button must open the existing `PairHostView` route/sheet.
 - Use a small phone/display glyph or existing GNOMAD illustration, not a stock marketing image.
 - The CTA must remain visible when either adjacent window is compact.
@@ -211,6 +211,12 @@ Empty state:
 ## Settings tab
 
 The user-facing tab and screen are **Settings**, even if internal symbols remain `SetupScreen` or `.setup`.
+The display-mode row is labeled **Not-Desk**. When available, its subtitle is
+`Creates a dedicated Ubuntu display for this iPhone. Ending the session restores your original display setup.`
+When unavailable, its subtitle is
+`Requires a paired GNOMAD Host with display support. Ordinary mirrored RDP remains available.`
+The unpaired-host row describes pairing as unlocking host apps, terminal, files and Not-Desk.
+These are presentation changes only: keep the existing availability gate and persisted preference.
 
 Every existing top-level group is its own Ubuntu/GNOME-style window:
 
@@ -294,7 +300,7 @@ Provide previews or screenshots at an iPhone portrait size for all of these:
 - [ ] Machines minimize controls are orange and functional.
 - [ ] Both Machines windows show useful content on first appearance while remaining visibly compact.
 - [ ] The default Machines implementation does not use a clipped nested scroll view.
-- [ ] The Phone Display CTA is physically between the two windows and opens Pair Host.
+- [ ] The Not-Desk CTA is physically between the two windows and opens Pair Host.
 - [ ] The CTA disappears after successful pairing.
 - [ ] Activity reads as an Ubuntu Terminal at a glance.
 - [ ] Activity close invokes confirmed clear-history behavior and has the correct accessibility label.

@@ -409,7 +409,7 @@ Regression:
 
 - [ ] Existing RDP/session lifecycle tests pass.
 - [ ] Machine add/edit/delete/connect behavior still works.
-- [ ] Pairing, host apps, Terminal, Files, Phone Display, and display restoration still work.
+- [ ] Pairing, host apps, Terminal, Files, Not-Desk, and display restoration still work.
 - [ ] VoiceOver, Dynamic Type, Reduce Motion, and safe areas remain supported.
 - [ ] Device-only or unverified behavior is reported explicitly.
 
