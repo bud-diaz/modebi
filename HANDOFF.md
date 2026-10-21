@@ -6,6 +6,26 @@
 
 **Next investigation/acceptance:** trace whether this happens for GNOME Dock launches, GNOMAD companion `gtk-launch`, or both; record app/window IDs and selected/focused monitor before and after a fresh launch. Find the smallest GNOME/Wayland-compatible way to target the **newly created window** to `Meta-0` without moving pre-existing windows or changing the physical primary. Test a fresh Files launch from the phone and a companion-launched app, plus mirror mode and a disconnected/reconnected session. Keep any compositor/window-control mutation behind an explicit consent and rollback gate; a hand-built `ApplyMonitorsConfig` call previously crashed GNOME Shell. Do **not** conflate this issue with the still-parked exact-resolution/orientation/scale feature. The dock lifecycle fix is committed but its staged `.deb` has **not** been installed or live-tested yet.
 
+## 2026-10-21 — App Store release workflow (`.github/workflows/release-app-store.yml`): two failures fixed, not yet green
+
+Branch: `claude/github-workflow-failure-wimbsh`. Its first commit (`0236439`) was merged to `main` as PR #4. The second commit (`2decc1d`) is pushed to the branch but **not merged and has no PR yet**. It's a manual `workflow_dispatch` job on `macos-15`; nothing triggers it automatically.
+
+**Run #2 (`39497966661`, `7cd2ed9`):** the job never got a runner (`runner_id: 0`, no logs) and was cancelled ~15 min after queueing. Nothing in the repo caused it. The likely cause was Actions billing or spending limit on this private repo (macOS minutes bill at 10×); it went away by run #3 without any repo change. While reading the workflow, I found a real bug: the "Fetch vendored FreeRDP tree" step asserted `FreeRDP-task02-bounded`. The `freerdp-ios-frameworks-v1` release zip extracts to `FreeRDP-task02-makefiles/{build,client}` (checked by downloading the asset), which matches `apps/ios/project.yml`. Fixed in `0236439`, which also added `timeout-minutes: 60` and dropped the stale "will 404 until the release exists" comment.
+
+**Run #3 (`39502303541`, `52445fb`):** Checkout, XcodeGen, the FreeRDP fetch and `xcodegen generate` all passed. It then failed in "Write App Store Connect API key to a temp file" with `base64: stdin: (null): error decoding base64 input stream`, so the `ASC_API_KEY_P8_BASE64` secret's value is not clean base64. That probably means the raw `.p8` PEM was pasted in, or the value has wrapped lines or CRLF. Fixed in `2decc1d`:
+- The secret is now passed via `env:` instead of being inlined into the script.
+- The step accepts either the raw PEM or base64; whitespace and CR are stripped before decoding.
+- It errors out clearly if `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` or the key secret is empty, or if the result has no `BEGIN PRIVATE KEY` header.
+
+I tested the extracted step script locally on Linux with a throwaway EC key in each form. Raw PEM, single-line base64 and 40-col CRLF-wrapped base64 all wrote a byte-identical key. Garbage, non-key base64 and empty each exit 1 with the intended message. It has **not** been exercised on the macOS runner yet, where BSD `base64 --decode` is used. `python3 scripts/test_certificate_bridge.py` passes.
+
+**Next, locally:**
+1. `git fetch origin && git checkout claude/github-workflow-failure-wimbsh`.
+2. Open a PR for `2decc1d` (or merge it), or dispatch the workflow directly on the branch: Actions → Release to App Store → Run workflow → pick the branch.
+3. If it still fails at the key step, the secret itself is bad. Regenerate it with `base64 -i AuthKey_XXXX.p8 | tr -d '\n'` and replace `ASC_API_KEY_P8_BASE64` (repo Settings → Secrets and variables → Actions).
+4. **Archive, Export IPA and Upload have never run in CI.** Expect the next failures there: automatic signing/provisioning via `-allowProvisioningUpdates` with the ASC API key (the key needs App Manager/Admin role), the bundle ID/team in `project.yml`, `Modebi/ExportOptions.plist` method/teamID, and the build/version number already used in App Store Connect. On failure, the job uploads `archive.log`/`export.log`/`upload.log` as the `release-app-store-logs` artifact.
+5. CI warns that `actions/checkout@v4` and `actions/upload-artifact@v4` target the deprecated Node 20. This is harmless for now; bump them when convenient.
+
 ## 2026-10-20 — Fixed Phone Display geometry (3840x2160 @ 375% scale): implemented, staged, not yet live-tested
 
 Picks up the "Parked, not implemented" exact-resolution/scale feature from the 2026-10-19 entry below, now simplified to a straight landscape 16:9 config (no Portrait Right rotation) since the dock-on-extend fix already lands the dock on the virtual monitor without needing mirror mode. Before writing any code, checked whether the prior `ApplyMonitorsConfig` crash (`signal 11`, 2026-10-20 02:23:05) matches a known, patchable Mutter bug: it doesn't. The closest match, Launchpad #2148655 (SIGSEGV in `meta_logical_monitor_get_layout` on duplicate-EDID monitor hotplug), is a different trigger and is already fixed in potna's installed `mutter 50.1-0ubuntu2.2` (fix landed in `50.1-0ubuntu2.1`). The likely cause remains a malformed hand-rolled D-Bus payload, not an upstream defect — consistent with `docs/phone-display-geometry-investigation.md`'s own conclusion to use `gdctl` with `--verify` first.
