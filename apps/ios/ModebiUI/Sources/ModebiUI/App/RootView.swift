@@ -7,9 +7,13 @@ public struct RootView: View {
   @Environment(ModebiAppState.self) private var appState
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var privacy: GnomadPrivacyController
+  @State private var privacyWindow: GnomadPrivacyWindow
 
-  public init() {
+  @MainActor public init(privacyController: GnomadPrivacyController = GnomadPrivacyController()) {
     GnomadFonts.registerIfNeeded()
+    _privacy = State(initialValue: privacyController)
+    _privacyWindow = State(initialValue: GnomadPrivacyWindow(privacy: privacyController))
   }
 
   public var body: some View {
@@ -27,7 +31,18 @@ public struct RootView: View {
         dashboard
           .transition(.opacity)
       }
+      if privacy.isShieldVisible {
+        PrivacyShieldView().zIndex(100)
+      }
     }
+    .environment(privacy)
+    .background(PrivacyWindowAnchor { scene in privacyWindow.attach(scene) })
+    .onAppear {
+      privacy.sceneDidChange(isActive: scenePhase == .active, isBackground: scenePhase == .background)
+      privacyWindow.refresh()
+    }
+    .onDisappear { privacyWindow.detach() }
+    .onChange(of: privacy.isShieldVisible) { _, _ in privacyWindow.refresh() }
     .animation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard, value: appState.connectionFlow == nil)
     .preferredColorScheme(.dark)
     .tint(GnomadPalette.primary)
@@ -44,6 +59,8 @@ public struct RootView: View {
       await appState.refreshReachability()
     }
     .onChange(of: scenePhase) { _, newPhase in
+      privacy.sceneDidChange(isActive: newPhase == .active, isBackground: newPhase == .background)
+      privacyWindow.refresh()
       if newPhase == .background {
         // Without a background-task assertion, this Task has no
         // guaranteed execution time once the scene actually backgrounds --
@@ -118,7 +135,10 @@ public struct RootView: View {
   private var selectedTabBinding: Binding<ModebiTab> {
     Binding(
       get: { appState.selectedTab },
-      set: { appState.selectedTab = $0 }
+      set: {
+        if $0 != .machines { privacy.concealEndpoints() }
+        appState.selectedTab = $0
+      }
     )
   }
 }

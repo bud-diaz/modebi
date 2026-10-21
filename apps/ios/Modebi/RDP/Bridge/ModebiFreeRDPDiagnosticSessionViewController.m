@@ -1,6 +1,7 @@
 #import "ModebiFreeRDPDiagnosticSessionViewController.h"
 
 #import "ModebiGnomadGlass.h"
+#import "ModebiNodeGeometry.h"
 #import "RDPSession.h"
 #import "RDPKeyboard.h"
 
@@ -22,13 +23,9 @@
 {
 	UIView *_modebiControlBar; // the collapsed GNOMAD Node (54pt circle)
 	UIButton *_modebiNodeButton;
-	UIView *_modebiNodePanel; // expanded Node menu
-	UIScrollView *_modebiNodeScroll;
+	UIView *_modebiNodePanel; // transparent icon container
+	NSArray *_modebiNodeIcons;
 	UIControl *_modebiNodeCatcher; // swallows + dismisses outside taps while expanded
-	UIButton *_modebiNodeCloseButton;
-	UIButton *_modebiKeysChip;
-	UILabel *_modebiKeyboardRowDetailLabel;
-	UILabel *_modebiModeRowDetailLabel;
 	UIView *_modebiNegotiationOverlay;
 	UILabel *_modebiNegotiationLabel;
 	UILabel *_modebiNegotiationDetail;
@@ -40,10 +37,12 @@
 	CGPoint _modebiControlBarCenter; // CGPointZero until dragged or restored for this orientation
 	CGPoint _modebiPanStartCenter;
 	CGFloat _modebiKeyboardHeight; // 0 while the system keyboard is hidden
-	CGFloat _modebiNodeContentHeight;
+
 	BOOL _modebiNodeExpanded;
 	BOOL _modebiNodeLayoutKnown;
 	BOOL _modebiNodeLandscape;
+	CGSize _modebiLastViewSize;
+	UIEdgeInsets _modebiLastSafeInsets;
 	BOOL _modebiUtilityPadVisible;
 	BOOL _modebiTerminal;
 	BOOL _modebiFirstFrameSeen;
@@ -332,6 +331,8 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 // Input mode picker (spec 10.3/11.2): explicit, never an automatic switch.
 - (void)modebiTapModeButton:(id)sender
 {
+	CGRect sourceRect = [sender isKindOfClass:[UIView class]]
+		? [(UIView *)sender convertRect:[(UIView *)sender bounds] toView:self.view] : _modebiControlBar.frame;
 	[self modebiSetNodeExpanded:NO];
 	UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Input Mode"
 	                                                                message:[self modebiModeStatusLine]
@@ -363,8 +364,8 @@ static NSString *ModebiNegotiationLine(RDPSession *session)
 	[sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
 	// Action sheets need a source for their popover anchor on iPad.
-	sheet.popoverPresentationController.sourceView = _modebiControlBar;
-	sheet.popoverPresentationController.sourceRect = _modebiControlBar.bounds;
+	sheet.popoverPresentationController.sourceView = self.view;
+	sheet.popoverPresentationController.sourceRect = sourceRect;
 	[self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -517,8 +518,6 @@ static NSString *ModebiNodePositionDefaultsKey(CGSize bounds)
 
 static const CGFloat kModebiNodeDiameter = 54.0;
 static const CGFloat kModebiNodeEdgeClearance = 8.0;
-static const CGFloat kModebiNodeRowHeight = 50.0;
-static const CGFloat kModebiNodeHeaderHeight = 44.0;
 // Tag for the glass subview `modebiOverlayButtonWithTitle:action:` inserts,
 // so `modebiSetUtilityModifierButton:active:` can hide it and reveal the
 // flat active-highlight color underneath -- outside the 0/1001-1003 range
@@ -598,263 +597,127 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 
 #pragma mark Expanded Node panel
 
-// One menu row: 32pt icon tile, title + secondary line, optional chevron.
-// Rows are plain custom buttons so VoiceOver reads them as buttons with
-// their title and detail combined.
-- (UIButton *)modebiNodeRowWithSymbol:(NSString *)symbol
-                                title:(NSString *)title
-                               detail:(NSString *)detail
-                                 tint:(UIColor *)tint
-                              chevron:(BOOL)chevron
-                               action:(SEL)action
-                          detailLabel:(UILabel **)detailLabelOut
+
+// The usable rectangle is the measured viewport, including notch/home-indicator
+// and keyboard exclusions. The geometry module owns all eight dock placements.
+- (MBRect)modebiNodeSafeRect
 {
-	CGFloat width = [_modebiNodePanel bounds].size.width - 20.0;
-	UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
-	[row setFrame:CGRectMake(10.0, 0, width, kModebiNodeRowHeight)];
-	[[row layer] setCornerRadius:12.0];
-	[row addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-	[row addTarget:self action:@selector(modebiNodeRowHighlight:) forControlEvents:(UIControlEventTouchDown | UIControlEventTouchDragEnter)];
-	[row addTarget:self action:@selector(modebiNodeRowUnhighlight:)
-	    forControlEvents:(UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit)];
-
-	UIView *tile = [[UIView alloc] initWithFrame:CGRectMake(6.0, (kModebiNodeRowHeight - 32.0) / 2.0, 32.0, 32.0)];
-	[tile setBackgroundColor:ModebiGnomadColor(0x191322, 1.0)];
-	[[tile layer] setCornerRadius:10.0];
-	[tile setUserInteractionEnabled:NO];
-	UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
-	UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:config]];
-	[icon setTintColor:tint];
-	[icon setContentMode:UIViewContentModeCenter];
-	[icon setFrame:[tile bounds]];
-	[tile addSubview:icon];
-	[icon release];
-	[row addSubview:tile];
-	[tile release];
-
-	CGFloat textX = 50.0;
-	CGFloat textWidth = width - textX - (chevron ? 28.0 : 8.0);
-	UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, detail ? 7.0 : 0, textWidth, detail ? 20.0 : kModebiNodeRowHeight)];
-	[titleLabel setText:title];
-	[titleLabel setFont:ModebiGnomadUIFont(15, UIFontWeightSemibold)];
-	[titleLabel setTextColor:([tint isEqual:ModebiGnomadRoseColor()] ? tint : ModebiGnomadIvoryColor())];
-	[titleLabel setUserInteractionEnabled:NO];
-	[row addSubview:titleLabel];
-	[titleLabel release];
-
-	if (detail) {
-		UILabel *detailLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, 27.0, textWidth, 16.0)];
-		[detailLabel setText:detail];
-		[detailLabel setFont:ModebiGnomadMonoFont(11, NO)];
-		[detailLabel setTextColor:ModebiGnomadColor(0xA99CB9, 1.0)];
-		[detailLabel setAdjustsFontSizeToFitWidth:YES];
-		[detailLabel setMinimumScaleFactor:0.8];
-		[detailLabel setUserInteractionEnabled:NO];
-		[row addSubview:detailLabel];
-		if (detailLabelOut) *detailLabelOut = detailLabel;
-		[detailLabel release];
-	}
-
-	if (chevron) {
-		UIImageView *chevronView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
-		[chevronView setTintColor:ModebiGnomadColor(0xA99CB9, 1.0)];
-		[chevronView setContentMode:UIViewContentModeCenter];
-		[chevronView setFrame:CGRectMake(width - 26.0, 0, 20.0, kModebiNodeRowHeight)];
-		[chevronView setUserInteractionEnabled:NO];
-		[row addSubview:chevronView];
-		[chevronView release];
-	}
-
-	[row setIsAccessibilityElement:YES];
-	[row setAccessibilityTraits:UIAccessibilityTraitButton];
-	[row setAccessibilityLabel:detail ? [NSString stringWithFormat:@"%@, %@", title, detail] : title];
-	return row;
+	UIEdgeInsets insets = self.view.safeAreaInsets;
+	CGFloat bottom = MAX(insets.bottom, _modebiKeyboardHeight);
+	return MBRectMake(insets.left + 8, insets.top + 8,
+	                  MAX(0, self.view.bounds.size.width - insets.left - insets.right - 16),
+	                  MAX(0, self.view.bounds.size.height - insets.top - bottom - 16));
 }
 
-- (void)modebiNodeRowHighlight:(UIButton *)row
+- (UIButton *)modebiNodeIcon:(NSString *)symbol label:(NSString *)label action:(SEL)action
 {
-	[row setBackgroundColor:ModebiGnomadColor(0xB6A3E3, 0.12)];
+	UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+	[button setFrame:CGRectMake(0, 0, 44, 44)];
+	[button setBackgroundColor:ModebiGnomadColor(0x191322, 1.0)];
+	button.layer.cornerRadius = 12;
+	button.layer.borderWidth = 1;
+	button.layer.borderColor = [ModebiGnomadColor(0xB6A3E3, 0.55) CGColor];
+	button.layer.shadowColor = [UIColor blackColor].CGColor;
+	button.layer.shadowOpacity = 0.45;
+	button.layer.shadowRadius = 5;
+	button.layer.shadowOffset = CGSizeMake(0, 3);
+	UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
+	[button setImage:[UIImage systemImageNamed:symbol withConfiguration:config] forState:UIControlStateNormal];
+	[button setTintColor:[label isEqualToString:@"Disconnect"] ? ModebiGnomadRoseColor() : ModebiGnomadIvoryColor()];
+	[button setAccessibilityLabel:label];
+	[button setAccessibilityTraits:UIAccessibilityTraitButton];
+	[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	[button addTarget:self action:@selector(modebiNodeIconPressed:) forControlEvents:UIControlEventTouchDown];
+	[button addTarget:self action:@selector(modebiNodeIconReleased:)
+	   forControlEvents:(UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit)];
+	return button;
 }
 
-- (void)modebiNodeRowUnhighlight:(UIButton *)row
+- (void)modebiNodeIconPressed:(UIButton *)button
 {
-	[row setBackgroundColor:[UIColor clearColor]];
+	[button setAlpha:0.78];
+	if (!UIAccessibilityIsReduceMotionEnabled()) button.transform = CGAffineTransformMakeScale(0.94, 0.94);
 }
 
-// Panel (spec 11.1): #241B31 at 97%, 20pt radius, 40% lavender rim, six rows
-// in the spec's exact order. A transparent catcher sits behind it: a tap
-// outside dismisses and is swallowed, so nothing leaks to the remote desktop
-// while the menu is open (spec 11.3).
+- (void)modebiNodeIconReleased:(UIButton *)button
+{
+	[button setAlpha:1.0];
+	button.transform = CGAffineTransformIdentity;
+}
+
 - (void)modebiInstallNodePanel
 {
-	_modebiNodeCatcher = [[UIControl alloc] initWithFrame:[self.view bounds]];
-	[_modebiNodeCatcher setAutoresizingMask:(UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight)];
-	[_modebiNodeCatcher setBackgroundColor:ModebiGnomadColor(0x0C0814, 0.28)];
-	[_modebiNodeCatcher setAlpha:0.0];
-	[_modebiNodeCatcher setHidden:YES];
-	[_modebiNodeCatcher setIsAccessibilityElement:YES];
-	[_modebiNodeCatcher setAccessibilityLabel:@"Close GNOMAD controls"];
+	_modebiNodeCatcher = [[UIControl alloc] initWithFrame:self.view.bounds];
+	_modebiNodeCatcher.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	_modebiNodeCatcher.hidden = YES;
 	[_modebiNodeCatcher addTarget:self action:@selector(modebiCollapseNode:) forControlEvents:UIControlEventTouchUpInside];
 	[self.view addSubview:_modebiNodeCatcher];
-
-	CGFloat width = [self modebiNodePanelWidth];
-	_modebiNodePanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 100)];
-	[_modebiNodePanel addSubview:ModebiGnomadGlassView([_modebiNodePanel bounds], ModebiGnomadGlassTintPlum, 20.0)];
-	CALayer *layer = [_modebiNodePanel layer];
-	[layer setCornerRadius:20.0];
-	[layer setBorderWidth:1.0];
-	[layer setBorderColor:[ModebiGnomadColor(0xB6A3E3, 0.4) CGColor]];
-	[layer setShadowColor:[[UIColor blackColor] CGColor]];
-	[layer setShadowOpacity:0.5];
-	[layer setShadowRadius:15.0];
-	[layer setShadowOffset:CGSizeMake(0, 12)];
-	[_modebiNodePanel setHidden:YES];
-	[_modebiNodePanel setAccessibilityViewIsModal:YES];
-
-	UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(modebiCollapseNode:)];
-	[swipe setDirection:UISwipeGestureRecognizerDirectionDown];
-	[_modebiNodePanel addGestureRecognizer:swipe];
-	[swipe release];
-
-	// Header: small mono brand label at left, 44pt close target at right --
-	// above the rows, never overlapping them.
-	UILabel *header = [[UILabel alloc] initWithFrame:CGRectMake(18.0, 8.0, width - 80.0, kModebiNodeHeaderHeight - 8.0)];
-	[header setText:@"GNOMAD"];
-	[header setFont:ModebiGnomadMonoFont(11, YES)];
-	[header setTextColor:ModebiGnomadColor(0xC8BDD8, 1.0)];
-	[header setAccessibilityTraits:UIAccessibilityTraitHeader];
-	[_modebiNodePanel addSubview:header];
-	[header release];
-
-	_modebiNodeCloseButton = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
-	UIImageSymbolConfiguration *closeConfig = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightBold];
-	[_modebiNodeCloseButton setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:closeConfig] forState:UIControlStateNormal];
-	[_modebiNodeCloseButton setTintColor:ModebiGnomadIvoryColor()];
-	[_modebiNodeCloseButton setFrame:CGRectMake(width - 48.0, 4.0, 44.0, 44.0)];
-	[_modebiNodeCloseButton setAccessibilityLabel:@"Close"];
-	[_modebiNodeCloseButton addTarget:self action:@selector(modebiCollapseNode:) forControlEvents:UIControlEventTouchUpInside];
-	[_modebiNodePanel addSubview:_modebiNodeCloseButton];
-
-	_modebiNodeScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, kModebiNodeHeaderHeight, width, 100)];
-	[_modebiNodeScroll setShowsVerticalScrollIndicator:YES];
-	[_modebiNodeScroll setAlwaysBounceVertical:NO];
-	[_modebiNodePanel addSubview:_modebiNodeScroll];
-
-	UILabel *keyboardDetail = nil;
-	UILabel *modeDetail = nil;
-	NSArray *rows = @[
-		[self modebiNodeRowWithSymbol:@"macwindow.on.rectangle" title:@"Desktop" detail:@"Overview & windows"
-		                         tint:ModebiGnomadLavenderColor() chevron:NO action:@selector(modebiNodeDesktopTapped:) detailLabel:NULL],
-		[self modebiNodeRowWithSymbol:@"keyboard" title:@"Keyboard" detail:[self modebiKeyboardRowDetail]
-		                         tint:ModebiGnomadLavenderColor() chevron:NO action:@selector(modebiNodeKeyboardTapped:) detailLabel:&keyboardDetail],
-		[self modebiNodeRowWithSymbol:@"hand.tap" title:@"Input Mode" detail:[self modebiModeRowDetail]
-		                         tint:ModebiGnomadLavenderColor() chevron:YES action:@selector(modebiTapModeButton:) detailLabel:&modeDetail],
-		[self modebiNodeRowWithSymbol:@"display" title:@"Display" detail:@"Resolution & scaling"
-		                         tint:ModebiGnomadLavenderColor() chevron:YES action:@selector(modebiNodeDisplayTapped:) detailLabel:NULL],
-		[self modebiNodeRowWithSymbol:@"info.circle" title:@"Session" detail:@"Connection info"
-		                         tint:ModebiGnomadLavenderColor() chevron:YES action:@selector(modebiNodeSessionTapped:) detailLabel:NULL],
-		[self modebiNodeRowWithSymbol:@"rectangle.portrait.and.arrow.right" title:@"Disconnect" detail:nil
-		                         tint:ModebiGnomadRoseColor() chevron:NO action:@selector(modebiNodeDisconnectTapped:) detailLabel:NULL],
-	];
-	_modebiKeyboardRowDetailLabel = [keyboardDetail retain];
-	_modebiModeRowDetailLabel = [modeDetail retain];
-
-	CGFloat y = 0;
-	for (NSUInteger index = 0; index < [rows count]; index++) {
-		UIButton *row = [rows objectAtIndex:index];
-		CGRect frame = [row frame];
-		frame.origin.y = y;
-		[row setFrame:frame];
-		[_modebiNodeScroll addSubview:row];
-		y += kModebiNodeRowHeight;
-		if (index + 1 < [rows count]) {
-			UIView *separator = [[UIView alloc] initWithFrame:CGRectMake(60.0, y - 0.5, width - 76.0, 1.0)];
-			[separator setBackgroundColor:ModebiGnomadColor(0xB6A3E3, 0.18)];
-			[separator setUserInteractionEnabled:NO];
-			[_modebiNodeScroll addSubview:separator];
-			[separator release];
-		}
-	}
-	// "Keys" chip on the Keyboard row opens the existing utility key pad
-	// (Esc/Tab/Enter, Ctrl/Alt/Shift, Ctrl+Alt+Del, arrows), which the spec's
-	// six-row menu has no slot for but which must not be lost.
-	UIButton *keyboardRow = [rows objectAtIndex:1];
-	_modebiKeysChip = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
-	[_modebiKeysChip setTitle:@"Keys" forState:UIControlStateNormal];
-	[[_modebiKeysChip titleLabel] setFont:ModebiGnomadMonoFont(11, YES)];
-	[_modebiKeysChip setTitleColor:ModebiGnomadIvoryColor() forState:UIControlStateNormal];
-	[_modebiKeysChip setBackgroundColor:ModebiGnomadSurfaceColor()];
-	[[_modebiKeysChip layer] setCornerRadius:10.0];
-	[[_modebiKeysChip layer] setBorderWidth:1.0];
-	[[_modebiKeysChip layer] setBorderColor:[ModebiGnomadColor(0xB6A3E3, 0.5) CGColor]];
-	CGFloat rowWidth = [keyboardRow bounds].size.width;
-	[_modebiKeysChip setFrame:CGRectMake(rowWidth - 58.0, (kModebiNodeRowHeight - 32.0) / 2.0, 52.0, 32.0)];
-	[_modebiKeysChip setAccessibilityLabel:@"Utility keys"];
-	[_modebiKeysChip addTarget:self action:@selector(modebiToggleUtilityPad:) forControlEvents:UIControlEventTouchUpInside];
-	[keyboardRow addSubview:_modebiKeysChip];
-
-	_modebiNodeContentHeight = y + 8.0;
-	[_modebiNodeScroll setContentSize:CGSizeMake(width, _modebiNodeContentHeight)];
+	_modebiNodePanel = [[UIControl alloc] initWithFrame:self.view.bounds];
+	_modebiNodePanel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	_modebiNodePanel.backgroundColor = [UIColor clearColor];
+	_modebiNodePanel.hidden = YES;
+	_modebiNodePanel.accessibilityViewIsModal = YES;
+	[(UIControl *)_modebiNodePanel addTarget:self action:@selector(modebiCollapseNode:) forControlEvents:UIControlEventTouchUpInside];
+	UIButton *desktop = [self modebiNodeIcon:@"macwindow.on.rectangle" label:@"Desktop" action:@selector(modebiNodeDesktopTapped:)];
+	UIButton *keyboard = [self modebiNodeIcon:@"keyboard" label:@"Keyboard" action:@selector(modebiNodeKeyboardTapped:)];
+	UIButton *input = [self modebiNodeIcon:@"hand.tap" label:@"Input mode" action:@selector(modebiTapModeButton:)];
+	UIButton *display = [self modebiNodeIcon:@"display" label:@"Display" action:@selector(modebiNodeDisplayTapped:)];
+	UIButton *session = [self modebiNodeIcon:@"info.circle" label:@"Session" action:@selector(modebiNodeSessionTapped:)];
+	UIButton *disconnect = [self modebiNodeIcon:@"rectangle.portrait.and.arrow.right" label:@"Disconnect" action:@selector(modebiNodeDisconnectTapped:)];
+	[keyboard setAccessibilityHint:@"Double tap to toggle the iOS keyboard. Utility keys are available as a custom action."];
+	[input setAccessibilityHint:@"Opens the input mode picker."];
+	[display setAccessibilityHint:@"Opens display information."];
+	[session setAccessibilityHint:@"Opens session information."];
+	[disconnect setAccessibilityHint:@"Opens a disconnect confirmation."];
+	[disconnect setAccessibilityTraits:UIAccessibilityTraitButton];
+	disconnect.layer.borderColor = [ModebiGnomadRoseColor() CGColor];
+	UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(modebiKeyboardIconLongPressed:)];
+	[keyboard addGestureRecognizer:press];
+	[press release];
+	UIAccessibilityCustomAction *keys = [[UIAccessibilityCustomAction alloc] initWithName:@"Utility keys" target:self selector:@selector(modebiKeyboardUtilityAccessibilityAction:)];
+	[keyboard setAccessibilityCustomActions:@[keys]];
+	[keys release];
+	_modebiNodeIcons = [@[desktop, keyboard, input, display, session, disconnect] retain];
+	for (UIButton *icon in _modebiNodeIcons) [_modebiNodePanel addSubview:icon];
 	[self.view addSubview:_modebiNodePanel];
 }
 
-- (CGFloat)modebiNodePanelWidth
+- (void)modebiKeyboardIconLongPressed:(UILongPressGestureRecognizer *)press
 {
-	UIEdgeInsets insets = self.view.safeAreaInsets;
-	CGFloat usable = self.view.bounds.size.width - insets.left - insets.right;
-	return MAX(200.0, MIN(264.0, usable - 32.0));
+	if (press.state != UIGestureRecognizerStateBegan) return;
+	UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+	[feedback impactOccurred];
+	[feedback release];
+	[self modebiToggleUtilityPad:nil];
 }
 
-- (NSString *)modebiKeyboardRowDetail
+- (BOOL)modebiKeyboardUtilityAccessibilityAction:(UIAccessibilityCustomAction *)action
 {
-	return [self isKeyboardActive] ? @"Hide iOS keyboard" : @"Show iOS keyboard";
+	[self modebiToggleUtilityPad:nil];
+	return YES;
 }
 
 - (void)modebiSyncNodeRowDetails
 {
-	[_modebiKeyboardRowDetailLabel setText:[self modebiKeyboardRowDetail]];
-	[_modebiModeRowDetailLabel setText:[self modebiModeRowDetail]];
+	if ([_modebiNodeIcons count] != 6) return;
+	UIButton *keyboard = [_modebiNodeIcons objectAtIndex:1];
+	UIButton *input = [_modebiNodeIcons objectAtIndex:2];
+	keyboard.accessibilityValue = [self isKeyboardActive] ? @"shown" : @"hidden";
+	input.accessibilityValue = [self modebiModeRowDetail];
+	keyboard.layer.borderColor = [( [self isKeyboardActive] ? ModebiGnomadTangerineColor() : ModebiGnomadLavenderColor()) CGColor];
+	input.layer.borderColor = [(self.modebiInputMode == ModebiInputModeMouseCompatibility ? ModebiGnomadTangerineColor() : ModebiGnomadLavenderColor()) CGColor];
 }
 
-// Anchored next to the Node, flipping left/right and up/down to stay inside
-// the safe viewport (spec 11.1); height never exceeds usableHeight - 24 and
-// the rows scroll internally if needed.
-- (void)modebiPositionNodePanel
+- (BOOL)modebiPositionNodePanel
 {
-	if (!_modebiNodePanel) return;
-	UIEdgeInsets insets = self.view.safeAreaInsets;
-	CGSize bounds = self.view.bounds.size;
-	CGFloat bottomInset = MAX(insets.bottom, _modebiKeyboardHeight);
-	CGFloat top = insets.top + kModebiNodeEdgeClearance;
-	CGFloat bottom = bounds.height - bottomInset - kModebiNodeEdgeClearance;
-	CGFloat left = insets.left + kModebiNodeEdgeClearance;
-	CGFloat right = bounds.width - insets.right - kModebiNodeEdgeClearance;
-
-	// Rows were laid out at install time for this width (it only differs
-	// from `-modebiNodePanelWidth` on screens narrower than any iPhone).
-	CGFloat width = [_modebiNodePanel bounds].size.width;
-	CGFloat height = MIN(kModebiNodeHeaderHeight + _modebiNodeContentHeight, MAX(120.0, bottom - top - 16.0));
-	CGRect node = [_modebiControlBar frame];
-	CGFloat gap = 10.0;
-
-	CGFloat x = (CGRectGetMidX(node) > bounds.width / 2.0) ? CGRectGetMaxX(node) - width : CGRectGetMinX(node);
-	x = MIN(MAX(x, left), MAX(left, right - width));
-
-	CGFloat y = CGRectGetMinY(node) - gap - height;
-	if (y < top) {
-		CGFloat below = CGRectGetMaxY(node) + gap;
-		y = (below + height <= bottom) ? below : MAX(top, bottom - height);
+	if (!_modebiNodePanel) return NO;
+	MBNodeLayout layout = MBNodeCompute([self modebiNodeSafeRect], MBPointMake(_modebiControlBar.center.x, _modebiControlBar.center.y));
+	if (!layout.fits) return NO;
+	for (NSUInteger i = 0; i < 6; ++i) {
+		MBRect b = layout.buttons[i];
+		[[_modebiNodeIcons objectAtIndex:i] setFrame:CGRectMake(b.x, b.y, b.width, b.height)];
 	}
-
-	// Anchor toward the Node so the expansion grows out of it. Set through
-	// bounds + center (never frame) so this stays correct mid-animation while
-	// a scale transform is applied.
-	CGPoint anchor = CGPointMake(MIN(MAX((CGRectGetMidX(node) - x) / width, 0.0), 1.0),
-	                             MIN(MAX((CGRectGetMidY(node) - y) / height, 0.0), 1.0));
-	[[_modebiNodePanel layer] setAnchorPoint:anchor];
-	[_modebiNodePanel setBounds:CGRectMake(0, 0, width, height)];
-	[_modebiNodePanel setCenter:CGPointMake(x + anchor.x * width, y + anchor.y * height)];
-	[_modebiNodeScroll setFrame:CGRectMake(0, kModebiNodeHeaderHeight, width, height - kModebiNodeHeaderHeight)];
+	return YES;
 }
 
 - (void)modebiToggleNode:(id)sender
@@ -871,10 +734,10 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 {
 	if (_modebiNodeExpanded == expanded) return;
 	[self modebiStopBarAnimations];
+	if (expanded && ![self modebiPositionNodePanel]) return;
 	_modebiNodeExpanded = expanded;
 	if (expanded && _modebiUtilityPadVisible) [self modebiSetUtilityPadVisible:NO];
 	[self modebiSyncNodeRowDetails];
-	[self modebiPositionNodePanel];
 
 	// Active rim while open (spec 10.4: optional narrow tangerine rim).
 	CALayer *nodeLayer = [_modebiControlBar layer];
@@ -890,7 +753,10 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 		[self.view bringSubviewToFront:_modebiNodePanel];
 		[self.view bringSubviewToFront:_modebiControlBar];
 		[_modebiNodePanel setAlpha:0.0];
-		[_modebiNodePanel setTransform:reduceMotion ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.92, 0.92)];
+		for (UIButton *icon in _modebiNodeIcons) {
+			CGPoint delta = CGPointMake(_modebiControlBar.center.x - icon.center.x, _modebiControlBar.center.y - icon.center.y);
+			icon.transform = reduceMotion ? CGAffineTransformIdentity : CGAffineTransformMakeTranslation(delta.x, delta.y);
+		}
 	}
 	id<UITimingCurveProvider> timing = reduceMotion
 		? [[[UICubicTimingParameters alloc] initWithAnimationCurve:UIViewAnimationCurveEaseOut] autorelease]
@@ -899,8 +765,7 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	[_modebiBarAnimator addAnimations:^{
 		[_modebiNodePanel setAlpha:expanded ? 1.0 : 0.0];
 		[_modebiNodeCatcher setAlpha:expanded ? 1.0 : 0.0];
-		if (!reduceMotion)
-			[_modebiNodePanel setTransform:expanded ? CGAffineTransformIdentity : CGAffineTransformMakeScale(0.92, 0.92)];
+		for (UIButton *icon in _modebiNodeIcons) icon.transform = CGAffineTransformIdentity;
 	}];
 	[_modebiBarAnimator addCompletion:^(UIViewAnimatingPosition position) {
 		if (!_modebiNodeExpanded) {
@@ -908,7 +773,6 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 			// above the session view keeps intercepting touches.
 			[_modebiNodePanel setHidden:YES];
 			[_modebiNodeCatcher setHidden:YES];
-			[_modebiNodePanel setTransform:CGAffineTransformIdentity];
 		}
 		[_modebiBarAnimator release];
 		_modebiBarAnimator = nil;
@@ -917,6 +781,8 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 		// Stop intercepting right away rather than after the fade.
 		[_modebiNodeCatcher setUserInteractionEnabled:NO];
 		[_modebiNodePanel setUserInteractionEnabled:NO];
+		[_modebiNodePanel setHidden:YES];
+		[_modebiNodeCatcher setHidden:YES];
 	} else {
 		[_modebiNodeCatcher setUserInteractionEnabled:YES];
 		[_modebiNodePanel setUserInteractionEnabled:YES];
@@ -974,6 +840,8 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 
 - (void)modebiNodeDisplayTapped:(id)sender
 {
+	CGRect sourceRect = [sender isKindOfClass:[UIView class]]
+		? [(UIView *)sender convertRect:[(UIView *)sender bounds] toView:self.view] : _modebiControlBar.frame;
 	[self modebiSetNodeExpanded:NO];
 	UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Display"
 	                                                                message:[self modebiDisplayDetailLine]
@@ -987,8 +855,8 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 		[sheet addAction:action];
 	}
 	[sheet addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleCancel handler:nil]];
-	sheet.popoverPresentationController.sourceView = _modebiControlBar;
-	sheet.popoverPresentationController.sourceRect = _modebiControlBar.bounds;
+	sheet.popoverPresentationController.sourceView = self.view;
+	sheet.popoverPresentationController.sourceRect = sourceRect;
 	[self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -1273,6 +1141,10 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	UIEdgeInsets insets = self.view.safeAreaInsets;
 	CGFloat bottomInset = MAX(insets.bottom, _modebiKeyboardHeight);
 	CGFloat gap = 12.0;
+	CGFloat availableWidth = self.view.bounds.size.width - insets.left - insets.right - 2 * kModebiNodeEdgeClearance;
+	CGFloat scale = MIN(1.0, availableWidth / MAX(panelSize.width, 1.0));
+	_modebiUtilityPad.transform = CGAffineTransformMakeScale(scale, scale);
+	panelSize = _modebiUtilityPad.frame.size;
 
 	CGFloat x = CGRectGetMidX(_modebiControlBar.frame) - panelSize.width / 2.0;
 	CGFloat minX = insets.left + kModebiNodeEdgeClearance;
@@ -1280,10 +1152,13 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	x = MIN(MAX(x, minX), MAX(minX, maxX));
 
 	CGFloat y = CGRectGetMinY(_modebiControlBar.frame) - gap - panelSize.height;
-	if (y < insets.top)
-		y = MIN(CGRectGetMaxY(_modebiControlBar.frame) + gap, self.view.bounds.size.height - bottomInset - panelSize.height);
+	if (y < insets.top + kModebiNodeEdgeClearance)
+		y = CGRectGetMaxY(_modebiControlBar.frame) + gap;
+	y = MIN(MAX(y, insets.top + kModebiNodeEdgeClearance),
+	        MAX(insets.top + kModebiNodeEdgeClearance,
+	            self.view.bounds.size.height - bottomInset - kModebiNodeEdgeClearance - panelSize.height));
 
-	[_modebiUtilityPad setFrame:CGRectMake(x, y, panelSize.width, panelSize.height)];
+	[_modebiUtilityPad setCenter:CGPointMake(x + panelSize.width / 2, y + panelSize.height / 2)];
 }
 
 // Re-clamps the Node above the keyboard (or lets it fall back down once the
@@ -1312,11 +1187,12 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	NSNumber *durationValue = [[notification userInfo] objectForKey:UIKeyboardAnimationDurationUserInfoKey];
 	NSTimeInterval duration = durationValue ? [durationValue doubleValue] : 0.25;
 	[self modebiSyncNodeRowDetails];
+	if (_modebiNodeExpanded) [self modebiSetNodeExpanded:NO];
 	[UIView animateWithDuration:duration
 	                 animations:^{
 	                   [self modebiPositionControlBar];
 	                   [self modebiPositionUtilityPad];
-	                   if (_modebiNodeExpanded) [self modebiPositionNodePanel];
+
 	                 }];
 }
 
@@ -1354,9 +1230,8 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 		CGPoint velocity = recognizer.state == UIGestureRecognizerStateCancelled ? CGPointZero : [recognizer velocityInView:self.view];
 		CGFloat projectedX = _modebiControlBar.center.x + (velocity.x / 1000.0) * 0.998 / (1.0 - 0.998);
 		CGFloat projectedY = _modebiControlBar.center.y + (velocity.y / 1000.0) * 0.998 / (1.0 - 0.998) * 0.25;
-		CGPoint left = [self modebiClampedControlBarCenter:CGPointMake(-CGFLOAT_MAX, projectedY)];
-		CGPoint right = [self modebiClampedControlBarCenter:CGPointMake(CGFLOAT_MAX, projectedY)];
-		CGPoint target = fabs(projectedX - left.x) <= fabs(projectedX - right.x) ? left : right;
+		MBNodeLayout dock = MBNodeCompute([self modebiNodeSafeRect], MBPointMake(projectedX, projectedY));
+		CGPoint target = [self modebiClampedControlBarCenter:CGPointMake(dock.center.x, dock.center.y)];
 		CGPoint start = _modebiControlBar.center;
 		_modebiControlBarCenter = target;
 		[self modebiPersistNodeCenter:target];
@@ -1400,14 +1275,22 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	// Orientation changed: switch to that orientation's persisted position.
 	CGSize bounds = self.view.bounds.size;
 	BOOL landscape = bounds.width > bounds.height;
+	UIEdgeInsets safeInsets = self.view.safeAreaInsets;
+	if (_modebiNodeLayoutKnown && (!CGSizeEqualToSize(bounds, _modebiLastViewSize) ||
+	                              !UIEdgeInsetsEqualToEdgeInsets(safeInsets, _modebiLastSafeInsets))) {
+		if (_modebiNodeExpanded) [self modebiSetNodeExpanded:NO];
+	}
+	_modebiLastViewSize = bounds;
+	_modebiLastSafeInsets = safeInsets;
 	if (!_modebiNodeLayoutKnown || landscape != _modebiNodeLandscape) {
+		if (_modebiNodeExpanded) [self modebiSetNodeExpanded:NO];
 		_modebiNodeLayoutKnown = YES;
 		_modebiNodeLandscape = landscape;
 		[self modebiLoadPersistedNodeCenter];
 	}
 	[self modebiPositionControlBar];
 	[self modebiPositionUtilityPad];
-	if (_modebiNodeExpanded) [self modebiPositionNodePanel];
+	if (_modebiNodeExpanded && ![self modebiPositionNodePanel]) [self modebiSetNodeExpanded:NO];
 }
 
 - (void)dealloc
@@ -1418,12 +1301,8 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	[_modebiNodeButton release];
 	[_modebiControlBar release];
 	[_modebiNodePanel release];
-	[_modebiNodeScroll release];
+	[_modebiNodeIcons release];
 	[_modebiNodeCatcher release];
-	[_modebiNodeCloseButton release];
-	[_modebiKeysChip release];
-	[_modebiKeyboardRowDetailLabel release];
-	[_modebiModeRowDetailLabel release];
 	[_modebiNegotiationOverlay release];
 	[_modebiNegotiationLabel release];
 	[_modebiNegotiationDetail release];
@@ -1464,8 +1343,7 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 	if (visible)
 		[self modebiPositionUtilityPad];
 	[_modebiUtilityPad setHidden:!visible];
-	[_modebiKeysChip setBackgroundColor:visible ? [ModebiGnomadTangerineColor() colorWithAlphaComponent:0.85]
-	                                            : ModebiGnomadSurfaceColor()];
+
 	if (visible) {
 		[self.view bringSubviewToFront:_modebiUtilityPad];
 		[self.view bringSubviewToFront:_modebiControlBar];
@@ -1535,6 +1413,7 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 
 - (void)modebiEndSession:(id)sender
 {
+	[self modebiSetNodeExpanded:NO];
 	[self modebiRecord:@"[ModebiRDPDebug] overlayEndButtonTapped"];
 	[self modebiEndActiveSession];
 }
@@ -1663,6 +1542,7 @@ static const NSInteger kModebiGlassSubviewTag = 7001;
 
 - (void)sessionDidDisconnect:(RDPSession *)session
 {
+	dispatch_async(dispatch_get_main_queue(), ^{ [self modebiSetNodeExpanded:NO]; });
 	[self modebiRecord:@"[ModebiRDPDebug] sessionDidDisconnect"];
 	[self modebiRecord:ModebiSessionGeometryLine(@"didDisconnect", session)];
 	[super sessionDidDisconnect:session];

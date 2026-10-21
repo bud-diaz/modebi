@@ -1,15 +1,19 @@
 import ModebiCore
 import SwiftUI
+import UIKit
 
 /// Setup (docs/gnomad-redesign-spec.md section 12.2): grouped plum cards for
 /// connections and pairing, viewer defaults, help, and About. Never shows
 /// saved passwords; requests no permissions.
 struct SetupScreen: View {
   @Environment(ModebiAppState.self) private var appState
+  @Environment(GnomadPrivacyController.self) private var privacy
+  @Environment(\.openURL) private var openURL
   @State private var displaySaveError: String?
   @State private var isPresentingAddMachine = false
   @State private var isPresentingPairHost = false
   @State private var didResetNode = false
+  @State private var isChangingAppLock = false
 
   /// NSUserDefaults keys the native in-session Node persists its position
   /// and collapsed state under (`ModebiFreeRDPDiagnosticSessionViewController.m`).
@@ -149,6 +153,40 @@ struct SetupScreen: View {
 
   private var help: some View {
     GnomadGroup(title: "Help & diagnostics", chrome: true) {
+      Toggle(isOn: Binding(
+        get: { privacy.appLockEnabled },
+        set: { enabled in
+          guard !isChangingAppLock else { return }
+          isChangingAppLock = true
+          Task {
+            _ = await privacy.setAppLockEnabled(enabled)
+            isChangingAppLock = false
+          }
+        }
+      )) {
+        GnomadRow(
+          systemImage: "lock.shield",
+          title: privacy.settingTitle,
+          subtitle: "Locks GNOMAD when you leave the app and protects machine details."
+        )
+      }
+      .tint(GnomadPalette.primary)
+      .disabled(isChangingAppLock || (!privacy.appLockEnabled && !privacy.authenticator.available))
+      if !privacy.authenticator.available || privacy.recoveryMessage != nil {
+        GnomadInlineMessage(
+          text: privacy.recoveryMessage ?? "Set up a device passcode in iOS Settings to enable app lock.",
+          tone: .info
+        )
+        Button("Open iOS Settings") {
+          UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+        }
+        .frame(minHeight: 44)
+      }
+      Text("Face ID data is evaluated by iOS and is never received or stored by GNOMAD.")
+        .font(GnomadTypography.caption)
+        .foregroundStyle(GnomadPalette.textMuted)
+        .fixedSize(horizontal: false, vertical: true)
+      divider
       GnomadRow(systemImage: "figure.walk.motion", title: "Motion", subtitle: "GNOMAD follows the iOS Reduce Motion setting.")
       divider
       GnomadRow(systemImage: "doc.text.magnifyingglass", title: "Session diagnostics", subtitle: "Connection logs are written to Documents/ModebiRDPDebug.log on this iPhone. They never leave the device.")
@@ -156,7 +194,15 @@ struct SetupScreen: View {
   }
 
   private var about: some View {
-    GnomadGroup(title: "About GNOMAD", chrome: true) {
+    GnomadGroup(
+      title: "About GNOMAD",
+      chrome: true,
+      maximize: .active(
+        accessibilityLabel: "Open GNOMAD website",
+        accessibilityHint: "Opens the GNOMAD product page in your browser.",
+        action: { openURL(GnomadLinks.productPage) }
+      )
+    ) {
       HStack(spacing: GnomadSpacing.s3) {
         GnomadMascot(.curious, showsFeet: true)
           .frame(width: 64, height: 64)
@@ -197,11 +243,10 @@ struct SetupScreen: View {
     )
   }
 
-  static var appVersion: String {
-    let info = Bundle.main.infoDictionary
-    let short = info?["CFBundleShortVersionString"] as? String ?? "–"
-    let build = info?["CFBundleVersion"] as? String
-    return build.map { "\(short) (\($0))" } ?? short
+  static var appVersion: String { appVersion(in: Bundle.main.infoDictionary ?? [:]) }
+
+  static func appVersion(in info: [String: Any]) -> String {
+    info["CFBundleShortVersionString"] as? String ?? "–"
   }
 }
 

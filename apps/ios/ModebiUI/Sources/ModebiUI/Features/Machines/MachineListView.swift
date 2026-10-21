@@ -143,6 +143,7 @@ struct MachinesCompactPreview: View {
 /// cards drop the Connect CTA and open details instead of a doomed session;
 /// an inconclusive ("unknown") probe still allows connecting.
 struct MachineCard: View {
+  @Environment(GnomadPrivacyController.self) private var privacy
   var profile: HostProfile
   var osDescriptor: String
   var availability: MachineAvailability
@@ -153,6 +154,13 @@ struct MachineCard: View {
   var onRecheck: () -> Void
 
   private var isOffline: Bool { availability == .offline }
+
+  private func requestDetails() {
+    Task {
+      guard await privacy.authorize(.machineDetails) else { return }
+      onEdit()
+    }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
@@ -168,16 +176,36 @@ struct MachineCard: View {
           Text(osDescriptor)
             .font(GnomadTypography.caption)
             .foregroundStyle(GnomadPalette.textSecondary)
-          Text(verbatim: "\(profile.host):\(profile.rdpPort)")
-            .font(GnomadTypography.technical)
-            .foregroundStyle(GnomadPalette.textMuted)
-            .lineLimit(1)
-            .truncationMode(.middle)
+          TimelineView(.periodic(from: .now, by: 1)) { _ in
+            HStack(spacing: 0) {
+              let endpoint = GnomadEndpointPresentation(host: profile.host, port: profile.rdpPort)
+              let revealed = privacy.isEndpointRevealed(profile.id)
+              Text(verbatim: endpoint.accessibilityValue(revealed: revealed))
+                .font(GnomadTypography.technical)
+                .foregroundStyle(GnomadPalette.textMuted)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityLabel("Network address")
+                .accessibilityValue(endpoint.accessibilityValue(revealed: revealed))
+              Button {
+                if revealed { privacy.hideEndpoint(profile.id) }
+                else { Task { await privacy.revealEndpoint(profile.id) } }
+              } label: {
+                Image(systemName: revealed ? "eye.slash" : "eye")
+                  .font(.system(size: 15, weight: .medium))
+                  .foregroundStyle(GnomadPalette.textSecondary)
+                  .frame(width: 44, height: 44)
+                  .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel("\(revealed ? "Hide" : "Reveal") network address for \(profile.displayName)")
+            }
+          }
           ConnectionStatusBadge(availability, isChecking: isChecking)
             .padding(.top, 2)
         }
         Spacer(minLength: 0)
-        GnomadIconButton(systemImage: "ellipsis", accessibilityLabel: "\(profile.displayName) settings", action: onEdit)
+        GnomadIconButton(systemImage: "ellipsis", accessibilityLabel: "\(profile.displayName) settings", action: requestDetails)
           .padding(.top, -10)
           .padding(.trailing, -10)
       }
@@ -196,10 +224,11 @@ struct MachineCard: View {
     .gnomadCard(isOffline ? .subdued : .raised, isSelected: isSelected)
     .contentShape(RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
     // Whole-card tap; the inner Buttons win for their own hit areas.
-    .onTapGesture { isOffline ? onEdit() : onConnect() }
+    .onTapGesture { isOffline ? requestDetails() : onConnect() }
     .accessibilityElement(children: .contain)
-    .accessibilityAction(named: isOffline ? "Details" : "Connect") { isOffline ? onEdit() : onConnect() }
-    .accessibilityAction(named: "Settings", onEdit)
+    .accessibilityAction(named: isOffline ? "Details" : "Connect") { isOffline ? requestDetails() : onConnect() }
+    .accessibilityAction(named: "Settings", requestDetails)
+    .onDisappear { privacy.hideEndpoint(profile.id) }
   }
 }
 
@@ -324,9 +353,9 @@ private struct SwipeToDeleteRow<Content: View>: View {
 // MARK: - Preview fixtures
 
 private let previewProfiles: [HostProfile] = [
-  HostProfile(displayName: "t640", host: "10.0.0.141", username: "bud"),
-  HostProfile(displayName: "Garage Pi", host: "10.0.0.52", username: "bud"),
-  HostProfile(displayName: "Office tower", host: "10.0.0.8", username: "bud"),
+  HostProfile(displayName: "Example workstation", host: "192.0.2.10", username: "example"),
+  HostProfile(displayName: "Garage Pi", host: "192.0.2.11", username: "example"),
+  HostProfile(displayName: "Office tower", host: "192.0.2.12", username: "example"),
 ]
 
 #Preview("Required state 3: Your Machines expanded, several hosts") {
@@ -352,6 +381,7 @@ private let previewProfiles: [HostProfile] = [
     .padding()
   }
   .background(GnomadPalette.backgroundGradient)
+  .environment(GnomadPrivacyController(authenticator: GnomadPreviewAuthenticator()))
 }
 
 #Preview("Machines compact: one host, more below") {
@@ -374,6 +404,7 @@ private let previewProfiles: [HostProfile] = [
   }
   .padding()
   .background(GnomadPalette.backgroundGradient)
+  .environment(GnomadPrivacyController(authenticator: GnomadPreviewAuthenticator()))
 }
 
 #Preview("Machines compact: empty") {
@@ -396,4 +427,5 @@ private let previewProfiles: [HostProfile] = [
   }
   .padding()
   .background(GnomadPalette.backgroundGradient)
+  .environment(GnomadPrivacyController(authenticator: GnomadPreviewAuthenticator()))
 }

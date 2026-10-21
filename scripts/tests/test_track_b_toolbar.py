@@ -1,8 +1,7 @@
 """Source guardrails for the native in-session GNOMAD Node (device behavior needs a phone).
 
-docs/gnomad-redesign-spec.md sections 10.4 and 11: a 54pt draggable Node that
-snaps to the nearest side edge, persists its position per orientation, and
-expands into a six-row panel whose outside taps never reach the remote desktop.
+docs/gnomad-biometric-node-delta-spec.md section 7: a 54pt draggable Node that
+snaps to all four edges/corners and opens six individual opaque icon controls.
 """
 from pathlib import Path
 
@@ -22,17 +21,20 @@ def test_native_node_mirror_and_motion():
     assert 'if (expanded && _modebiUtilityPadVisible) [self modebiSetUtilityPadVisible:NO];' in native
 
 
-def test_native_node_menu_rows_in_spec_order():
+def test_native_node_icons_in_spec_order():
     native = BRIDGE.read_text()
-    panel = native.split('- (void)modebiInstallNodePanel', 1)[1].split('- (CGFloat)modebiNodePanelWidth', 1)[0]
-    titles = ['@"Desktop"', '@"Keyboard"', '@"Input Mode"', '@"Display"', '@"Session"', '@"Disconnect"']
-    positions = [panel.index(f'title:{t}') for t in titles]
+    panel = native.split('- (void)modebiInstallNodePanel', 1)[1].split('- (void)modebiToggleNode:', 1)[0]
+    titles = ['@"Desktop"', '@"Keyboard"', '@"Input mode"', '@"Display"', '@"Session"', '@"Disconnect"']
+    positions = [panel.index(f'label:{t}') for t in titles]
     assert positions == sorted(positions)
-    # Outside taps are swallowed by the catcher and dismiss the menu.
+    assert 'MBNodeCompute(' in panel
+    assert 'UIScrollView' not in panel
+    # Outside taps are swallowed by the transparent control and dismiss the icons.
     assert '_modebiNodeCatcher = [[UIControl alloc]' in panel
     assert '@selector(modebiCollapseNode:)' in panel
-    # The utility key pad stays reachable from the Keyboard row.
-    assert '@selector(modebiToggleUtilityPad:)' in panel
+    assert 'UILongPressGestureRecognizer' in panel
+    assert 'UIAccessibilityCustomAction' in panel
+    assert '@"Utility keys"' in panel
     # Desktop sends a real Super key press (GNOME Activities overview).
     assert '[[RDPKeyboard getSharedRDPKeyboard] sendVirtualKeyCode:(VK_LWIN | KBDEXT)]' in native
     # Unsupported scaling policies are honestly disabled, not dead buttons.
@@ -41,7 +43,7 @@ def test_native_node_menu_rows_in_spec_order():
     assert '@"Disconnect from this desktop?"' in native
 
 
-def test_native_flick_snaps_to_side_edge_at_keyboard_safe_bounds():
+def test_native_flick_snaps_to_safe_edge_or_corner():
     native = BRIDGE.read_text()
     drag = native.split('- (void)modebiControlBarPanned:', 1)[1].split('- (void)viewDidLoad', 1)[0]
     assert 'velocityInView:self.view' in drag
@@ -49,6 +51,7 @@ def test_native_flick_snaps_to_side_edge_at_keyboard_safe_bounds():
     assert 'modebiClampedControlBarCenter:' in drag
     assert 'initialVelocity:' in drag
     assert 'modebiPersistNodeCenter:target' in drag
+    assert 'MBNodeCompute([self modebiNodeSafeRect]' in drag
     assert 'MAX(insets.bottom, _modebiKeyboardHeight)' in native
     assert 'kModebiNodeEdgeClearance' in native
 

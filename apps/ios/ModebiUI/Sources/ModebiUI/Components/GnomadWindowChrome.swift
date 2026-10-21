@@ -20,7 +20,7 @@ public enum GnomadWindowStyle {
 /// "Clear recent activity").
 public enum GnomadWindowControlState {
   case inert
-  case active(accessibilityLabel: String, action: () -> Void)
+  case active(accessibilityLabel: String, accessibilityHint: String? = nil, action: () -> Void)
 }
 
 private enum GnomadWindowControlKind {
@@ -57,7 +57,7 @@ private struct GnomadWindowControlButton: View {
 
   var body: some View {
     switch state {
-    case .active(let accessibilityLabel, let action):
+    case .active(let accessibilityLabel, let accessibilityHint, let action):
       Button(action: action) {
         glyph
           .foregroundStyle(activeGlyphColor)
@@ -67,6 +67,7 @@ private struct GnomadWindowControlButton: View {
       .buttonStyle(.plain)
       .contentShape(Rectangle().inset(by: -hitTargetOutset))
       .accessibilityLabel(accessibilityLabel)
+      .accessibilityHint(accessibilityHint ?? "")
     case .inert:
       glyph
         .foregroundStyle(GnomadPalette.textMuted.opacity(0.75))

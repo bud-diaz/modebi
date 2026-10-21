@@ -14,6 +14,7 @@ struct MachinesScreen: View {
   private enum SectionReveal { case compact, expanded }
 
   @Environment(ModebiAppState.self) private var appState
+  @Environment(GnomadPrivacyController.self) private var privacy
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isPresentingPairHost = false
   @State private var isPresentingTerminal = false
@@ -43,10 +44,10 @@ struct MachinesScreen: View {
 
         GnomadWindow(
           title: "Your Machines",
-          minimize: .active(
-            accessibilityLabel: machinesReveal == .expanded ? "Minimize Your Machines" : "Expand Your Machines",
-            action: { toggle($machinesReveal) }
-          )
+          minimize: machinesReveal == .expanded
+            ? .active(accessibilityLabel: "Minimize Your Machines", action: { toggle($machinesReveal) }) : .inert,
+          maximize: machinesReveal == .compact
+            ? .active(accessibilityLabel: "Expand Your Machines", action: { toggle($machinesReveal) }) : .inert
         ) {
           machinesWindowContent
         }
@@ -65,10 +66,10 @@ struct MachinesScreen: View {
         if let host = appState.hostProfile {
           GnomadWindow(
             title: "On Ubuntu Desktop",
-            minimize: .active(
-              accessibilityLabel: appsReveal == .expanded ? "Minimize On Ubuntu Desktop" : "Expand On Ubuntu Desktop",
-              action: { toggle($appsReveal) }
-            )
+            minimize: appsReveal == .expanded
+              ? .active(accessibilityLabel: "Minimize On Ubuntu Desktop", action: { toggle($appsReveal) }) : .inert,
+            maximize: appsReveal == .compact
+              ? .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: { toggle($appsReveal) }) : .inert
           ) {
             onDesktopWindowContent(host: host)
           }
@@ -101,6 +102,7 @@ struct MachinesScreen: View {
         HostSetupView(editingProfile: profile)
       }
     }
+    .onDisappear { privacy.concealEndpoints() }
   }
 
   @ViewBuilder
@@ -115,7 +117,7 @@ struct MachinesScreen: View {
         isCheckingReachability: appState.isCheckingReachability,
         isCompanionPaired: appState.companionCoordinator.isPaired,
         onConnect: { appState.beginConnection(to: $0) },
-        onEdit: { editingProfile = $0 },
+        onEdit: { requestDetails(for: $0) },
         onRecheck: { Task { await appState.refreshReachability() } },
         onAddMachine: { isPresentingAddMachine = true }
       )
@@ -131,7 +133,7 @@ struct MachinesScreen: View {
           isCheckingReachability: appState.isCheckingReachability,
           isCompanionPaired: appState.companionCoordinator.isPaired,
           onConnect: { appState.beginConnection(to: $0) },
-          onEdit: { editingProfile = $0 },
+          onEdit: { requestDetails(for: $0) },
           onDelete: { profile in Task { await appState.deleteProfile(profile) } },
           onRecheck: { Task { await appState.refreshReachability() } },
           onAddMachine: { isPresentingAddMachine = true }
@@ -179,6 +181,14 @@ struct MachinesScreen: View {
   private func toggle(_ reveal: Binding<SectionReveal>) {
     withAnimation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard) {
       reveal.wrappedValue = reveal.wrappedValue == .compact ? .expanded : .compact
+    }
+  }
+
+  private func requestDetails(for profile: HostProfile) {
+    Task {
+      guard await privacy.authorize(.machineDetails),
+            appState.savedProfiles.contains(where: { $0.id == profile.id }) else { return }
+      editingProfile = profile
     }
   }
 
@@ -285,14 +295,14 @@ private struct PhoneDisplayCTA: View {
 
 // MARK: - Preview fixtures
 
-private let previewUnpairedProfile = HostProfile(displayName: "t640", host: "10.0.0.141", username: "bud")
+private let previewUnpairedProfile = HostProfile(displayName: "Example desktop", host: "192.0.2.10", username: "example")
 
 #Preview("Required state 1: unpaired host, both compact, CTA visible") {
   ScrollView {
     VStack(alignment: .leading, spacing: 0) {
       GnomadWindow(
         title: "Your Machines",
-        minimize: .active(accessibilityLabel: "Expand Your Machines", action: {})
+        maximize: .active(accessibilityLabel: "Expand Your Machines", action: {})
       ) {
         MachinesCompactPreview(
           profiles: [previewUnpairedProfile],
@@ -311,7 +321,7 @@ private let previewUnpairedProfile = HostProfile(displayName: "t640", host: "10.
         .padding(.top, GnomadSpacing.s5)
       GnomadWindow(
         title: "On Ubuntu Desktop",
-        minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
+        maximize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
       ) {
         VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
           Text("t640")
@@ -334,13 +344,13 @@ private let previewUnpairedProfile = HostProfile(displayName: "t640", host: "10.
 }
 
 #Preview("Required state 2: paired host, both compact, no CTA") {
-  let pairedProfile = HostProfile(displayName: "t640", host: "10.0.0.141", username: "bud")
+  let pairedProfile = HostProfile(displayName: "Example desktop", host: "192.0.2.10", username: "example")
   let apps = [HostApp(id: "1", name: "GIMP"), HostApp(id: "2", name: "Firefox")]
   return ScrollView {
     VStack(alignment: .leading, spacing: 0) {
       GnomadWindow(
         title: "Your Machines",
-        minimize: .active(accessibilityLabel: "Expand Your Machines", action: {})
+        maximize: .active(accessibilityLabel: "Expand Your Machines", action: {})
       ) {
         MachinesCompactPreview(
           profiles: [pairedProfile],
@@ -358,7 +368,7 @@ private let previewUnpairedProfile = HostProfile(displayName: "t640", host: "10.
       // No PhoneDisplayCTA here: companion is paired.
       GnomadWindow(
         title: "On Ubuntu Desktop",
-        minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
+        maximize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
       ) {
         VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
           Text("t640")

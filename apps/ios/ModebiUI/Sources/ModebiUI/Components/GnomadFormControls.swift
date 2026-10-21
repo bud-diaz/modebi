@@ -60,11 +60,14 @@ struct GnomadTextField: View {
 struct GnomadGroup<Content: View>: View {
   var title: String
   var chrome: Bool = false
+  var minimize: GnomadWindowControlState = .inert
+  var maximize: GnomadWindowControlState = .inert
+  var close: GnomadWindowControlState = .inert
   @ViewBuilder var content: Content
 
   var body: some View {
     if chrome {
-      GnomadWindow(title: title) {
+      GnomadWindow(title: title, minimize: minimize, maximize: maximize, close: close) {
         VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
           content
         }
