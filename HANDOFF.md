@@ -27,14 +27,28 @@ error: exportArchive Cloud signing permission error
 error: exportArchive No signing certificate "iOS Distribution" found
 error: exportArchive No profiles for 'systems.paperweight.modebi' were found
 ```
-`apps/ios/Modebi/ExportOptions.plist` is correctly configured for automatic cloud signing (`method: app-store-connect`, `teamID: 6PA43G2WVX`, `signingStyle: automatic`), so this isn't a repo bug. The ASC API key (`ASC_API_KEY_ID` = `32XA25KYMQ`) most likely lacks **Access to Certificates, Identifiers & Profiles**, which requires the key's role to be Admin or App Manager — narrower roles (e.g. Developer) can't drive Xcode Cloud-managed signing. This is set once at key creation and can't be changed after; if wrong, a new key must be generated and both `ASC_API_KEY_ID`/`ASC_API_KEY_P8_BASE64` swapped.
+`apps/ios/Modebi/ExportOptions.plist` is correctly configured for automatic cloud signing (`method: app-store-connect`, `teamID: 6PA43G2WVX`, `signingStyle: automatic`), so this isn't a repo bug. The ASC API key (`ASC_API_KEY_ID` = `32XA25KYMQ`) most likely lacked **Access to Certificates, Identifiers & Profiles**, which requires the key's role to be Admin or App Manager — narrower roles (e.g. Developer) can't drive Xcode Cloud-managed signing. This is set once at key creation and can't be changed after.
+
+**Run #6 (`39530854105`, same branch, 2026-10-21 02:03):** Bud generated a new admin-role key, `GAUWTB7BMV`, at `/home/bud/.yeyo/apple/AuthKey_GAUWTB7BMV.p8`. I set `ASC_API_KEY_ID` and re-base64'd `ASC_API_KEY_P8_BASE64` for it. **Archive and Export IPA both passed** — confirms the new key has the right role. Failed one step later, in **Upload to App Store Connect**:
+```
+altool: option '-' is unknown: ignored
+Unable to upload archive. Failed to authenticate ... Failed to load AuthKey file ... could not be found in any of these locations:
+'~/work/modebi/modebi/apps/ios/private_keys', '~/private_keys', '~/.private_keys', '~/.appstoreconnect/private_keys'
+```
+Real, pre-existing workflow bug, unrelated to secrets: unlike `xcodebuild`, `xcrun altool --upload-app` has **no `--private-key` flag** — the one in the workflow was silently ignored, and altool only auto-discovers `AuthKey_<ID>.p8` in a fixed list of directories. Fixed in `5dbbbea`: the "Write App Store Connect API key to a temp file" step now also copies the key into `~/.appstoreconnect/private_keys/AuthKey_<ID>.p8` (mode 600), and the bogus `--private-key` flag is dropped from the altool invocation. Validated the updated step script locally on Linux with a throwaway key and a fake `$HOME` — both the `xcodebuild` path and the new altool path end up byte-identical to the source key, correct permissions. `python3 scripts/test_certificate_bridge.py` passes.
+
+**Run #7 (`39531173486`, same branch, 2026-10-21 02:06):** Archive and Export IPA still pass; Upload got **past authentication** this time (confirms the altool fix worked) and failed on a new, unrelated error:
+```
+No suitable application records were found. Verify your bundle identifier "systems.paperweight.modebi" is correct and that you are signed in with an Apple ID that has access to the app in App Store Connect. (-19000)
+```
+`apps/ios/project.yml` confirms the bundle ID is exactly `systems.paperweight.modebi` (not a typo in the repo). This means **no App record exists yet in App Store Connect** for that bundle ID under team `6PA43G2WVX`, or the `GAUWTB7BMV` key doesn't have access to it.
 
 **Next, locally:**
 1. `git fetch origin && git checkout claude/github-workflow-failure-wimbsh`.
-2. Open a PR for `2decc1d` (or merge it) — still not merged.
-3. In App Store Connect → Users and Access → Integrations → App Store Connect API, check key `32XA25KYMQ`'s role/access. Fix or replace it, update secrets if replaced.
+2. Open a PR for this branch (`0236439`, `2decc1d`, `5dbbbea`) — still not merged; `0236439` from an earlier push already landed on `main` via PR #4, the rest hasn't.
+3. In App Store Connect → My Apps, create a New App for bundle ID `systems.paperweight.modebi` under team `6PA43G2WVX` if it doesn't exist yet (the bundle ID itself is likely already registered as an Identifier, since Export IPA's auto-provisioning succeeded). If the app already exists, confirm key `GAUWTB7BMV` has access to it under Users and Access → Integrations.
 4. Re-dispatch: `gh workflow run release-app-store.yml --repo bud-diaz/modebi --ref claude/github-workflow-failure-wimbsh`.
-5. **Upload to App Store Connect has never run in CI.** Watch for the build/version number already being used in App Store Connect once Export IPA passes. On failure, the job uploads `archive.log`/`export.log`/`upload.log` as the `release-app-store-logs` artifact.
+5. Upload has never fully succeeded in CI. Once the app record/access is sorted, watch for a build/version number already used in App Store Connect as the next possible failure. On failure, the job uploads `archive.log`/`export.log`/`upload.log` as the `release-app-store-logs` artifact.
 5. CI warns that `actions/checkout@v4` and `actions/upload-artifact@v4` target the deprecated Node 20. This is harmless for now; bump them when convenient.
 
 ## 2026-10-20 — Fixed Phone Display geometry (3840x2160 @ 375% scale): implemented, staged, not yet live-tested
