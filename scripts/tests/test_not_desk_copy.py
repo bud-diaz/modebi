@@ -8,8 +8,8 @@ UI = ROOT / "apps/ios/ModebiUI/Sources/ModebiUI/Features"
 def test_machines_cta_uses_not_desk_copy_and_existing_pairing_gate():
     source = (UI / "Machines/MachinesScreen.swift").read_text()
     for copy in (
-        'GnomadEyebrow("NOT-DESK")',
-        'Text("What desk?")',
+        'GnomadEyebrow("What Desk?")',
+        'Text("NOT-DESK.")',
         'Text("Pair GNOMAD Host to create a dedicated Ubuntu display for your iPhone, plus access host apps, Terminal, and Files.")',
         'Button("Set up Not-Desk", action: action)',
         'appState.hostProfile != nil, !appState.companionCoordinator.isPaired',

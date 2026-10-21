@@ -274,9 +274,9 @@ private struct NotDeskCTA: View {
           .frame(width: 40, height: 40)
           .background(GnomadPalette.surfaceDeep, in: RoundedRectangle(cornerRadius: GnomadRadius.chip, style: .continuous))
           .accessibilityHidden(true)
-        GnomadEyebrow("NOT-DESK")
+        GnomadEyebrow("What Desk?")
       }
-      Text("What desk?")
+      Text("NOT-DESK.")
         .font(GnomadTypography.cardTitle)
         .tracking(GnomadTypography.cardTitleTracking)
         .foregroundStyle(GnomadPalette.text)
