@@ -1,6 +1,6 @@
 [Unit]
 Description=Modebi host companion daemon
-Documentation=https://REPLACE-WITH-PROJECT-SITE
+Documentation=https://paperweighthq.com/gnomad
 After=graphical-session.target
 PartOf=graphical-session.target
 
