@@ -57,6 +57,22 @@ public final class ModebiAppState {
     hostProfile = profile
   }
 
+  /// The active host's chosen Not-Desk portrait shape, or the documented
+  /// default for a host with no saved choice yet.
+  public var notDeskPortraitPreset: NotDeskPortraitPreset {
+    hostProfile?.notDeskPortraitPreset ?? .defaultPreset
+  }
+
+  /// Persists `preset` for the active host only. Takes effect on the next
+  /// Not-Desk session, not one already connected -- see
+  /// `docs/not-desk-portrait-presets.md`.
+  public func setNotDeskPortraitPreset(_ preset: NotDeskPortraitPreset) throws {
+    guard phoneDisplayAvailable, var profile = hostProfile else { return }
+    profile.notDeskPortraitPreset = preset
+    try persist(updating: profile, asActive: true)
+    hostProfile = profile
+  }
+
   /// Low-level connect used by the RDP autolaunch spike: prepares the host
   /// display (phone mode when enabled) and launches RDP. User-facing
   /// connects go through `beginConnection(to:)`, which runs these same two
@@ -87,9 +103,12 @@ public final class ModebiAppState {
   private func launchSession(_ profile: RDPConnectionProfile, password: String, phone: Bool) async {
     var target = profile
     if phone {
-      // Zero asks the native bridge to resolve the actual device nativeBounds.
-      target.preferredWidth = 0
-      target.preferredHeight = 0
+      // Guards against a stale/different host's saved preset leaking in if
+      // `hostProfile` and `profile` ever disagree (see
+      // `NotDeskPortraitPreset.notDeskRequestSize`'s own host match).
+      let size = NotDeskPortraitPreset.notDeskRequestSize(for: hostProfile, connectingHost: profile.host)
+      target.preferredWidth = size.width
+      target.preferredHeight = size.height
     }
     (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(phone)
     await connectionCoordinator.connect(target, password: password)

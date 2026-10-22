@@ -20,6 +20,11 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   /// `FreeRDPBookmarkDraft.isLocalNetworkOnly`). Optional so profiles saved by
   /// older versions continue decoding with the override off.
   public var allowNonLocalHost: Bool?
+  /// The chosen Not-Desk portrait aspect ratio for this host. Optional so
+  /// profiles saved by older versions continue decoding; read it as
+  /// `notDeskPortraitPreset ?? .defaultPreset`. Independent of
+  /// `preferredWidth`/`preferredHeight`, which stay ordinary Desktop RDP's.
+  public var notDeskPortraitPreset: NotDeskPortraitPreset?
 
   public init(
     id: UUID = UUID(),
@@ -33,7 +38,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     preferredWidth: Int? = nil,
     preferredHeight: Int? = nil,
     phoneDisplayEnabled: Bool? = nil,
-    allowNonLocalHost: Bool? = nil
+    allowNonLocalHost: Bool? = nil,
+    notDeskPortraitPreset: NotDeskPortraitPreset? = nil
   ) {
     self.id = id
     self.displayName = displayName
@@ -47,6 +53,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.preferredHeight = preferredHeight
     self.phoneDisplayEnabled = phoneDisplayEnabled
     self.allowNonLocalHost = allowNonLocalHost
+    self.notDeskPortraitPreset = notDeskPortraitPreset
   }
 }
 

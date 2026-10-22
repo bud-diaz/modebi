@@ -80,6 +80,7 @@ typedef NS_ENUM(NSInteger, ModebiTouchTransportState) {
 	BOOL _pointer_is_indirect;
 	BOOL _modebiPhoneDisplayEnabled;
 	CGSize _modebiPendingViewSize;
+	CGSize _modebiRequestedPhoneDisplaySize;
 	ModebiInputMode _modebiInputMode;
 	ModebiTouchTransportState _modebiTouchTransportState;
 	NSInteger _modebiTouchTransportVersion;
@@ -93,6 +94,16 @@ typedef NS_ENUM(NSInteger, ModebiTouchTransportState) {
               session:(RDPSession *)session;
 
 @property (nonatomic, assign) BOOL modebiPhoneDisplayEnabled;
+/// The validated phone-mode request, set once by the launcher
+/// (`ModebiFreeRDPLauncher`) right before presentation, from the user's
+/// chosen Not-Desk portrait preset -- the single source of truth
+/// `-sizeForFitScreenForSession:`/`-modebiRequestPhoneDisplaySize:` reuse
+/// for this whole session, regardless of live view size or whatever the
+/// server later negotiates, so a rotation can never drift from the chosen
+/// preset. Setting an invalid value (not even/portrait/200...4096 per side)
+/// falls back to a safe portrait default instead of silently keeping a
+/// landscape size.
+@property (nonatomic, assign) CGSize modebiRequestedPhoneDisplaySize;
 - (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize;
 
 /// The live input mode. Defaults to ModebiInputModeDirectTouch. Setting this

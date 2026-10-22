@@ -124,3 +124,49 @@ def test_rdpei_forwarding_only_enabled_once_transport_is_confirmed_native():
     body = _modebi_apply_input_mode_gesture_configuration_body(controller)
     assert 'setModebiDirectTouchEnabled:' in body
     assert 'ModebiTouchTransportStateNative' in body
+
+
+def test_phone_display_size_is_not_a_hardcoded_landscape_resolution():
+    # docs/not-desk-portrait-presets.md: the old fixed 3840x2160 landscape
+    # request must be fully gone from the phone-mode sizing path.
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    assert '3840' not in controller
+    assert '2160' not in controller
+
+
+def test_phone_pixels_method_reuses_one_retained_request_not_the_live_view_size():
+    # The requested portrait dimensions must be the source of truth for both
+    # the initial fit-to-screen path and every later DISP monitor-layout
+    # request -- never re-derived from the live view size or re-read from
+    # the session's own (mutable, server-renegotiable) FreeRDP settings
+    # after connect, so a rotation can't accidentally re-send a different
+    # size than what the user chose in Setup.
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    assert 'modebiRequestedPhoneDisplaySize' in controller
+    marker = '- (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize\n{'
+    method_start = controller.index(marker)
+    method_end = controller.index('\n}', method_start)
+    body = controller[method_start:method_end]
+    assert '_modebiRequestedPhoneDisplaySize' in body
+
+
+def test_phone_display_request_setter_validates_portrait_even_and_bounded():
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    setter_start = controller.index('- (void)setModebiRequestedPhoneDisplaySize:')
+    setter_end = controller.index('\n}', setter_start)
+    body = controller[setter_start:setter_end]
+    assert '200' in body and '4096' in body
+    assert '% 2' in body or '& ~1' in body or '%2' in body
+
+
+def test_launcher_no_longer_zeroes_requested_phone_display_dimensions():
+    # The launcher used to zero FreeRDP_DesktopWidth/Height for phone mode
+    # to force an adaptive fit-screen size; it must now pass the chosen
+    # portrait preset's actual pixels through unmodified.
+    launcher = (LINUX / 'ModebiFreeRDPLauncher.m').read_text()
+    assert 'FreeRDP_DesktopWidth, 0' not in launcher
+    assert 'FreeRDP_DesktopHeight, 0' not in launcher
+    phone_block_start = launcher.index('if (phoneDisplay)')
+    phone_block_end = launcher.index('\n\t}', phone_block_start)
+    phone_block = launcher[phone_block_start:phone_block_end]
+    assert 'setModebiRequestedPhoneDisplaySize' in phone_block

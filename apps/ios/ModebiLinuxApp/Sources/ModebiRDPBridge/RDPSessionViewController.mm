@@ -138,6 +138,11 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_modebiInputMode = ModebiInputModeDirectTouch;
 		_modebiTouchTransportState = ModebiTouchTransportStateNegotiating;
 		_modebiShowCursorInDirectTouchOverride = NO;
+		// A sane portrait default so a phone-mode session started without
+		// the launcher ever calling -setModebiRequestedPhoneDisplaySize:
+		// still requests something valid, never CGSizeZero or a landscape
+		// size (matches NotDeskPortraitPreset.balanced in ModebiCore).
+		_modebiRequestedPhoneDisplaySize = CGSizeMake(720, 1560);
 	}
 
 	return self;
@@ -233,6 +238,25 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 - (void)modebiSendPendingMonitorLayout
 {
 	[self modebiRequestPhoneDisplaySize:_modebiPendingViewSize];
+}
+
+- (CGSize)modebiRequestedPhoneDisplaySize
+{
+	return _modebiRequestedPhoneDisplaySize;
+}
+
+- (void)setModebiRequestedPhoneDisplaySize:(CGSize)size
+{
+	// Defense in depth, independent of whatever validated the preset
+	// upstream (NotDeskPortraitPreset in ModebiCore): never let an invalid
+	// value -- not even/portrait/within the native bridge's 200...4096
+	// bound per side -- regress this to the old hard-coded fixed-landscape
+	// behavior.
+	NSInteger width = (NSInteger)size.width;
+	NSInteger height = (NSInteger)size.height;
+	BOOL valid = width >= 200 && width <= 4096 && height >= 200 && height <= 4096 &&
+	    width < height && (width % 2) == 0 && (height % 2) == 0;
+	_modebiRequestedPhoneDisplaySize = valid ? size : CGSizeMake(720, 1560);
 }
 
 - (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize
@@ -819,18 +843,20 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	return size;
 }
 
-// Fixed Phone Display geometry: always request a landscape 3840x2160
-// (16:9) framebuffer while phone-display mode is enabled, independent of
-// the live device viewport/orientation -- a deliberate fixed product
-// config (HANDOFF.md), not a per-device adaptive size or a user-facing
-// setting. DesktopScaleFactor/DeviceScaleFactor stay at 100 in
-// ios_pre_connect/ios_send_monitor_layout; the 375% logical-monitor scale
-// is applied separately, host-side, only to the virtual monitor
-// (host/modebid/src/geometry.rs). Do not compound a second DPI hint here.
+// Not-Desk portrait geometry: always request _modebiRequestedPhoneDisplaySize
+// -- the validated size the launcher captured once from the user's chosen
+// Not-Desk portrait preset (ModebiCore's NotDeskPortraitPreset) -- while
+// phone-display mode is enabled, independent of the live device
+// viewport/orientation or anything the server later negotiates. This is a
+// per-host user setting (docs/not-desk-portrait-presets.md), not a
+// per-device adaptive size or the old fixed-landscape default.
+// DesktopScaleFactor/DeviceScaleFactor stay at 100 in
+// ios_pre_connect/ios_send_monitor_layout -- do not compound a second DPI
+// hint here.
 - (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize
 {
 	(void)viewSize;
-	return CGSizeMake(3840, 2160);
+	return _modebiRequestedPhoneDisplaySize;
 }
 
 #pragma mark - Keyboard Toolbar Handlers

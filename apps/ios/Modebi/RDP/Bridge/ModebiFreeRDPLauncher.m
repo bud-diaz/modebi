@@ -151,12 +151,6 @@ static ModebiInputMode ModebiNextInputMode = ModebiInputModeDirectTouch;
 	    [[ModebiFreeRDPDiagnosticSessionViewController alloc] initWithNibName:@"RDPSessionView"
 	                                                              bundle:[NSBundle mainBundle]
 	                                                             session:session];
-	if (phoneDisplay)
-	{
-		// Delay automatic sizing until the view has its real window/screen.
-		(void)freerdp_settings_set_uint32([session getSessionParams], FreeRDP_DesktopWidth, 0);
-		(void)freerdp_settings_set_uint32([session getSessionParams], FreeRDP_DesktopHeight, 0);
-	}
 	[session release];
 
 	if (!sessionViewController)
@@ -169,6 +163,14 @@ static ModebiInputMode ModebiNextInputMode = ModebiInputModeDirectTouch;
 	}
 
 	[sessionViewController setModebiPhoneDisplayEnabled:phoneDisplay];
+	if (phoneDisplay)
+	{
+		// `width`/`height` already carry the caller's chosen Not-Desk
+		// portrait preset pixels (ModebiCore's NotDeskPortraitPreset) --
+		// retain them once here rather than re-deriving/re-reading them
+		// later, so rotations can't drift from what the user picked.
+		[sessionViewController setModebiRequestedPhoneDisplaySize:CGSizeMake(width, height)];
+	}
 	[sessionViewController setModebiInputMode:inputMode];
 	[sessionViewController setEventHandler:eventHandler];
 	[sessionViewController setTouchTransportHandler:touchTransportHandler];

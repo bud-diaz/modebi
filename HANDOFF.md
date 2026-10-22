@@ -6,6 +6,109 @@
 
 **Next investigation/acceptance:** trace whether this happens for GNOME Dock launches, GNOMAD companion `gtk-launch`, or both; record app/window IDs and selected/focused monitor before and after a fresh launch. Find the smallest GNOME/Wayland-compatible way to target the **newly created window** to `Meta-0` without moving pre-existing windows or changing the physical primary. Test a fresh Files launch from the phone and a companion-launched app, plus mirror mode and a disconnected/reconnected session. Keep any compositor/window-control mutation behind an explicit consent and rollback gate; a hand-built `ApplyMonitorsConfig` call previously crashed GNOME Shell. Do **not** conflate this issue with the still-parked exact-resolution/orientation/scale feature. The dock lifecycle fix is committed but its staged `.deb` has **not** been installed or live-tested yet.
 
+## 2026-10-22 — Not-Desk portrait presets implemented per `docs/not-desk-portrait-presets.md`: all 4 code tasks done, Task 5 (live device) blocked on phone being connected
+
+Implemented all four code tasks from the plan Bud wrote for Hermes
+(`docs/not-desk-portrait-presets.md`), TDD throughout. Not-Desk now requests
+one of three saved-per-host portrait aspect ratios instead of the old
+hard-coded fixed landscape `3840x2160` -- a request, not a guarantee the
+host accepts it; nothing here touches ordinary Desktop RDP sizing, GNOME
+display config, or the physical HDMI monitor.
+
+**Task 1 (`ModebiCore`):** new `NotDeskPortraitPreset` enum --
+`.classic`/`.balanced`/`.tall` map to `(720,1280)`/`(720,1560)`/`(720,1600)`,
+`.defaultPreset = .balanced`. New optional `HostProfile.notDeskPortraitPreset`
+field, nil-safe for legacy saved profiles, fully independent of
+`preferredWidth`/`preferredHeight` (ordinary Desktop's own fields, untouched).
+Also added a pure resolver, `NotDeskPortraitPreset.notDeskRequestSize(for:connectingHost:)`,
+that falls back to `.defaultPreset` whenever the passed `HostProfile` doesn't
+actually match the connecting host (by `host` or `tailscaleHost`) -- the
+guard against a stale/different host's saved preset leaking into another
+profile's request that Task 3 needed. New
+`NotDeskPortraitPresetTests.swift`, 10 cases (pixel mapping, portrait/even/
+200...4096 bounds, legacy-JSON decode, round-trip, resolver match/mismatch/
+nil/Tailscale-fallback cases) -- all green, plus the full existing Core
+suite (122/122).
+
+**Task 2 (`ModebiUI`):** `ModebiAppState.notDeskPortraitPreset` (read) and
+`setNotDeskPortraitPreset(_:) throws` (write) added right next to the
+existing `phoneDisplayEnabled`/`setPhoneDisplayEnabled` pair, same
+copy-then-`persist(updating:asActive:)`-then-assign pattern. `SetupScreen`
+gained a segmented `Picker("Not-Desk display shape", ...)` directly below
+the Not-Desk toggle, visible only when `phoneDisplayAvailable`, showing the
+live `width×height` and a one-line next-session/rotation explainer; save
+errors route through the existing `displaySaveError` state. Not visually
+inspected on a real device yet (no simulator/Xcode in this sandbox) --
+worth a glance for segmented-control label truncation on first live test.
+
+**Task 3 (`ModebiUI`):** `ModebiAppState.launchSession` no longer zeroes
+`target.preferredWidth/Height` for phone mode to force the native bridge's
+adaptive sizing; it now calls the Task 1 resolver with `hostProfile` and
+`profile.host` and assigns the resolved pixels directly. Ordinary Desktop
+(`phone == false`) path is unchanged.
+
+**Task 4 (native bridge, mirrored byte-for-byte across both
+`ModebiLinuxApp`/Xcode-target copies, confirmed via `diff` before and after):**
+- `RDPSessionViewController.h`/`.mm`: new `modebiRequestedPhoneDisplaySize`
+  property, manually validated in its setter (even, portrait, `200...4096`
+  per side; anything invalid silently falls back to `(720,1560)` rather than
+  the old `3840x2160`) and initialized to that same safe default in `-init`
+  so a session never starts from `CGSizeZero`. `-modebiPhonePixelsForViewSize:`
+  now ignores its `viewSize` argument entirely and returns the retained
+  `_modebiRequestedPhoneDisplaySize` -- captured once, reused unchanged by
+  both `-sizeForFitScreenForSession:` (initial connect) and every later
+  `-modebiRequestPhoneDisplaySize:` (DISP rotation request), deliberately
+  *not* re-read from the session's own mutable, server-renegotiable FreeRDP
+  settings post-connect, so a rotation can never accidentally re-send a
+  different size than what the user picked in Setup.
+- `ModebiFreeRDPLauncher.m`: removed the old
+  `freerdp_settings_set_uint32(..., FreeRDP_Desktop{Width,Height}, 0)`
+  phone-mode override entirely -- `width`/`height` (now the resolved preset
+  pixels from Task 3) flow straight into the FreeRDP settings like every
+  other connection. Added one line setting
+  `sessionViewController.modebiRequestedPhoneDisplaySize` from those same
+  `width`/`height` right after `setModebiPhoneDisplayEnabled:`.
+- 6 new structural tests in `scripts/tests/test_track_c_bridge.py`: no
+  `3840`/`2160` left anywhere in the controller, the pixels method and the
+  new setter both actually reference `_modebiRequestedPhoneDisplaySize`/
+  bounds-check it, the launcher no longer zeroes the FreeRDP dimensions and
+  does call the new setter. Watched these fail first against the
+  unmodified source (RED), then pass after the edits (GREEN).
+
+**Verification, all green:** `swift test` from `ModebiCore` (122/122,
+including the 10 new cases); `/usr/bin/python3 -m pytest scripts/tests -q`
+(37 passed, including the 12 in `test_track_c_bridge.py`, 6 new);
+`python3 scripts/validate_structure.py` (`VALIDATION_OK warnings=0`); `git
+diff --check` clean. Typechecked both `ModebiCore` and `ModebiUI` against
+the real iOS SDK via the `scripts/linux-cross/README.md` quick-path recipe
+(`swift build --build-system swiftbuild --triple arm64-apple-ios ...`) --
+both compile clean (`ModebiUI` has one pre-existing, unrelated `NSLock`
+warning, nothing from this change). Then built the **entire app**,
+Objective-C++ bridge included, with
+`scripts/linux-cross/assemble-modebi-app.sh` (`MODEBI_FREERDP_LINUX_ROOT`
+already pointed at the existing `~/freerdp-ios-spike-linux/FreeRDP`
+checkout) -- `Build complete!`, only the same pre-existing
+category/protocol-conformance warnings this file has always produced, app
+assembled to `apps/ios/ModebiLinuxApp/xtool/ModebiLinuxApp.app`, ready for
+`xtool install`.
+
+**Not done -- Task 5 of the plan, blocked on the physical device:**
+`xtool devices` hung with no device attached (same already-documented
+sandbox behavior as the 2026-10-20 entry below, not a new bug). No
+`xtool install`, no live session, no on-device read of the *actual
+negotiated* `Fixed W×H` overlay for any of the three presets, no
+`probe-display-topology.py` run while connected, no per-host persistence or
+rotation check on real hardware, no Desktop-mode regression check live.
+**Next, once the iPhone is connected:** `xtool install
+apps/ios/ModebiLinuxApp/xtool/ModebiLinuxApp.app`, then work through the
+plan's Task 5 acceptance script exactly as written -- all three presets,
+read the real negotiated overlay (not just what was requested), confirm
+`Meta-0` stays distinct from `HDMI-2` and `HDMI-2`'s own geometry is
+unchanged throughout, test rotation/reconnect/per-host persistence, and
+confirm ordinary Desktop-mode is unaffected. If GRD overrides any portrait
+request, stop and record requested-vs-actual rather than shipping a
+misleading claim (plan's explicit failure policy).
+
 ## 2026-10-21 — App Store release workflow (`.github/workflows/release-app-store.yml`): two failures fixed, not yet green
 
 Branch: `claude/github-workflow-failure-wimbsh`. Its first commit (`0236439`) was merged to `main` as PR #4. The second commit (`2decc1d`) is pushed to the branch but **not merged and has no PR yet**. It's a manual `workflow_dispatch` job on `macos-15`; nothing triggers it automatically.

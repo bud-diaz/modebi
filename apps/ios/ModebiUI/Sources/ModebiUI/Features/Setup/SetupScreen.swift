@@ -135,6 +135,21 @@ struct SetupScreen: View {
       }
       .tint(GnomadPalette.primary)
       .disabled(!appState.phoneDisplayAvailable)
+      if appState.phoneDisplayAvailable {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+          Picker("Not-Desk display shape", selection: notDeskPortraitPresetBinding) {
+            ForEach(NotDeskPortraitPreset.allCases) { preset in
+              Text(preset.title).tag(preset)
+            }
+          }
+          .pickerStyle(.segmented)
+          let preset = appState.notDeskPortraitPreset
+          Text("Requests \(preset.width)×\(preset.height) from the host. Takes effect next session. Rotating your iPhone scales this fixed portrait desktop to fit -- it doesn't rotate the Ubuntu display.")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
       if let displaySaveError {
         GnomadInlineMessage(text: displaySaveError, tone: .error)
       }
@@ -253,6 +268,20 @@ struct SetupScreen: View {
     Binding(
       get: { appState.inputMode },
       set: { newMode in Task { await appState.setInputMode(newMode) } }
+    )
+  }
+
+  private var notDeskPortraitPresetBinding: Binding<NotDeskPortraitPreset> {
+    Binding(
+      get: { appState.notDeskPortraitPreset },
+      set: { newPreset in
+        do {
+          try appState.setNotDeskPortraitPreset(newPreset)
+          displaySaveError = nil
+        } catch {
+          displaySaveError = error.localizedDescription
+        }
+      }
     )
   }
 
