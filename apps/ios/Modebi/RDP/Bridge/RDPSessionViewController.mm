@@ -183,6 +183,13 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[_session_scrollview setAlwaysBounceHorizontal:NO];
 	[_session_scrollview setAlwaysBounceVertical:NO];
 	[_session_scrollview setBounces:NO];
+
+	// -supportedInterfaceOrientations already reflects _modebiPhoneDisplayEnabled
+	// by the time viewDidLoad runs (the launcher sets it before this view
+	// controller's owning UINavigationController is even allocated), so this
+	// is defensive/documented-pattern insurance per Apple's guidance, not a
+	// fix for a real stale-mask case in this codebase today.
+	[self setNeedsUpdateOfSupportedInterfaceOrientations];
 }
 
 - (void)viewDidLayoutSubviews
@@ -204,9 +211,27 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[[[_keyboard_toolbar items] lastObject] setWidth:margin];
 }
 
-- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)interfaceOrientation
+// Not-Desk requests a fixed *portrait* virtual display (NotDeskPortraitPreset
+// in ModebiCore); letting the device physically rotate to landscape during
+// that session wouldn't rotate the remote Ubuntu desktop (see
+// -modebiRequestPhoneDisplaySize:/-modebiPhonePixelsForViewSize: -- the
+// retained request never swaps width/height), it would just letterbox the
+// fixed-portrait content inside a landscape-shaped local viewport for no
+// benefit. Ordinary Desktop RDP keeps the app's full Info.plist-declared
+// mask (portrait + both landscapes, no upside-down) unchanged.
+//
+// KNOWN LIMITATION (2026-10-22, confirmed live on-device): this does not
+// actually stop the device from rotating to landscape during a Not-Desk
+// session. The override is correctly placed (not shadowed by the (Private)
+// category below or by ModebiFreeRDPDiagnosticSessionViewController, which
+// doesn't touch orientation), and the installed binary was confirmed
+// freshly built, so the root cause isn't yet understood -- see HANDOFF.md.
+// Left in place since it's the textbook-correct API and harmless either
+// way; do not assume it's providing the lock it describes.
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-	return YES;
+	return _modebiPhoneDisplayEnabled ? UIInterfaceOrientationMaskPortrait
+	                                   : UIInterfaceOrientationMaskAllButUpsideDown;
 }
 
 - (BOOL)prefersStatusBarHidden

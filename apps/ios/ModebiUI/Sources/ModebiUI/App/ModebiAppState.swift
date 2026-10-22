@@ -73,6 +73,19 @@ public final class ModebiAppState {
     hostProfile = profile
   }
 
+  /// The actual Not-Desk request size for the active host right now --
+  /// resolves `.fillScreen` against the live on-device viewport, same as a
+  /// real connect would. Setup's preview label reads this, not
+  /// `preset.width`/`height` directly, or it'd show `.fillScreen`'s stale
+  /// static fallback instead of the real number.
+  public var notDeskRequestedPixelSize: (width: Int, height: Int) {
+    NotDeskPortraitPreset.notDeskRequestSize(
+      for: hostProfile,
+      connectingHost: hostProfile?.host ?? "",
+      liveViewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
+    )
+  }
+
   /// Low-level connect used by the RDP autolaunch spike: prepares the host
   /// display (phone mode when enabled) and launches RDP. User-facing
   /// connects go through `beginConnection(to:)`, which runs these same two
@@ -106,7 +119,10 @@ public final class ModebiAppState {
       // Guards against a stale/different host's saved preset leaking in if
       // `hostProfile` and `profile` ever disagree (see
       // `NotDeskPortraitPreset.notDeskRequestSize`'s own host match).
-      let size = NotDeskPortraitPreset.notDeskRequestSize(for: hostProfile, connectingHost: profile.host)
+      let size = NotDeskPortraitPreset.notDeskRequestSize(
+        for: hostProfile, connectingHost: profile.host,
+        liveViewerPixelSize: ModebiViewportMetrics.currentViewerPixelSize()
+      )
       target.preferredWidth = size.width
       target.preferredHeight = size.height
     }

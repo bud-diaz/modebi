@@ -143,8 +143,8 @@ struct SetupScreen: View {
             }
           }
           .pickerStyle(.segmented)
-          let preset = appState.notDeskPortraitPreset
-          Text("Requests \(preset.width)×\(preset.height) from the host. Takes effect next session. Rotating your iPhone scales this fixed portrait desktop to fit -- it doesn't rotate the Ubuntu display.")
+          let requested = appState.notDeskRequestedPixelSize
+          Text("Requests \(requested.width)×\(requested.height) from the host. Takes effect next session. Rotating your iPhone scales this fixed portrait desktop to fit -- it doesn't rotate the Ubuntu display.")
             .font(GnomadTypography.caption)
             .foregroundStyle(GnomadPalette.textMuted)
             .fixedSize(horizontal: false, vertical: true)

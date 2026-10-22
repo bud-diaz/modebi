@@ -157,10 +157,12 @@ BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
 	layout.Width = width & ~1U;
 	layout.Height = height & ~1U;
 	layout.Orientation = width > height ? 90 : 0;
-	// Kept at 100 to match ios_pre_connect -- see the comment there on why
-	// this must not compound with the half-resolution buffer.
-	layout.DesktopScaleFactor = 100;
-	layout.DeviceScaleFactor = 100;
+	// Matches ios_pre_connect's initial 300% DPI hint -- see the comment
+	// there. A later DISP monitor-layout request (rotation) must keep
+	// requesting the same scale as the initial connect, not drift back to
+	// 100.
+	layout.DesktopScaleFactor = 300;
+	layout.DeviceScaleFactor = 300;
 	UINT result = mfi->disp->SendMonitorLayout(mfi->disp, 1, &layout);
 	if (result != CHANNEL_RC_OK)
 		WLog_WARN(TAG, "Display Control monitor layout failed: %u", result);
@@ -227,17 +229,21 @@ static BOOL ios_pre_connect(freerdp *instance)
 
 	if (MFI_FROM_INSTANCE(instance)->phone_display_enabled)
 	{
-		// Scale stays at 100: RDPSessionViewController's
-		// -modebiPhonePixelsForViewSize: already halves the requested pixel
-		// buffer as its own bandwidth trade-off (see that method's comment).
-		// A 200% DPI hint here on top of that already-halved buffer tells
-		// GNOME the logical desktop is HALF of what it requested *again* --
-		// compounding into a quarter-size logical workspace where no window
-		// can fit. The halved buffer alone is the full intended trade-off.
+		// 300% DPI hint: a client-side RDP capability (MS-RDPEDISP), telling
+		// GNOME to render UI elements at HiDPI scale on the requested
+		// portrait framebuffer -- distinct from, and independent of, the
+		// separate host-side Mutter logical-monitor scale in
+		// host/modebid/src/geometry.rs (still parked, gated behind
+		// MODEBID_PHONE_GEOMETRY=apply, untouched by this). No pixel-buffer
+		// halving happens anywhere in this codebase anymore (the old
+		// adaptive/halved sizing was replaced by NotDeskPortraitPreset's
+		// retained, user-chosen dimensions -- see
+		// -modebiPhonePixelsForViewSize: in RDPSessionViewController.mm), so
+		// there's nothing left for this hint to compound with.
 		if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE) ||
 		    !freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, TRUE) ||
-		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, 100) ||
-		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 100))
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, 300) ||
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 300))
 			return FALSE;
 	}
 

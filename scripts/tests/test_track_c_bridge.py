@@ -159,6 +159,21 @@ def test_phone_display_request_setter_validates_portrait_even_and_bounded():
     assert '% 2' in body or '& ~1' in body or '%2' in body
 
 
+def test_not_desk_sessions_lock_orientation_to_portrait():
+    # The device must not rotate out of portrait while a Not-Desk (phone
+    # display) session is active; ordinary Desktop RDP keeps the app's full
+    # Info.plist-declared mask (portrait + both landscapes, no upside-down).
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    assert 'shouldAutorotateToInterfaceOrientation:' not in controller
+    marker = '- (UIInterfaceOrientationMask)supportedInterfaceOrientations\n{'
+    start = controller.index(marker)
+    end = controller.index('\n}', start)
+    body = controller[start:end]
+    assert '_modebiPhoneDisplayEnabled' in body
+    assert 'UIInterfaceOrientationMaskPortrait' in body
+    assert 'UIInterfaceOrientationMaskAllButUpsideDown' in body
+
+
 def test_launcher_no_longer_zeroes_requested_phone_display_dimensions():
     # The launcher used to zero FreeRDP_DesktopWidth/Height for phone mode
     # to force an adaptive fit-screen size; it must now pass the chosen
@@ -170,3 +185,25 @@ def test_launcher_no_longer_zeroes_requested_phone_display_dimensions():
     phone_block_end = launcher.index('\n\t}', phone_block_start)
     phone_block = launcher[phone_block_start:phone_block_end]
     assert 'setModebiRequestedPhoneDisplaySize' in phone_block
+
+
+def test_not_desk_requests_300_percent_rdp_client_scale():
+    # A client-side DISP/capability DPI hint, not the separate host-side
+    # Mutter logical-monitor scale (host/modebid/src/geometry.rs, gated
+    # behind MODEBID_PHONE_GEOMETRY=apply and untouched by this). Must only
+    # apply for phone_display_enabled sessions -- ordinary Desktop RDP keeps
+    # scale 100.
+    freerdp = (LINUX / 'ios_freerdp.mm').read_text()
+
+    pre_connect_start = freerdp.index('static BOOL ios_pre_connect')
+    phone_block_start = freerdp.index('phone_display_enabled)', pre_connect_start)
+    phone_block_end = freerdp.index('\n\t}', phone_block_start)
+    pre_connect_phone_block = freerdp[phone_block_start:phone_block_end]
+    assert 'FreeRDP_DesktopScaleFactor, 300' in pre_connect_phone_block
+    assert 'FreeRDP_DeviceScaleFactor, 300' in pre_connect_phone_block
+
+    layout_start = freerdp.index('BOOL ios_send_monitor_layout')
+    layout_end = freerdp.index('\n}', layout_start)
+    layout_body = freerdp[layout_start:layout_end]
+    assert 'layout.DesktopScaleFactor = 300' in layout_body
+    assert 'layout.DeviceScaleFactor = 300' in layout_body
