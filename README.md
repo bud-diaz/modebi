@@ -6,19 +6,40 @@ GNOMAD is **not** an Ubuntu emulator, an Ubuntu Touch replacement, or a promise 
 
 The GNOMAD name is public-facing. Internal and compatibility names remain intentionally unchanged: the Ubuntu daemon is `modebid`, the Debian package is `modebi-host`, and the existing host CLI is `modebi`. The documented `gnomad` command is an additional spelling for the same host CLI, not a separate service. See the [App Store listing draft](docs/app-store-listing.md); it is not a published listing.
 
-## Pair with your Ubuntu host
+## Get started
 
-1. On your own Ubuntu computer, configure RDP and install the `modebi-host` companion package if you want native host apps, Files, and Terminal. Check that the `modebid` user service is running. Basic RDP works without the companion.
-2. Keep the iPhone and host on the same LAN or a user-managed VPN. Do **not** expose raw RDP or the companion to the public internet. In GNOMAD, save the host profile and connect to its RDP desktop using the host's RDP credentials.
-3. On the Ubuntu host, as the desktop user running `modebid`, issue a one-time code:
+### 1. Install the iPhone app
 
-   ```bash
-   gnomad pair
-   ```
+Install **GNOMAD** on your iPhone. It isn't on the App Store yet (see [`docs/app-store-listing.md`](docs/app-store-listing.md) for current status) — for now it's installed directly per device.
 
-4. In GNOMAD's host-pairing screen, enter the code and use the host URL printed by the command if prompted. The code expires after five minutes or first use. Pairing again replaces the single active companion token, so the previously paired device may need to pair again.
+### 2. Install the host companion on Ubuntu
 
-`modebi pair` remains a working compatibility alias using the same daemon and control socket. If your installed package predates the GNOMAD CLI addition and `gnomad` is unavailable, use `modebi pair` until it is updated. The host companion and RDP have separate credentials. See [pairing and security notes](docs/security.md) for the authentication and network model.
+On the Ubuntu computer you want to reach, run:
+
+```bash
+curl -fsSL https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.sh | bash
+```
+
+This downloads and installs the `modebi-host` package, starts the `modebid` companion service, and prints a one-time pairing code — three steps in one. It targets amd64 Ubuntu/Debian with GNOME and systemd; see [Host package requirements and limits](#host-package-requirements-and-limits-modebi-host-deb) below for the full constraints, or [Manual installation](#manual-installation) if you'd rather not run a remote script.
+
+Basic RDP access works without the companion too — install it only if you also want native host apps, Files, and Terminal from the phone.
+
+### 3. Pair your phone with the host
+
+1. Keep the iPhone and host on the same LAN or a VPN you manage (e.g. Tailscale). **Never** expose raw RDP or the companion to the public internet.
+2. In GNOMAD, save the host profile and connect to its RDP desktop using the host's RDP credentials.
+3. If you installed the companion, enter the code the one-liner above printed (plus the host URL, if prompted) in GNOMAD's host-pairing screen. The code expires after five minutes or first use.
+
+If you need a new code later — a different device, or the first one expired — run `gnomad pair` on the host again. This only issues a new *pending* code; it doesn't invalidate an already-paired device's token until that new code is actually used to complete a fresh pairing, so existing pairings keep working across a `gnomad pair` run or even a host reboot. `modebi pair` remains a working compatibility alias using the same daemon and control socket, for installs that predate the GNOMAD CLI addition. See [pairing and security notes](docs/security.md) for the full authentication and network model.
+
+### Manual installation
+
+If you'd rather not run a remote script, or the host has no internet access to GitHub:
+
+1. Download `modebi-host_amd64.deb` from the [GNOMAD release on paper-packs](https://github.com/bud-diaz/paper-packs/releases/tag/gnomad).
+2. `sudo apt-get install ./modebi-host_amd64.deb` (resolves its one real dependency, `libc6`).
+3. Log out and back in, or run `systemctl --user start modebid` in your current session.
+4. Continue from step 3 above (`gnomad pair`, then enter the code in the app).
 
 ### Optional Phone Display dock placement
 
