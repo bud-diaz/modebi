@@ -1,6 +1,7 @@
 pub mod apps;
 pub mod auth;
 pub mod display;
+pub mod dock_placement;
 pub mod files;
 pub mod geometry;
 pub mod launch;

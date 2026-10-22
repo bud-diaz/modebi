@@ -1,5 +1,6 @@
 use modebid::{
     apps::default_application_dirs,
+    dock_placement::{DockPlacementDefaultOutcome, DockPlacementDefaultService},
     pairing::{bind_control_socket, serve_control, PairingManager, SystemClock},
     router, AppState,
 };
@@ -45,6 +46,28 @@ async fn main() -> anyhow::Result<()> {
     let app = router(state);
     let listener = TcpListener::bind(addr).await?;
     let control_listener = bind_control_socket(&control_path).await?;
+
+    // Best-effort, one-time-ever flip of dock placement to enabled-by-default
+    // -- see dock_placement's module docs. Spawned so a slow/unavailable
+    // `gnome-extensions` can never delay the server starting to listen.
+    tokio::spawn(async move {
+        match DockPlacementDefaultService::detect()
+            .ensure_default_enabled()
+            .await
+        {
+            Ok(DockPlacementDefaultOutcome::Enabled) => {
+                tracing::info!("dock placement enabled by default for this desktop session")
+            }
+            Ok(DockPlacementDefaultOutcome::EnableFailed) => {
+                tracing::warn!("dock placement was visible but failed to enable; not retrying")
+            }
+            Ok(DockPlacementDefaultOutcome::NotYetVisible) => tracing::debug!(
+                "dock placement not yet visible to this session; will retry next startup"
+            ),
+            Ok(DockPlacementDefaultOutcome::AlreadyHandled) => {}
+            Err(e) => tracing::warn!(error = %e, "dock placement default-enable check failed"),
+        }
+    });
 
     tracing::info!(%addr, control_socket = %control_path.display(), "modebid listening");
     let result: anyhow::Result<()> = tokio::select! {

@@ -22,7 +22,7 @@ The GNOMAD name is public-facing. Internal and compatibility names remain intent
 
 ### Optional Phone Display dock placement
 
-The `modebi-host` package also ships a GNOMAD-owned GNOME Shell extension (disabled by default) that can correct **new** windows opened from Ubuntu Dock icons to the monitor whose dock was tapped while an extended `Meta-0` phone display is connected. After installing/upgrading, log out and back in to make the extension discoverable, then run `gnomad dock-placement enable` as the logged-in desktop user. `gnomad dock-placement status` checks it; `gnomad dock-placement disable` reverses it. It does not alter GNOME global placement, and it is best-effort rather than guaranteed launch-origin tracking. See [scope, safety limits and validation](docs/dock-relative-placement.md).
+The `modebi-host` package also ships a GNOMAD-owned GNOME Shell extension that can correct **new** windows opened from Ubuntu Dock icons to the monitor whose dock was tapped while an extended `Meta-0` phone display is connected. After installing/upgrading, log out and back in to make the extension discoverable; `modebid` then enables it automatically the first time it sees it, so no manual step is needed. `gnomad dock-placement status` checks it; `gnomad dock-placement disable` turns it off (and `modebid` will never re-enable it once you've disabled it yourself). It does not alter GNOME global placement, and it is best-effort rather than guaranteed launch-origin tracking. See [scope, safety limits and validation](docs/dock-relative-placement.md).
 
 ## Host package requirements and limits (`modebi-host` .deb)
 
