@@ -1,5 +1,98 @@
 # Modebi Handoff
 
+## 2026-10-22 — Multi-theme system implemented per `docs/Multi-Theme-System.md`: six themes, Settings UI, persistence/migration, typechecks clean; native build running, device install still pending a connected iPhone
+
+Implemented the full theme system the spec in `docs/Multi-Theme-System.md`
+calls for: Field Notes (new default), Ubuntu Classic (preserved original
+look), Evergreen, Afterhours, Ultraviolet, Signal.
+
+**Architecture (`apps/ios/ModebiUI/Sources/ModebiUI/DesignSystem/`):**
+`GnomadTheme.swift` (new) defines `GnomadThemeID` and the full semantic
+token struct (`GnomadTheme`) with all tokens the spec requires --
+backgrounds, typography, interactions, borders, status, navigation, window
+chrome, terminal UI, overlays, plus the two themed gradients. Five themes
+are built via a single `derived(...)` formula from the nine core hex values
+each spec entry supplies (systematic darken/lighten/mix/hue-preserving-tint
+helpers, documented in `docs/THEMES.md`); Ubuntu Classic is hand-set to the
+*exact* pre-existing `GnomadPalette` literals instead, per the spec's "do
+not approximate the preserved theme" requirement. `GnomadThemeStore.swift`
+(new) is the `@Observable` store owning the active theme, with
+`.shared` as the live singleton.
+
+**Zero-call-site-change migration, the key decision:** rather than touch
+all ~217 `GnomadPalette.xxx` call sites across ~23 feature files,
+`GnomadPalette.swift`'s `static let` constants became `static var`
+computed properties forwarding to `GnomadThemeStore.shared.current`. Every
+existing screen now repaints on theme change automatically with no
+`@Environment` plumbing added anywhere except the new Settings UI itself.
+Swift's Observation runtime tracks the property read through that
+indirection the same as a direct access. Hit a real Swift 6 strict-concurrency
+snag making this work: `GnomadThemeStore` could not be `@MainActor` (several
+existing free-standing `private var` helpers, e.g. `ActivityScreen.swift`'s
+`terminalPrompt`, read `GnomadPalette` from a non-actor-isolated context and
+would have needed `@MainActor` added individually). Fixed by keeping the
+store actor-*unannotated* and marking only `shared` `nonisolated(unsafe)` --
+safe in practice since mutation only ever happens from a SwiftUI button
+action and reads only ever happen from `View.body`, both already
+main-thread-only at runtime.
+
+**Settings UI:** new `appearance` section in `SetupScreen.swift` (Settings
+-> Appearance, "Make GNOMAD feel like yours"), a `GnomadThemePreviewCard`
+per theme (new component) -- each card renders its *own* theme's tokens for
+the miniature window/terminal-prompt/button preview (never the currently
+active theme), with a checkmark selection indicator tinted in that theme's
+own primary (not color alone, per the spec's accessibility note). Selecting
+calls `themeStore.select(id)`, which applies immediately and persists;
+nothing here touches `ModebiAppState`, navigation, or any RDP session.
+
+**Persistence/migration:** `modebi.selectedThemeID` in `UserDefaults.standard`.
+New installs default to Field Notes. Installs upgrading from before this
+system existed default to Ubuntu Classic instead (detected via the presence
+of any of four pre-existing legacy preference keys a prior build could only
+have written by actually being used -- `HostProfileStore`'s saved-profiles
+key, `SessionHistoryStore`'s key, the input-mode default, or the App Lock
+preference -- documented in full in `docs/THEMES.md`). `GnomadThemeStore.shared`
+is read eagerly in both `@main` App structs' `@State` so the saved theme
+resolves before `WindowGroup` composes its first frame -- no flash.
+
+**Brand protection:** `GnomadPalette.hoodGradient` and `GnomadMascot.swift`'s
+hex literals are untouched and stay fixed regardless of theme, verified by
+reading both files -- the logo/mascot renders identically in all six themes.
+
+**Deliberately out of scope, documented as a known limitation in
+`docs/THEMES.md` "Unthemed surfaces":** the native in-session Node/viewer
+overlay (`ModebiFreeRDPDiagnosticSessionViewController.m`, mirrored across
+both app targets) keeps its own hardcoded Ubuntu Classic
+`ModebiGnomad*Color()` helpers regardless of the active SwiftUI theme --
+it's a UIKit view controller outside the SwiftUI hierarchy the theme system
+threads through, and wiring it up would mean passing hex values across the
+session-launch boundary into Objective-C under an existing
+mirror-must-match test. Actual remote/RDP desktop pixels are, as always,
+never touched by anything here.
+
+**New tests:** `apps/ios/ModebiTests/GnomadThemeTests.swift` -- registry
+(six themes, unique IDs, Ubuntu Classic exact-value checks, display names),
+persistence/migration (round-trip, invalid ID falls back safely, each of
+the four legacy keys alone triggers migration, re-selecting the same theme
+doesn't rewrite defaults, selecting doesn't touch unrelated preferences),
+and a `GnomadPalette`-reflects-the-active-theme integration check.
+
+**Verified:** `ModebiCore` and `ModebiUI` both typecheck clean against the
+real iOS SDK via the linux-cross `swiftbuild` quick-path recipe (only the
+same pre-existing unrelated `NSLock` warning). `ModebiTests` itself only
+builds/runs via the Xcode scheme (`xcodebuild test -scheme Modebi`, macOS/t640
+-only in this sandbox) or a future `xtool`-driven on-device test pass -- not
+executed here; the typecheck above is the strongest verification available
+in this Linux sandbox short of that. Full native build
+(`scripts/linux-cross/assemble-modebi-app.sh`) kicked off against the
+already-built `~/freerdp-ios-spike-linux/FreeRDP` checkout from prior
+sessions, to stage an installable `.app` for `xtool install` once Bud's
+iPhone is connected again -- see the next entry/commit for its result.
+
+**Not done:** no on-device check at all (no iPhone attached this session);
+`xcodebuild test` not run (no macOS available here); the native
+viewer-overlay limitation above is unresolved, by design, not oversight.
+
 ## Next fix — newly launched windows open on physical primary, not Phone Display
 
 **Priority:** fix initial window placement in extended Phone Display sessions. Bud confirmed that tapping Files on the **phone's** newly visible dock launched a **fresh** Files window on the physical primary `HDMI-2`, not the virtual phone output `Meta-0`. The window *can* be displayed on the phone: focusing it on the host and pressing `Super+Shift+Right` moved it there. This is a placement problem, not a missing dock, broken RDP framebuffer, or inability to move windows. GNOMAD's `gtk-launch` path has no monitor-placement parameter; do not assume a phone dock launch automatically targets its own monitor or that GNOME places new windows at the pointer.

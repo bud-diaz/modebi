@@ -29,10 +29,17 @@ struct ModebiApp: App {
     )
   )
 
+  /// Reading `.shared` here (rather than only inside `RootView`) forces the
+  /// saved theme to resolve synchronously before `WindowGroup` composes its
+  /// first frame, so the saved theme is already active by the time
+  /// anything renders -- no default-theme flash (Multi-Theme-System Phase 7).
+  @State private var themeStore = GnomadThemeStore.shared
+
   var body: some Scene {
     WindowGroup {
       RootView()
         .environment(appState)
+        .environment(themeStore)
     }
   }
 }

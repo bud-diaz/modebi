@@ -8,6 +8,7 @@ import UIKit
 struct SetupScreen: View {
   @Environment(ModebiAppState.self) private var appState
   @Environment(GnomadPrivacyController.self) private var privacy
+  @Environment(GnomadThemeStore.self) private var themeStore
   @Environment(\.openURL) private var openURL
   @State private var displaySaveError: String?
   @State private var isPresentingAddMachine = false
@@ -27,6 +28,7 @@ struct SetupScreen: View {
           .padding(.top, GnomadSpacing.s4)
 
         connections
+        appearance
         viewer
         help
         about
@@ -91,6 +93,27 @@ struct SetupScreen: View {
       divider
 
       GnomadRow(systemImage: "lock.shield", title: "LAN or VPN only", subtitle: "Do not expose RDP to the public internet.")
+    }
+  }
+
+  private var appearance: some View {
+    GnomadGroup(title: "Appearance", chrome: true) {
+      VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+        Text("Color Theme")
+          .font(GnomadTypography.geist(13, weight: .semibold, relativeTo: .footnote))
+          .foregroundStyle(GnomadPalette.textSecondary)
+        Text("Make GNOMAD feel like yours.")
+          .font(GnomadTypography.caption)
+          .foregroundStyle(GnomadPalette.textMuted)
+      }
+
+      VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+        ForEach(GnomadTheme.all) { theme in
+          GnomadThemePreviewCard(theme: theme, isSelected: theme.id == themeStore.selectedID) {
+            themeStore.select(theme.id)
+          }
+        }
+      }
     }
   }
 
