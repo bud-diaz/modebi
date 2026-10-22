@@ -365,6 +365,24 @@ Implements Track A of `docs/2026-10-18_184858-modebi-greybar-toolbar-redesign-pl
   `docs/2026-10-18_184858-modebi-greybar-toolbar-redesign-plan.md`'s device-acceptance bar for
   either track.
 
+### 2026-10-22 — the actual "grey bar" (FreeRDP's vendored session toolbar) hidden permanently; Not-Desk fill-screen reclaims the space; two-finger-tap-right-click added: PASS, all confirmed live by Bud
+
+- Root cause: `_session_toolbar` (vendored `UIToolbar` from `RDPSessionView.xib`, Keyboard/
+  ExtKeyboard/Disconnect icons on a `blackTranslucent` background -- buttons invisible,
+  function not). Fully redundant with the bottom GNOMAD Node's own Keyboard/Disconnect
+  controls, so hidden permanently in `-sessionBitmapContextWillChange:` instead of restyled;
+  the vendored 3-finger-tap that used to toggle it back on is now a no-op. Not-Desk's
+  `.fillScreen` preset and `ModebiViewportMetrics.currentViewerPixelSize()` both reclaim the
+  44pt that used to be reserved for it. Added two-finger-tap-as-right-click in both Mouse
+  Compatibility and Direct Touch's single-finger fallback (native RDPEI multitouch
+  forwarding deliberately left alone -- see `HANDOFF.md`'s 2026-10-22 entry for why).
+- Rebuilt via `scripts/linux-cross/assemble-modebi-app.sh`, installed with `xtool install` to
+  Bud's iPhone (`CJ's iPhone (2)`, `00008110-000974400A23A01E`). Build succeeded clean.
+- **Bud confirmed live, all four asks:** no grey bar anywhere, remote desktop now extends
+  further up than before; Fill Screen runs edge-to-edge with no letterbox bars top or bottom;
+  two-finger tap right-clicks in both Mouse Compatibility and Direct Touch; ordinary
+  single-finger tap/drag (left-click, cursor move) unaffected.
+
 ## Test notes template
 
 ```markdown

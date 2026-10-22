@@ -59,11 +59,17 @@
 	UIPanGestureRecognizer *_modebiMousePanRecognizer;
 	UILongPressGestureRecognizer *_modebiDoubleLongPressRecognizer;
 	UITapGestureRecognizer *_modebiSingle3FingersTapRecognizer;
+	// Quick two-finger tap -- a faster alternative to the existing
+	// long-press-based right-click, in Mouse Compatibility only.
+	UITapGestureRecognizer *_modebiTwoFingerTapRecognizer;
 	// Direct Touch's labeled absolute-mouse fallback -- active only while
 	// Direct Touch is selected and RDPEI has decisively failed to negotiate.
 	UITapGestureRecognizer *_modebiDirectFallbackTapRecognizer;
 	UIPanGestureRecognizer *_modebiDirectFallbackPanRecognizer;
 	UILongPressGestureRecognizer *_modebiDirectFallbackLongPressRecognizer;
+	// Same quick two-finger-tap-as-right-click convention as
+	// _modebiTwoFingerTapRecognizer, for the Direct Touch fallback instead.
+	UITapGestureRecognizer *_modebiDirectFallbackTwoFingerTapRecognizer;
 }
 - (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize;
 - (void)modebiSendPendingMonitorLayout;
@@ -76,6 +82,8 @@
 - (void)modebiHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture;
 - (void)modebiHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture;
 - (void)modebiHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture;
+- (void)handleTwoFingerTap:(UITapGestureRecognizer *)gesture;
+- (void)modebiHandleDirectFallbackTwoFingerTap:(UITapGestureRecognizer *)gesture;
 - (CGFloat)modebiTopSafeInset;
 - (CGRect)modebiViewerFrame;
 @end
@@ -623,10 +631,11 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	_last_session_viewport_size = CGSizeZero;
 	[self fitSessionViewToViewport];
 
-	// show/hide toolbar
-	[_session
-	    setToolbarVisible:![[NSUserDefaults standardUserDefaults] boolForKey:@"ui.hide_tool_bar"]];
-	[self showSessionToolbar:[_session toolbarVisible]];
+	// Modebi keeps this toolbar permanently hidden -- its Keyboard/Disconnect
+	// buttons duplicate the GNOMAD Node's own controls, and letting it show
+	// steals TOOLBAR_HEIGHT from -modebiViewerFrame for no benefit.
+	[_session setToolbarVisible:NO];
+	[self showSessionToolbar:NO];
 }
 
 - (void)sessionBitmapContextDidChange:(RDPSession *)session
@@ -1045,6 +1054,13 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(NO)];
 }
 
+- (void)handleTwoFingerTap:(UITapGestureRecognizer *)gesture
+{
+	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
+	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(YES)];
+	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(NO)];
+}
+
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture
 {
 	if ([gesture state] == UIGestureRecognizerStateBegan)
@@ -1177,8 +1193,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (void)handleSingle3FingersTap:(UITapGestureRecognizer *)gesture
 {
-	[_session setToolbarVisible:![_session toolbarVisible]];
-	[self showSessionToolbar:[_session toolbarVisible]];
+	// No-op: Modebi keeps the session toolbar permanently hidden (see
+	// -sessionBitmapContextWillChange:), so this vendor gesture must not be
+	// able to bring it back.
 }
 
 - (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction
@@ -1471,6 +1488,22 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[singleTapRecognizer requireGestureRecognizerToFail:longPressRecognizer];
 	_modebiSingle3FingersTapRecognizer = single3FingersTapRecognizer;
 
+	// Quick two-finger tap also maps to a right-click -- the familiar
+	// trackpad convention, and a faster alternative to holding for
+	// -handleLongPress:'s long-press-based right-click. Direct-only: a
+	// mouse/trackpad's actual secondary button is secondaryTapRecognizer's
+	// job, above. Requires the 2-finger long-press (scroll) recognizer to
+	// fail first so a deliberate 2-finger scroll can never also fire this.
+	UITapGestureRecognizer *twoFingerTapRecognizer = [[[UITapGestureRecognizer alloc]
+	    initWithTarget:self
+	            action:@selector(handleTwoFingerTap:)] autorelease];
+	[twoFingerTapRecognizer setNumberOfTapsRequired:1];
+	[twoFingerTapRecognizer setNumberOfTouchesRequired:2];
+	[twoFingerTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
+	[twoFingerTapRecognizer setDelegate:self];
+	[twoFingerTapRecognizer requireGestureRecognizerToFail:doubleLongPressRecognizer];
+	_modebiTwoFingerTapRecognizer = twoFingerTapRecognizer;
+
 	// The scrollview's own pan (local viewport drag) and pinch (local zoom)
 	// recognizers are Mouse Compatibility-only: Direct Touch must not reserve
 	// any finger count for local viewport control, so
@@ -1517,6 +1550,21 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	_modebiDirectFallbackLongPressRecognizer = directFallbackLongPressRecognizer;
 	[directFallbackTapRecognizer requireGestureRecognizerToFail:directFallbackLongPressRecognizer];
 
+	// Same quick two-finger-tap-as-right-click convention as
+	// twoFingerTapRecognizer above, for Direct Touch's fallback instead of
+	// Mouse Compatibility -- only engaged once
+	// -modebiApplyInputModeGestureConfiguration confirms the fallback is
+	// active, same as the rest of this group.
+	UITapGestureRecognizer *directFallbackTwoFingerTapRecognizer = [[[UITapGestureRecognizer alloc]
+	    initWithTarget:self
+	            action:@selector(modebiHandleDirectFallbackTwoFingerTap:)] autorelease];
+	[directFallbackTwoFingerTapRecognizer setNumberOfTapsRequired:1];
+	[directFallbackTwoFingerTapRecognizer setNumberOfTouchesRequired:2];
+	[directFallbackTwoFingerTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
+	[directFallbackTwoFingerTapRecognizer setDelegate:self];
+	[directFallbackTwoFingerTapRecognizer setEnabled:NO];
+	_modebiDirectFallbackTwoFingerTapRecognizer = directFallbackTwoFingerTapRecognizer;
+
 	// add gestures to scroll view
 	[_session_scrollview addGestureRecognizer:singleTapRecognizer];
 	[_session_scrollview addGestureRecognizer:primaryPointerTapRecognizer];
@@ -1527,9 +1575,11 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[_session_scrollview addGestureRecognizer:scrollRecognizer];
 	[_session_scrollview addGestureRecognizer:doubleLongPressRecognizer];
 	[_session_scrollview addGestureRecognizer:single3FingersTapRecognizer];
+	[_session_scrollview addGestureRecognizer:twoFingerTapRecognizer];
 	[_session_scrollview addGestureRecognizer:directFallbackTapRecognizer];
 	[_session_scrollview addGestureRecognizer:directFallbackPanRecognizer];
 	[_session_scrollview addGestureRecognizer:directFallbackLongPressRecognizer];
+	[_session_scrollview addGestureRecognizer:directFallbackTwoFingerTapRecognizer];
 
 	// Hide the system pointer over the session so only the remote cursor is visible.
 	UIPointerInteraction *pointerInteraction =
@@ -1616,10 +1666,12 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[_modebiMousePanRecognizer setEnabled:!directTouch];
 	[_modebiDoubleLongPressRecognizer setEnabled:!directTouch];
 	[_modebiSingle3FingersTapRecognizer setEnabled:!directTouch];
+	[_modebiTwoFingerTapRecognizer setEnabled:!directTouch];
 
 	[_modebiDirectFallbackTapRecognizer setEnabled:fallbackActive];
 	[_modebiDirectFallbackPanRecognizer setEnabled:fallbackActive];
 	[_modebiDirectFallbackLongPressRecognizer setEnabled:fallbackActive];
+	[_modebiDirectFallbackTwoFingerTapRecognizer setEnabled:fallbackActive];
 
 #if MODEBI_LINUX_BRIDGE
 	[[_session_scrollview panGestureRecognizer] setEnabled:!directTouch];
@@ -1665,6 +1717,13 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	if ([gesture state] != UIGestureRecognizerStateBegan)
 		return;
+	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
+	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(YES)];
+	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(NO)];
+}
+
+- (void)modebiHandleDirectFallbackTwoFingerTap:(UITapGestureRecognizer *)gesture
+{
 	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
 	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(YES)];
 	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(NO)];

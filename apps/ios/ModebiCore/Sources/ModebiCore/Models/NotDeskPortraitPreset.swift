@@ -12,7 +12,7 @@ public enum NotDeskPortraitPreset: String, CaseIterable, Codable, Sendable, Iden
   case classic
   case balanced
   case tall
-  /// Resolves live at connect time to the device's actual below-toolbar
+  /// Resolves live at connect time to the device's actual full-screen
   /// viewport (see `notDeskRequestSize(for:connectingHost:liveViewerPixelSize:)`),
   /// so the requested framebuffer's aspect ratio matches the phone's own and
   /// Not-Desk fills the screen edge-to-edge instead of leaving fit-to-scale
@@ -58,7 +58,7 @@ extension NotDeskPortraitPreset {
   /// case guards against a stale or different host's saved preset leaking
   /// into another profile's request.
   ///
-  /// - Parameter liveViewerPixelSize: the device's actual below-toolbar
+  /// - Parameter liveViewerPixelSize: the device's actual full-screen
   ///   viewport right now (see `ModebiViewportMetrics.currentViewerPixelSize()`
   ///   in `ModebiUI`, which this package can't import). Only consulted for
   ///   `.fillScreen`, and only if it passes `isValidPortraitRequest` -- a

@@ -3,16 +3,14 @@ import UIKit
 /// Live on-device viewport measurement, mirroring
 /// `RDPSessionViewController.mm`'s `modebiViewerFrame` on the native RDP
 /// bridge side: the region actually available for the remote desktop, below
-/// the session toolbar and above the bottom safe area (home indicator).
-/// Exists on this side because `ModebiCore` has no UIKit (it's exercised on
-/// Linux) and so cannot measure the real screen itself.
+/// the top safe area and above the bottom safe area (home indicator). The
+/// native bridge's own session toolbar (`_session_toolbar`) is kept
+/// permanently hidden (see `-sessionBitmapContextWillChange:`), so its
+/// `TOOLBAR_HEIGHT` is never reserved here. Exists on this side because
+/// `ModebiCore` has no UIKit (it's exercised on Linux) and so cannot measure
+/// the real screen itself.
 @MainActor
 enum ModebiViewportMetrics {
-  /// Kept as a named constant instead of a bare literal so it can't drift
-  /// from the native bridge's own `#define TOOLBAR_HEIGHT 44`
-  /// (`RDPSessionViewController.mm`) without at least a grep hit on the name.
-  static let sessionToolbarHeight: CGFloat = 44
-
   /// The current key window's viewer size in physical pixels, or `nil` if no
   /// window is available yet (e.g. called before the scene has a key
   /// window). Rounded down to even pixel dimensions, matching the native
@@ -29,7 +27,7 @@ enum ModebiViewportMetrics {
     let insets = window.safeAreaInsets
     let scale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale
 
-    let viewerY = insets.top + sessionToolbarHeight
+    let viewerY = insets.top
     let viewerWidth = bounds.width - insets.left - insets.right
     let viewerHeight = bounds.height - viewerY - insets.bottom
     guard viewerWidth > 0, viewerHeight > 0 else { return nil }
