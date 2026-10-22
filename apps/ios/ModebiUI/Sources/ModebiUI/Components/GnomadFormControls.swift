@@ -63,11 +63,14 @@ struct GnomadGroup<Content: View>: View {
   var minimize: GnomadWindowControlState = .inert
   var maximize: GnomadWindowControlState = .inert
   var close: GnomadWindowControlState = .inert
+  /// `false` collapses the window to its title bar only -- see
+  /// `GnomadWindow.showsContent`.
+  var showsContent: Bool = true
   @ViewBuilder var content: Content
 
   var body: some View {
     if chrome {
-      GnomadWindow(title: title, minimize: minimize, maximize: maximize, close: close) {
+      GnomadWindow(title: title, minimize: minimize, maximize: maximize, close: close, showsContent: showsContent) {
         VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
           content
         }

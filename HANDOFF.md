@@ -1,5 +1,33 @@
 # Modebi Handoff
 
+## 2026-10-22 (continued) — Settings screen polish after live feedback: Appearance/Help & diagnostics made genuinely collapsible, section order changed
+
+Bud confirmed the theme system looks good live, then asked for two Settings
+changes: (1) make the Appearance and Help & diagnostics windows
+collapsible (Appearance closed by default, Help & diagnostics open by
+default), (2) reorder sections to Connections / Viewer / Appearance / Help
+& diagnostics / About GNOMAD.
+
+Added a real structural collapse, not just a content swap: `GnomadWindow`
+(`GnomadWindowChrome.swift`) gained `showsContent: Bool = true` -- when
+`false` it renders the title bar only, skipping the divider and body
+entirely (no residual empty padded strip). `GnomadGroup`
+(`GnomadFormControls.swift`) forwards it. `SetupScreen.swift` gained
+`isAppearanceExpanded` (`false` initial) / `isHelpExpanded` (`true`
+initial) `@State`, wired to each group's minimize/maximize controls via the
+same `toggle(_:)` + `withAnimation`/reduce-motion pattern `MachinesScreen`
+already uses for its own expand/collapse rows -- no new abstraction
+invented. Reordered the `body`'s section list to
+connections/viewer/appearance/help/about.
+
+**Verified:** `ModebiUI` typechecks clean against the real iOS SDK (same
+pre-existing unrelated `NSLock` warning, nothing new). Full native build
+via `assemble-modebi-app.sh` succeeded; `xtool install` to Bud's connected
+iPhone succeeded. **Not yet done:** live visual confirmation from Bud that
+Appearance opens closed, Help & diagnostics opens open, the new order is
+correct, and collapsing/expanding animates smoothly without disturbing
+scroll position.
+
 ## 2026-10-22 — Multi-theme system implemented per `docs/Multi-Theme-System.md`: six themes, Settings UI, persistence/migration, typechecks clean; native build running, device install still pending a connected iPhone
 
 Implemented the full theme system the spec in `docs/Multi-Theme-System.md`

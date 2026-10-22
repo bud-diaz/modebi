@@ -16,6 +16,9 @@ struct SetupScreen: View {
   @State private var didResetNode = false
   @State private var isChangingAppLock = false
   @State private var isPresentingAcknowledgements = false
+  @State private var isAppearanceExpanded = false
+  @State private var isHelpExpanded = true
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   /// NSUserDefaults keys the native in-session Node persists its position
   /// and collapsed state under (`ModebiFreeRDPDiagnosticSessionViewController.m`).
@@ -28,8 +31,8 @@ struct SetupScreen: View {
           .padding(.top, GnomadSpacing.s4)
 
         connections
-        appearance
         viewer
+        appearance
         help
         about
       }
@@ -97,7 +100,15 @@ struct SetupScreen: View {
   }
 
   private var appearance: some View {
-    GnomadGroup(title: "Appearance", chrome: true) {
+    GnomadGroup(
+      title: "Appearance",
+      chrome: true,
+      minimize: isAppearanceExpanded
+        ? .active(accessibilityLabel: "Collapse Appearance", action: { toggle($isAppearanceExpanded) }) : .inert,
+      maximize: !isAppearanceExpanded
+        ? .active(accessibilityLabel: "Expand Appearance", action: { toggle($isAppearanceExpanded) }) : .inert,
+      showsContent: isAppearanceExpanded
+    ) {
       VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
         Text("Color Theme")
           .font(GnomadTypography.geist(13, weight: .semibold, relativeTo: .footnote))
@@ -194,7 +205,15 @@ struct SetupScreen: View {
   }
 
   private var help: some View {
-    GnomadGroup(title: "Help & diagnostics", chrome: true) {
+    GnomadGroup(
+      title: "Help & diagnostics",
+      chrome: true,
+      minimize: isHelpExpanded
+        ? .active(accessibilityLabel: "Collapse Help & diagnostics", action: { toggle($isHelpExpanded) }) : .inert,
+      maximize: !isHelpExpanded
+        ? .active(accessibilityLabel: "Expand Help & diagnostics", action: { toggle($isHelpExpanded) }) : .inert,
+      showsContent: isHelpExpanded
+    ) {
       Toggle(isOn: Binding(
         get: { privacy.appLockEnabled },
         set: { enabled in
@@ -279,6 +298,12 @@ struct SetupScreen: View {
     Image(systemName: "chevron.right")
       .font(.system(size: 13, weight: .semibold))
       .foregroundStyle(GnomadPalette.textMuted)
+  }
+
+  private func toggle(_ isExpanded: Binding<Bool>) {
+    withAnimation(reduceMotion ? GnomadMotion.reducedFade : GnomadMotion.standard) {
+      isExpanded.wrappedValue.toggle()
+    }
   }
 
   private var divider: some View {

@@ -167,6 +167,11 @@ public struct GnomadWindow<Content: View>: View {
   /// Only Activity's close is destructive (clears history); every other
   /// window's close is plain chrome.
   var closeIsDestructive: Bool = false
+  /// `false` collapses the window to its title bar only -- no divider, no
+  /// body, no residual empty strip -- rather than rendering an empty
+  /// content area. Settings sections use this for a true open/closed
+  /// disclosure (`GnomadGroup`'s `showsContent`).
+  var showsContent: Bool = true
   @ViewBuilder var content: Content
 
   public init(
@@ -176,6 +181,7 @@ public struct GnomadWindow<Content: View>: View {
     maximize: GnomadWindowControlState = .inert,
     close: GnomadWindowControlState = .inert,
     closeIsDestructive: Bool = false,
+    showsContent: Bool = true,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
@@ -184,6 +190,7 @@ public struct GnomadWindow<Content: View>: View {
     self.maximize = maximize
     self.close = close
     self.closeIsDestructive = closeIsDestructive
+    self.showsContent = showsContent
     self.content = content()
   }
 
@@ -197,13 +204,15 @@ public struct GnomadWindow<Content: View>: View {
         close: close,
         closeIsDestructive: closeIsDestructive
       )
-      Rectangle()
-        .fill(GnomadPalette.border.opacity(0.4))
-        .frame(height: 1)
-      content
-        .padding(GnomadSpacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(bodyBackground)
+      if showsContent {
+        Rectangle()
+          .fill(GnomadPalette.border.opacity(0.4))
+          .frame(height: 1)
+        content
+          .padding(GnomadSpacing.s4)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(bodyBackground)
+      }
     }
     .clipShape(RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
     .overlay {
