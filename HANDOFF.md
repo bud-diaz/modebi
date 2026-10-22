@@ -89,9 +89,17 @@ already-built `~/freerdp-ios-spike-linux/FreeRDP` checkout from prior
 sessions, to stage an installable `.app` for `xtool install` once Bud's
 iPhone is connected again -- see the next entry/commit for its result.
 
-**Not done:** no on-device check at all (no iPhone attached this session);
-`xcodebuild test` not run (no macOS available here); the native
-viewer-overlay limitation above is unresolved, by design, not oversight.
+**Update, same session, phone connected:** `xtool install
+apps/ios/ModebiLinuxApp/xtool/ModebiLinuxApp.app` succeeded on Bud's
+iPhone (`CJ's iPhone (2)`) -- "Successfully installed!" through
+unpack/provision/sign/package/install/verify. **Not yet done:** no live
+visual confirmation from Bud yet that Settings -> Appearance shows all six
+themes correctly, that switching applies immediately without disrupting
+navigation, or that Ubuntu Classic genuinely looks identical to the old
+pre-theme appearance on the actual device. `xcodebuild test` still not run
+(no macOS available in this sandbox) -- the SDK typecheck remains the
+strongest automated verification available here. The native viewer-overlay
+limitation is unresolved, by design, not oversight.
 
 ## Next fix — newly launched windows open on physical primary, not Phone Display
 
