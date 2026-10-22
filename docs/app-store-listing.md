@@ -52,3 +52,28 @@ GNOMAD is not a Linux emulator or an Ubuntu Touch replacement. Desktop apps stay
 - **Product validation:** Verify the release build’s display name and icon on device, both build paths as applicable, live pairing (`gnomad pair` and retained `modebi pair`), supported host behavior, and upgrade-in-place with saved host/Keychain state before using this description publicly. Do not infer this from a source-only documentation change.
 - **Localization:** Review name, subtitle, description, and keywords per storefront. The English name is at the limit and may not fit or be accepted elsewhere.
 - **Copy claims verified against the repo (2026-10-21):** Host support is stated as GNOME/Wayland/GNOME Remote Desktop, tested on Ubuntu 26.04 LTS, because the 24.04 rows in `host-compatibility-matrix.md` are still untested. Not-Desk is described as a separate extended display with the original setup restored on end; "sized for your iPhone" and Not-Desk portrait/landscape are not claimed because exact geometry and rotation are not live-verified. The reconnect claim is omitted because background auto-reconnect is unverified on device. Files are described as read-only per the companion capabilities. "Free" and "no account" are not claimed; the repo has no pricing or account statement and the LICENSE is proprietary. Re-verify after each host/iOS change, and before submission confirm pricing, screenshots, privacy policy URL and App Privacy answers.
+
+## App Review notes — draft
+
+**Approach:** the reviewer tests the RDP desktop against a dedicated test host. Companion features (Home apps, Files, Terminal, Not-Desk) are shown in a demo video, because pairing codes last 5 minutes and are single-use (`host/modebid/src/pairing.rs`), so a reviewer cannot pair without us present. A reviewer is also not on our LAN or VPN.
+
+### Reviewer host checklist
+
+- Dedicated throwaway Ubuntu VM (GNOME on Wayland, GNOME Remote Desktop), with its own RDP user and a strong password. Nothing personal on it; firewall allows only RDP.
+- Always on for the whole review window and reachable from outside our network. Test from a phone on cellular before submitting.
+- Do not run `gnomad pair` against it casually: pairing again replaces the single active companion token.
+
+### Notes text for App Store Connect (fill in the placeholders)
+
+> GNOMAD connects to the user's own Ubuntu computer over RDP. A test host is provided and left running: host `<ADDRESS>`, RDP username `<USER>`, password `<PASSWORD>` (also entered in the Sign-in fields).
+>
+> To test: add a host with the address above and the RDP credentials. Because the test host is not on a local network, turn on "Allow connecting outside LAN/VPN" for that machine (the toggle appears for hosts that are not LAN, .local or Tailscale addresses), then connect to see the Ubuntu desktop.
+>
+> Home apps, Files, Terminal and Not-Desk require the optional host companion. It is paired with a one-time code generated on the host that expires after 5 minutes, so these features are shown in the demo video instead: `<VIDEO LINK>`. The RDP desktop works without the companion.
+
+### Demo video shot list
+
+1. Run `gnomad pair` on the host and enter the code in the app.
+2. Home: list and launch a host app; Files (read-only); Terminal.
+3. Not-Desk on in Settings, an app used on the phone display, then Not-Desk off with the original display setup restored.
+4. Show only behaviour confirmed on the shipping build. New-window placement on the phone display and exact phone geometry are not live-verified.
