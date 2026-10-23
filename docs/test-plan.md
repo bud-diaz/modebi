@@ -1,4 +1,4 @@
-# Modebi MVP Test Plan
+# GNOMAD MVP Test Plan
 
 ## Local Linux validation
 

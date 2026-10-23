@@ -11,6 +11,10 @@ HISTORY = {
     "HANDOFF.md",
     "HANDOFF-windows.md",
     "docs/gnomad-finish-plan.md",
+    "docs/codex-brief-windows-step2-cde.md",  # completed parallel-work brief
+    "docs/host-compatibility-matrix.md",  # dated verification log; current comparison table is GNOMAD
+    "docs/mvp-dogfood-results.md",  # historical product comparison
+    "docs/portrait-desktop-spike.md",  # historical device/host acceptance record
     "Gnomad_Product_ Concept.md",
 }
 # Historical plans/logs intentionally retain the names as written at the time.
@@ -19,11 +23,18 @@ HISTORY_PREFIXES = (".hermes/plans/", "docs/2026-", "docs/20")
 MIGRATION_FILES = {
     "host/gnomadd/src/main.rs",  # one-time Linux state migration + deprecated-env warning
     "host/packaging/debian/postinst",  # package/service/config migration
+    "host/packaging/debian/postrm",  # preserves old user config while cleaning only GNOMAD paths
     "host/packaging/debian/control",  # Replaces/Conflicts/Provides transition metadata
     "scripts/tests/test_gnomad_no_legacy.py",  # this guard's own name and allowlist
     "scripts/validate_structure.py",  # invokes the guard and validates historical migration state
 }
-REPO_URL_OR_CHECKOUT = ("github.com/bud-diaz/gnomad", "~/gnomad")
+REPO_URL_OR_CHECKOUT = (
+    "github.com/bud-diaz/modebi",
+    "bud-diaz/modebi",
+    "~/modebi",
+    "$home/modebi",
+    "/home/bud/modebi",
+)
 
 
 def tracked_and_untracked_files() -> list[str]:
@@ -39,10 +50,10 @@ def tracked_and_untracked_files() -> list[str]:
 
 def contains_forbidden(path: str) -> bool:
     try:
-        data = (ROOT / path).read_bytes().lower()
+        data = (ROOT / path).read_bytes()
     except (OSError, IsADirectoryError):
         return False
-    return b"gnomad" in data
+    return any(marker in data for marker in (b"modebi", b"Modebi", b"MODEBI"))
 
 
 def allowed(path: str) -> bool:
@@ -65,6 +76,32 @@ def main() -> int:
         return 1
     print("NO_MODEBI_GUARD_OK")
     return 0
+
+
+def test_guard_flags_retired_modebi_name(tmp_path, monkeypatch):
+    (tmp_path / "sample.txt").write_text("Modebi", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert contains_forbidden("sample.txt")
+
+
+def test_guard_allows_current_gnomad_name(tmp_path, monkeypatch):
+    (tmp_path / "sample.txt").write_text("GNOMAD", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert not contains_forbidden("sample.txt")
+
+
+def test_guard_does_not_match_mode_binding_identifier(tmp_path, monkeypatch):
+    (tmp_path / "sample.txt").write_text("inputModeBinding", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert not contains_forbidden("sample.txt")
+
+
+def test_guard_allows_real_repository_slug(tmp_path, monkeypatch):
+    (tmp_path / "sample.txt").write_text(
+        "https://github.com/bud-diaz/modebi", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    assert allowed("sample.txt")
 
 
 if __name__ == "__main__":

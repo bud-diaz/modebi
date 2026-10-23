@@ -10,7 +10,7 @@ if getent passwd "$account" >/dev/null; then
   printf 'Account %s already exists; not changing groups, shell, or home.\n' "$account"
 else
   sudo -v
-  sudo adduser --disabled-password --gecos 'Modebi Phone,,,' --shell /bin/bash "$account"
+  sudo adduser --disabled-password --gecos 'GNOMAD Phone,,,' --shell /bin/bash "$account"
 fi
 printf '\nSet a new password for %s (input will not be displayed):\n' "$account"
 sudo passwd "$account"

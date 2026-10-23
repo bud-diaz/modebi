@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds apps/ios/ModebiLinuxApp via xtool, then assembles a runnable .app:
+# Builds apps/ios/GnomadLinuxApp via xtool, then assembles a runnable .app:
 # copies the FreeRDP dylibs, rewrites their absolute-path install
 # names/dependencies to @rpath (no install_name_tool on Linux), and copies in
 # the ibtool-compiled .nib files (see README.md -- these still have to be
@@ -14,7 +14,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-APP_PACKAGE="$REPO_ROOT/apps/ios/ModebiLinuxApp"
+APP_PACKAGE="$REPO_ROOT/apps/ios/GnomadLinuxApp"
 FREERDP_ROOT="${GNOMAD_FREERDP_LINUX_ROOT:-$HOME/freerdp-ios-spike-linux/FreeRDP}"
 DEPS_FRAMEWORKS="$FREERDP_ROOT/build/deps/Frameworks"
 NIBS_DIR="${1:-$FREERDP_ROOT/build/iFreeRDP.app}"
@@ -32,7 +32,7 @@ command -v xtool >/dev/null || { echo "xtool not on PATH" >&2; exit 1; }
 
 cd "$APP_PACKAGE"
 xtool dev build
-APP="$APP_PACKAGE/xtool/ModebiLinuxApp.app"
+APP="$APP_PACKAGE/xtool/GnomadLinuxApp.app"
 test -d "$APP" || { echo "Build did not produce $APP" >&2; exit 1; }
 
 mkdir -p "$APP/Frameworks"

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Modebi Host Companion API
+  title: GNOMAD Host Companion API
   version: 0.1.0
   description: >
-    Local-first companion API for the Modebi iOS client. The development server
+    Local-first companion API for the GNOMAD iOS client. The development server
     binds to localhost by default. Health and pairing are public; all other
     endpoints require a bearer token produced by pairing.
 servers:
@@ -226,7 +226,7 @@ paths:
   # No /v1/session/disconnect endpoint: disconnecting the phone while
   # preserving the host session needs no host cooperation at all -- the
   # iOS client just closes its own RDP connection. See
-  # docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md's Task 4.4.
+  # historical Phase 4 Task 4.4.
   /v1/session/terminate:
     post:
       summary: >

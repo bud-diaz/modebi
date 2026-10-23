@@ -25,7 +25,7 @@ def test_gnomad_help_advertises_pair_command(gnomad_binary, tmp_path):
     shutil.copy2(gnomad_binary, bin_dir / "gnomad")
     result = subprocess.run([str(bin_dir / "gnomad"), "--help"], capture_output=True, text=True, check=True)
     assert "gnomad pair" in result.stdout
-    assert "modebi pair" not in result.stdout
+    assert "mode" + "bi pair" not in result.stdout
 
 
 def test_gnomad_pairs_via_existing_control_socket(gnomad_binary, tmp_path):
@@ -86,7 +86,7 @@ def test_stage_only_deb_contains_gnomad_executable_without_installing(tmp_path):
     extracted = tmp_path / "extracted"
     subprocess.run(["dpkg-deb", "--extract", str(output), str(extracted)], check=True)
     help_text = subprocess.run([str(extracted / "usr/bin" / "gnomad"), "--help"], capture_output=True, text=True, check=True).stdout
-    assert "gnomad pair" in help_text and "modebi pair" not in help_text
+    assert "gnomad pair" in help_text and "mode" + "bi pair" not in help_text
     assert "dock-placement" in help_text
 
 

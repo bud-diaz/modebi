@@ -48,7 +48,7 @@ The `gnomad-host` package also ships a GNOMAD-owned GNOME Shell extension that c
 ## Host package requirements and limits (`gnomad-host` .deb)
 
 - amd64 only. Targets Ubuntu with GNOME on Wayland and GNOME Remote Desktop; needs a systemd user session. Other desktops and ARM hosts are not supported.
-- `gnomadd` listens on `0.0.0.0:8765` so the iPhone can pair over your LAN/VPN (change `GNOMAD_BIND` in `/etc/modebi/gnomadd.env`). It is bearer-token gated and the package never opens a firewall port.
+- `gnomadd` listens on `0.0.0.0:8765` so the iPhone can pair over your LAN/VPN (change `GNOMAD_BIND` in `/etc/gnomad/gnomad.env`). It is bearer-token gated and the package never opens a firewall port.
 - One active desktop user at a time; a second simultaneous graphical session cannot bind the same port.
 - Keep raw RDP (3389) on your LAN or a VPN such as Tailscale. The app refuses other hosts unless you turn on "Allow connecting outside LAN/VPN" for that machine.
 - License: see `LICENSE` and `THIRD-PARTY-NOTICES.md` (installed under `/usr/share/doc/gnomad-host/`).

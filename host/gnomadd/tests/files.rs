@@ -17,7 +17,7 @@ use tower::ServiceExt;
 async fn lists_visible_entries_and_reads_bounded_text() {
     let temp = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir(temp.path().join("Documents")).expect("documents directory");
-    std::fs::write(temp.path().join("Documents/note.txt"), "hello Modebi\n").expect("text fixture");
+    std::fs::write(temp.path().join("Documents/note.txt"), "hello GNOMAD\n").expect("text fixture");
     std::fs::write(temp.path().join(".secret"), "hidden").expect("hidden fixture");
     let (app, token) = authenticated_app(temp.path()).await;
 
@@ -55,7 +55,7 @@ async fn lists_visible_entries_and_reads_bounded_text() {
         .expect("read body");
     let json: serde_json::Value = serde_json::from_slice(&body).expect("read JSON");
     assert_eq!(json["path"], "Documents/note.txt");
-    assert_eq!(json["content"], "hello Modebi\n");
+    assert_eq!(json["content"], "hello GNOMAD\n");
     assert_eq!(json["size"], 13);
 }
 
@@ -221,7 +221,7 @@ async fn files_endpoints_require_auth_and_write_stays_disabled() {
 async fn authenticated_app(root: &Path) -> (Router, String) {
     let pairing = Arc::new(
         PairingManager::new(
-            root.join(".modebi-test/token.json"),
+            root.join(".gnomad-test/token.json"),
             Some("http://127.0.0.1:8765".to_string()),
             Arc::new(SystemClock),
         )

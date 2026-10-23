@@ -5,7 +5,7 @@ If you ever open-source the repo, also see `docs/2026-10-21-open-source-scrub-pl
 
 ## Before shipping the next release
 
-- [ ] **Build the iOS app on a Mac.** The "Allow connecting outside LAN/VPN" toggle (`HostSetupView.swift`), the Acknowledgements screen (`AcknowledgementsView.swift`, `SetupScreen.swift`) and the new `HostScopeTests` cases were written without a Swift toolchain and have not been compiled or run. Run `swift test` in `apps/ios/ModebiCore` and do a device build.
+- [ ] **Build the iOS app on a Mac.** The "Allow connecting outside LAN/VPN" toggle (`HostSetupView.swift`), the Acknowledgements screen (`AcknowledgementsView.swift`, `SetupScreen.swift`) and the new `HostScopeTests` cases were written without a Swift toolchain and have not been compiled or run. Run `swift test` in `apps/ios/GnomadCore` and do a device build.
 - [ ] **Try the override on a device.** Add a machine with a public DNS name: it should be refused by default, and connect once the toggle is on. Confirm a machine saved before this change still loads with the toggle off.
 - [ ] **Finish `THIRD-PARTY-NOTICES.md`.**
   - Replace the Rust crate table with `cargo about` output that embeds full license and copyright texts (MIT/Apache-2.0/BSD require them).
@@ -13,7 +13,7 @@ If you ever open-source the repo, also see `docs/2026-10-21-open-source-scrub-pl
   - Update the text in `AcknowledgementsView.swift` to match.
 - [ ] **Legal review of `LICENSE`** (Paperweight Systems LLC proprietary terms). Also decide whether the `.deb` on your site needs its own EULA/terms page, and whether the App Store listing needs a privacy policy link (`docs/app-store-listing.md`).
 - [ ] **Post the `.deb` limits on https://paperweighthq.com/gnomad.** Copy the "Host package requirements and limits" section from `README.md` (amd64 only, Ubuntu/GNOME on Wayland, port 8765, one active desktop user, keep RDP on LAN/VPN).
-- [ ] **Rebuild and re-upload the `.deb`.** The maintainer is now `Paperweight Systems LLC <rollingwoodsmedia@gmail.com>` and the service docs link points to the site; the package also now ships `copyright` and `THIRD-PARTY-NOTICES.md` under `/usr/share/doc/modebi-host/`. Build with `scripts/ubuntu/setup-test-host.sh --stage-only`.
+- [ ] **Rebuild and re-upload the `.deb`.** The maintainer is now `Paperweight Systems LLC <rollingwoodsmedia@gmail.com>` and the service docs link points to the site; the package also now ships `copyright` and `THIRD-PARTY-NOTICES.md` under `/usr/share/doc/gnomad-host/`. Build with `scripts/ubuntu/setup-test-host.sh --stage-only`.
 - [ ] **Decide whether that Gmail address should be public.** It now appears in the `.deb` metadata. If you'd rather use a business address, change `host/packaging/debian/control`.
 
 ## Known leftovers you chose to defer

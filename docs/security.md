@@ -31,7 +31,7 @@ MVP pairing flow:
 - `gnomad pair` uses the `gnomadd` user-only Unix control socket. It neither mints a bearer token itself nor exposes an unauthenticated LAN control endpoint. Older package versions need to be updated before using the GNOMAD CLI.
 - The MVP keeps one active paired-device token. Pairing again replaces it.
 - `gnomadd` persists only the token hash in a mode-`0600` state file.
-- The packaged `.deb` ships `/etc/modebi/gnomadd.env` with `GNOMAD_BIND=0.0.0.0:8765`, since pairing requires the iPhone to reach `gnomadd` over LAN. `main.rs` detects the host's own LAN IPv4 address at startup for the pairing URL rather than requiring a static `GNOMAD_PUBLIC_URL`. A user who wants loopback-only can edit or remove that env file. This is a deliberate change from the dev-era default of `127.0.0.1`; it does not open a firewall rule, and `POST /v1/pair` remains the only unauthenticated endpoint, gated by a five-minute single-use code.
+- The packaged `.deb` ships `/etc/gnomad/gnomad.env` with `GNOMAD_BIND=0.0.0.0:8765`, since pairing requires the iPhone to reach `gnomadd` over LAN. `main.rs` detects the host's own LAN IPv4 address at startup for the pairing URL rather than requiring a static `GNOMAD_PUBLIC_URL`. A user who wants loopback-only can edit or remove that env file. This is a deliberate change from the dev-era default of `127.0.0.1`; it does not open a firewall rule, and `POST /v1/pair` remains the only unauthenticated endpoint, gated by a five-minute single-use code.
 
 ## Files API safety
 
@@ -77,10 +77,10 @@ unknown-trust, changed-refuse, changed-trust, and backgrounding a pending
 prompt were exercised on the physical iPhone 14 against potna's own GRD, with
 a fresh app install (no carried-over trust) and a real certificate rotation —
 see `docs/certificate-bridge-limitations.md`'s 2026-10-15 entry for the full
-evidence. This closes the gate for `apps/ios/ModebiLinuxApp`, the build that
+evidence. This closes the gate for `apps/ios/GnomadLinuxApp`, the build that
 was actually installed and exercised.
 
-**Still open:** `apps/ios/Modebi/App/ModebiApp.swift` still constructs its
+**Still open:** `apps/ios/Gnomad/App/GnomadApp.swift` still constructs its
 `FreeRDPAdapter` with `certificatePolicy: .allowUnverifiedForLocalSpikeOnly`.
 That Swift-level enum is never read by the Objective-C launcher (confirmed by
 inspection — it's stored on `FreeRDPBookmarkDraft` and nothing else touches

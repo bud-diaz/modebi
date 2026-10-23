@@ -6,8 +6,8 @@ lives, and every deliberate deviation (spec §16.2 item 9).
 
 > **Build status:** written in a container with no Swift, Xcode or xtool
 > toolchain and no iOS SDK. Nothing here has been compiled yet. Before
-> merging, run `swift test --package-path apps/ios/ModebiCore`, then
-> `scripts/linux-cross/assemble-modebi-app.sh` and `xtool install`, and walk
+> merging, run `swift test --package-path apps/ios/GnomadCore`, then
+> `scripts/linux-cross/assemble-gnomad-app.sh` and `xtool install`, and walk
 > the §17 checklist on an iPhone 14. What did run: `python3
 > scripts/validate_structure.py`, `python3 -m pytest scripts/tests`, a
 > byte-compare of the two native mirrors, and a bracket-balance check of the
@@ -17,16 +17,16 @@ lives, and every deliberate deviation (spec §16.2 item 9).
 
 | Spec area | Files |
 |---|---|
-| Tokens (§2–4, §14.2) | `ModebiUI/DesignSystem/` — `GnomadPalette`, `GnomadTypography` (+ `GnomadFonts`), `GnomadSpacing`, `GnomadRadius`, `GnomadMotion`, `GnomadCardBackground` |
-| Fonts (§3) | `ModebiUI/Resources/Fonts/` — Geist Regular/Medium/SemiBold/Bold/Black and IBM Plex Mono Regular/Medium/SemiBold, with OFL licenses |
-| Mascot, logo, icon (§5) | `ModebiUI/Branding/GnomadMascot.swift`, `GnomadMark.swift` (symbol + `GnomadLogo`); `assets/gnomad/*.svg`, `assets/gnomad/app-icon-1024.png`; generator `scripts/gnomad_brand_assets.py` |
-| Components (§16.1) | `ModebiUI/Components/` — buttons, `ConnectionStatusBadge`, `GnomadTabBar`, `ConnectionTimeline`, `StatusIllustration`, header/eyebrow, form controls |
-| Root IA (§6) | `App/RootView.swift`, `App/ModebiAppState.swift` (`ModebiTab` = `GnomadRootTab`) |
+| Tokens (§2–4, §14.2) | `GnomadUI/DesignSystem/` — `GnomadPalette`, `GnomadTypography` (+ `GnomadFonts`), `GnomadSpacing`, `GnomadRadius`, `GnomadMotion`, `GnomadCardBackground` |
+| Fonts (§3) | `GnomadUI/Resources/Fonts/` — Geist Regular/Medium/SemiBold/Bold/Black and IBM Plex Mono Regular/Medium/SemiBold, with OFL licenses |
+| Mascot, logo, icon (§5) | `GnomadUI/Branding/GnomadMascot.swift`, `GnomadMark.swift` (symbol + `GnomadLogo`); `assets/gnomad/*.svg`, `assets/gnomad/app-icon-1024.png`; generator `scripts/gnomad_brand_assets.py` |
+| Components (§16.1) | `GnomadUI/Components/` — buttons, `ConnectionStatusBadge`, `GnomadTabBar`, `ConnectionTimeline`, `StatusIllustration`, header/eyebrow, form controls |
+| Root IA (§6) | `App/RootView.swift`, `App/GnomadAppState.swift` (`GnomadTab` = `GnomadRootTab`) |
 | Machines (§7) | `Features/Machines/` |
 | Connecting / Adapting (§8–9) | `Features/Connection/` (`ConnectionFlow`, `ConnectingScreen`, `ConnectionStageCopy`) |
-| Activity (§12.1) | `Features/Activity/ActivityScreen.swift`, `ModebiCore/Services/SessionHistoryStore.swift` |
+| Activity (§12.1) | `Features/Activity/ActivityScreen.swift`, `GnomadCore/Services/SessionHistoryStore.swift` |
 | Setup (§12.2) | `Features/Setup/SetupScreen.swift` |
-| Viewer Node (§10–11) | `ModebiFreeRDPDiagnosticSessionViewController.m` (both mirrors, byte-identical) |
+| Viewer Node (§10–11) | `GnomadFreeRDPDiagnosticSessionViewController.m` (both mirrors, byte-identical) |
 
 The mascot geometry (128-unit master) is written three times: in the Python
 generator, in SwiftUI, and in `UIBezierPath`. Change all three together.
@@ -72,7 +72,7 @@ Cancelling mid-adapt restores the host display.
    remote action, but it depends on the host keeping GNOME's default
    binding.
 6. **Precision mode** is the existing `mouseCompatibility` input mode,
-   relabelled. The model and the persisted `modebi.inputMode` value are
+   relabelled. The model and the persisted `gnomad.inputMode` value are
    unchanged.
 7. **Geist ExtraBold (800).** The static Geist package has no 800 cut, so
    the display/wordmark weight uses Geist Black (900). Swap in a variable
@@ -123,12 +123,12 @@ Settings groups render as Ubuntu windows with all-inert chrome via the same
 `gnomad pair` rendered as a distinct monospace pill (`GnomadCommandPill`)
 instead of a sentence with visible backticks.
 
-**Validated here:** `swift test --package-path apps/ios/ModebiCore` (110
+**Validated here:** `swift test --package-path apps/ios/GnomadCore` (110
 tests, unaffected), `python3 scripts/validate_structure.py` (two needles
 updated to match the new mandated copy: `"Your machines"` → `"Your
 Machines"`, tab bar `"Setup"` → `"Settings"`), and the
 `scripts/linux-cross/README.md` "quick path" real-SDK typecheck recipe for
-both `ModebiUI` alone and the full `ModebiLinuxApp` (FreeRDP bridge
+both `GnomadUI` alone and the full `GnomadLinuxApp` (FreeRDP bridge
 included) -- both build clean against the real iOS SDK with no new warnings.
 
 **Not verified here (needs a device/simulator; none available in this

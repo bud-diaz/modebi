@@ -26,14 +26,14 @@ impl IntoResponse for AuthError {
                 StatusCode::UNAUTHORIZED,
                 AuthErrorBody {
                     error: "missing_token",
-                    message: "Modebi Host requires a bearer token for this endpoint.",
+                    message: "GNOMAD Host requires a bearer token for this endpoint.",
                 },
             ),
             AuthError::Invalid => (
                 StatusCode::FORBIDDEN,
                 AuthErrorBody {
                     error: "invalid_token",
-                    message: "The supplied Modebi Host token was not accepted.",
+                    message: "The supplied GNOMAD Host token was not accepted.",
                 },
             ),
         };

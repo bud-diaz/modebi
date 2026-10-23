@@ -191,7 +191,7 @@ pub struct DisplayStatus {
 #[serde(deny_unknown_fields)]
 struct RestoreRecord {
     previous: String,
-    /// Some(false) only when Modebi changed Ubuntu Dock from false to true.
+    /// Some(false) only when GNOMAD changed Ubuntu Dock from false to true.
     /// Optional for compatibility with restore files written by older releases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dock_multi_monitor: Option<bool>,

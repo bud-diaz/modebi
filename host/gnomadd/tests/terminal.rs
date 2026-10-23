@@ -201,7 +201,7 @@ async fn websocket_runs_commands_and_releases_session_after_exit() {
 async fn authenticated_app(root: &Path) -> (Router, String) {
     let pairing = Arc::new(
         PairingManager::new(
-            root.join(".modebi-test/token.json"),
+            root.join(".gnomad-test/token.json"),
             Some("http://127.0.0.1:8765".to_string()),
             Arc::new(SystemClock),
         )

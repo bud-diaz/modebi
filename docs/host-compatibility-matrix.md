@@ -144,7 +144,7 @@ Net: 13 of 15 steps fully verified with real host-side evidence in one continuou
 
 Immediately following the Task 6.2 run, Bud connected RDM (Microsoft Remote Desktop) directly to potna (`100.114.196.114:3390`, NLA, same credentials) and repeated three of the same core tasks through the full remote-desktop UI, for a same-session, same-device, same-host comparison:
 
-| Task | Modebi (native) | RDM (generic RDP) |
+| Task | GNOMAD (native) | RDM (generic RDP) |
 | --- | --- | --- |
 | Launch Calculator | ~1 tap (Home grid icon, auto-switches to Desktop) | ~8 taps (navigating the remote desktop to find and open it) |
 | Run `pwd`/`uname -a` | ~1 tap to open native Terminal, then type | ~5 taps to find and open a terminal app on the remote desktop; output rendered **tiny and hard to read** |

@@ -528,7 +528,7 @@ async fn files_write_unsupported(
         StatusCode::NOT_IMPLEMENTED,
         Json(ErrorResponse {
             error: "file_write_unsupported",
-            message: "Modebi Host file access is read-only in this release.",
+            message: "GNOMAD Host file access is read-only in this release.",
         }),
     )
         .into_response())
@@ -610,7 +610,7 @@ impl IntoResponse for PairHttpError {
                     StatusCode::INTERNAL_SERVER_ERROR,
                     ErrorResponse {
                         error: "pairing_storage_failed",
-                        message: "Modebi Host could not save the paired-device token.",
+                        message: "GNOMAD Host could not save the paired-device token.",
                     },
                 )
             }
@@ -677,7 +677,7 @@ impl IntoResponse for FileHttpError {
                         (
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "file_operation_failed",
-                            "Modebi Host could not complete the file operation.",
+                            "GNOMAD Host could not complete the file operation.",
                         )
                     }
                 };
@@ -785,7 +785,7 @@ impl IntoResponse for LaunchHttpError {
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(ErrorResponse {
                         error: "app_launch_failed",
-                        message: "Modebi Host could not launch the requested application.",
+                        message: "GNOMAD Host could not launch the requested application.",
                     }),
                 )
                     .into_response()

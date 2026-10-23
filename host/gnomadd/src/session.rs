@@ -5,8 +5,8 @@
 /// rather than serving a separate remote-only session, so "terminating the
 /// session" would mean logging the host out of their own desktop from a
 /// phone tap -- not safe for an MVP host-control API. See
-/// `docs/2026-10-15_113809-modebi-phase-4-implementation-plan.md`'s Task
-/// 4.4 for the scope decision this encodes. There is deliberately no
+/// Task 4.4 in the Phase 4 implementation plan for the scope decision this
+/// encodes. There is deliberately no
 /// `disconnect` counterpart here: disconnecting the phone while preserving
 /// the host session needs no host cooperation at all -- the iOS client
 /// just closes its own RDP connection.

@@ -190,7 +190,7 @@ def test_launcher_no_longer_zeroes_requested_phone_display_dimensions():
 def test_not_desk_requests_300_percent_rdp_client_scale():
     # A client-side DISP/capability DPI hint, not the separate host-side
     # Mutter logical-monitor scale (host/gnomadd/src/geometry.rs, gated
-    # behind MODEBID_PHONE_GEOMETRY=apply and untouched by this). Must only
+    # behind its explicit opt-in and untouched by this). Must only
     # apply for phone_display_enabled sessions -- ordinary Desktop RDP keeps
     # scale 100.
     freerdp = (LINUX / 'ios_freerdp.mm').read_text()
