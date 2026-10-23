@@ -1,6 +1,6 @@
 # Plan: remove "modebi" from the codebase (keep only the repo/root folder name)
 
-Status: **proposal, not started.** Written 2026-10-23. Waiting on Bud's answers to "Decisions for Bud" below.
+Status: **superseded** by `docs/2026-10-23-gnomad-finish-plan.md`, which has Bud's decisions baked in (`gnomadd`; new bundle ID `systems.paperweight.gnomad`; clean break + one-time migration; history left as written). Kept as history.
 
 ## Goal
 

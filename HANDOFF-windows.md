@@ -17,7 +17,7 @@ Read `README.md`, `docs/architecture.md` and `docs/host-compatibility-matrix.md`
   1. Bud's RDPEI phone touch test (`run-spike.ps1`, touch on by default).
   2. Run `cargo test --workspace` and `python3 scripts/validate_structure.py` on potna or in CI.
   3. Step 2 part F: promote the spike into `host/modebid/src/desktop_server/`. This waits on step 1. `desktopServer` currently reports `unsupported`.
-  4. Step 3, the iPhone app, which must be built on potna.
+  4. Then follow `docs/2026-10-23-gnomad-finish-plan.md`: the modebi scrub (Phases A–C) comes **before** Step 3 (iPhone, Phase D) and Step 4 (packaging/CI/docs, Phase E), so neither is written under old names.
 
 ## Why this is feasible
 
@@ -171,7 +171,7 @@ Windows-only dependencies go under `[target.'cfg(windows)'.dependencies]` in `ho
 ## Conventions carried over from this repo
 
 - Never claim support without a tested row in `docs/host-compatibility-matrix.md`. Say exactly what was and wasn't observed.
-- Public name GNOMAD. **Everything user-facing says "gnomad"** (Bud, 2026-10-23): CLI name, help text, messages, installer, docs for users. On Windows the CLI is `gnomad.exe` (`host/modebi-cli/src/bin/gnomad.rs`). Internal names (`modebid`, the `modebi-cli` crate, env vars) remain until the repo-wide scrub in `docs/2026-10-23-modebi-scrub-plan.md` is decided.
+- Public name GNOMAD. **Everything user-facing says "gnomad"** (Bud, 2026-10-23): CLI name, help text, messages, installer, docs for users. On Windows the CLI is `gnomad.exe` (`host/modebi-cli/src/bin/gnomad.rs`). Internal names (`modebid`, the `modebi-cli` crate, env vars) remain until the scrub in `docs/2026-10-23-gnomad-finish-plan.md` runs; Bud decided it on 2026-10-23 (daemon `gnomadd`, bundle ID `systems.paperweight.gnomad`, clean break). Step 2F keeps the old names.
 - Keep raw RDP and the companion on the LAN or a user-managed VPN (Tailscale). Never expose them to the internet.
 - Don't push to `main` or open a PR unless Bud asks.
 

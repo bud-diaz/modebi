@@ -1,5 +1,7 @@
 # GNOMAD for Windows hosts: plan
 
+> **Phases 2–4 are superseded** by `docs/2026-10-23-gnomad-finish-plan.md` (Phases D and E there), which also folds in the modebi scrub. Phases 0–1b remain as history; `HANDOFF-windows.md` tracks their current state.
+
 ## Context
 
 GNOMAD today assumes the host is Ubuntu + GNOME. The goal is to let a Windows PC be the host with the same promise: "my desktop, easier from my iPhone than a generic RDP client". **It is possible, and most of the work is already done:**
