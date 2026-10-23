@@ -17,6 +17,9 @@ public final class CompanionCoordinator {
 
   @ObservationIgnored private let client: GnomadBridgeClient
   @ObservationIgnored private let tokenStore: CompanionTokenStore
+  @ObservationIgnored private let credentialStore: KeychainCredentialStore
+  @ObservationIgnored private let profileStore: HostProfileStore
+  @ObservationIgnored private let pinStore: CompanionCertificatePinStore
   @ObservationIgnored private var activePhoneHost: UUID?
 
   public typealias PollDelay = @Sendable (Int) async -> Void
@@ -67,9 +70,18 @@ public final class CompanionCoordinator {
     _ = try? await client.setDisplayMode(baseURL: baseURL, token: token, mode: .mirror)
   }
 
-  public init(client: GnomadBridgeClient, tokenStore: CompanionTokenStore) {
+  public init(
+    client: GnomadBridgeClient,
+    tokenStore: CompanionTokenStore,
+    credentialStore: KeychainCredentialStore = KeychainCredentialStore(access: SecurityKeychainAccess()),
+    profileStore: HostProfileStore = HostProfileStore(),
+    pinStore: CompanionCertificatePinStore = CompanionCertificatePinStore(access: SecurityKeychainAccess())
+  ) {
     self.client = client
     self.tokenStore = tokenStore
+    self.credentialStore = credentialStore
+    self.profileStore = profileStore
+    self.pinStore = pinStore
   }
 
   /// Call once at startup (after `HostProfileStore.load()`) so a token
@@ -87,6 +99,20 @@ public final class CompanionCoordinator {
     do {
       let response = try await client.pair(baseURL: baseURL, code: code)
       try tokenStore.saveToken(response.token, for: profile.id)
+      if let desktop = response.desktopServer {
+        var pairedProfile = profile
+        pairedProfile.hostPlatform = .windows
+        pairedProfile.rdpPort = desktop.port
+        pairedProfile.username = desktop.username
+        pairedProfile.security = .nla
+        try credentialStore.savePassword(desktop.password, for: profile.id)
+        try pinStore.saveFingerprint(desktop.certFingerprint, for: profile.id)
+        let snapshot = try profileStore.load()
+        var profiles = snapshot.profiles
+        if let index = profiles.firstIndex(where: { $0.id == profile.id }) { profiles[index] = pairedProfile }
+        else { profiles.append(pairedProfile) }
+        try profileStore.save(.init(profiles: profiles, activeProfileID: snapshot.activeProfileID ?? profile.id))
+      }
       isPaired = true
       await refreshApps(for: profile)
     } catch {

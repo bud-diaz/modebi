@@ -17,6 +17,7 @@ struct HostSetupView: View {
   private let profileID: UUID
   @State private var displayName: String
   @State private var host: String
+  @State private var hostPlatform: HostPlatform
   @State private var tailscaleHost: String
   @State private var port: String
   @State private var username: String
@@ -33,6 +34,7 @@ struct HostSetupView: View {
     profileID = editingProfile?.id ?? UUID()
     _displayName = State(initialValue: editingProfile?.displayName ?? "Ubuntu Desktop")
     _host = State(initialValue: editingProfile?.host ?? "")
+    _hostPlatform = State(initialValue: editingProfile?.hostPlatform ?? .linux)
     _tailscaleHost = State(initialValue: editingProfile?.tailscaleHost ?? "")
     _port = State(initialValue: editingProfile.map { String($0.rdpPort) } ?? "3389")
     _username = State(initialValue: editingProfile?.username ?? "")
@@ -57,6 +59,15 @@ struct HostSetupView: View {
       VStack(alignment: .leading, spacing: GnomadSpacing.s6) {
         GnomadGroup(title: "Machine") {
           GnomadTextField(label: "Display name", placeholder: "PAL", text: $displayName)
+          Picker("Host type", selection: $hostPlatform) {
+            Text("Ubuntu / Linux").tag(HostPlatform.linux)
+            Text("Windows").tag(HostPlatform.windows)
+          }
+          Text(hostPlatform == .windows
+            ? "Install with: irm https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.ps1 | iex"
+            : "Install with the Ubuntu install.sh command from the GNOMAD guide.")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textSecondary)
           GnomadTextField(
             label: "Host or IP", placeholder: "pal.local", text: $host,
             autocapitalization: .never, disablesAutocorrection: true
@@ -180,6 +191,7 @@ struct HostSetupView: View {
       id: profileID,
       displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? host : displayName,
       host: host.trimmingCharacters(in: .whitespacesAndNewlines),
+      hostPlatform: hostPlatform,
       tailscaleHost: tailscaleHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? nil : tailscaleHost.trimmingCharacters(in: .whitespacesAndNewlines),
       rdpPort: Int(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 3389,

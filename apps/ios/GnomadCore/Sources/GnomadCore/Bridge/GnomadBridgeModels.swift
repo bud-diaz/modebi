@@ -13,11 +13,33 @@ public struct PairRequest: Codable, Equatable, Sendable {
 public struct PairResponse: Codable, Equatable, Sendable {
   public var token: String
   public var tokenType: String
+  public var desktopServer: PairDesktopServerResponse?
 
-  public init(token: String, tokenType: String) {
+  public init(token: String, tokenType: String, desktopServer: PairDesktopServerResponse? = nil) {
     self.token = token
     self.tokenType = tokenType
+    self.desktopServer = desktopServer
   }
+}
+
+/// Per-device RDP credentials and certificate identity returned by gnomadd.
+public struct PairDesktopServerResponse: Codable, Equatable, Sendable {
+  public var port: Int
+  public var username: String
+  public var password: String
+  public var certFingerprint: String
+
+  public init(port: Int, username: String, password: String, certFingerprint: String) {
+    self.port = port
+    self.username = username
+    self.password = password
+    self.certFingerprint = certFingerprint
+  }
+}
+
+public enum HostPlatform: String, Codable, Equatable, Sendable {
+  case linux
+  case windows
 }
 
 /// Mirrors `host/gnomadd/src/lib.rs`'s `CapabilitiesResponse`
@@ -30,9 +52,11 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   public var terminal: String
   public var sessionControl: String
   public var displayMode: String
+  public var desktopServer: String
+  public var platform: HostPlatform
 
   private enum CodingKeys: String, CodingKey {
-    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode
+    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode, desktopServer, platform
   }
 
   public init(from decoder: Decoder) throws {
@@ -43,10 +67,14 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
     terminal = try values.decode(String.self, forKey: .terminal)
     sessionControl = try values.decode(String.self, forKey: .sessionControl)
     displayMode = try values.decodeIfPresent(String.self, forKey: .displayMode) ?? "unsupported"
+    desktopServer = try values.decodeIfPresent(String.self, forKey: .desktopServer) ?? "unsupported"
+    platform = try values.decodeIfPresent(HostPlatform.self, forKey: .platform) ?? .linux
   }
 
-  public init(appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String, displayMode: String = "unsupported") {
+  public init(appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String, displayMode: String = "unsupported", desktopServer: String = "unsupported", platform: HostPlatform = .linux) {
     self.displayMode = displayMode
+    self.desktopServer = desktopServer
+    self.platform = platform
     self.appDiscovery = appDiscovery
     self.appLaunch = appLaunch
     self.files = files

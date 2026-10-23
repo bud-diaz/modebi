@@ -44,7 +44,7 @@ struct PairHostView: View {
   @ViewBuilder
   private var codeEntrySections: some View {
     Section {
-      PairHostInstallGuide()
+      PairHostInstallGuide(platform: appState.hostProfile?.hostPlatform ?? .linux)
     }
     .listRowBackground(GnomadPalette.surface)
 
@@ -111,6 +111,9 @@ struct PairHostView: View {
     await appState.companionCoordinator.pair(code: trimmedCode, host: profile)
     isPairing = false
     if appState.companionCoordinator.isPaired {
+      // Windows pairing replaces the host's manually entered RDP port and
+      // credentials with per-device values returned by gnomadd.
+      appState.reloadSavedProfiles()
       pairSuccessTick += 1
     } else {
       errorMessage = appState.companionCoordinator.lastError?.userMessage ?? "Couldn't pair. Try again."
@@ -126,10 +129,14 @@ struct PairHostView: View {
 /// dependency, so it previews standalone and always renders before the
 /// code field at any Dynamic Type size (it's simply laid out first).
 struct PairHostInstallGuide: View {
+  var platform: HostPlatform = .linux
+
   var body: some View {
     VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
       step(1) {
-        Text("Install GNOMAD Host on your Ubuntu computer.")
+        Text(platform == .windows
+          ? "Install GNOMAD Host on your Windows computer."
+          : "Install GNOMAD Host on your Ubuntu computer.")
           .font(GnomadTypography.body)
           .foregroundStyle(GnomadPalette.textSecondary)
           .fixedSize(horizontal: false, vertical: true)

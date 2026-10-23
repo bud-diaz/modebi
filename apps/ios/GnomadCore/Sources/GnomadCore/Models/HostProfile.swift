@@ -4,6 +4,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   public var id: UUID
   public var displayName: String
   public var host: String
+  /// Defaults to Linux when decoding profiles from before platform awareness.
+  public var hostPlatform: HostPlatform?
   /// Optional secondary address (typically a Tailscale `100.x` IP) tried
   /// automatically when `host` is unreachable; absent in older saved profiles.
   public var tailscaleHost: String?
@@ -30,6 +32,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     id: UUID = UUID(),
     displayName: String,
     host: String,
+    hostPlatform: HostPlatform? = nil,
     tailscaleHost: String? = nil,
     rdpPort: Int = 3389,
     username: String,
@@ -44,6 +47,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.id = id
     self.displayName = displayName
     self.host = host
+    self.hostPlatform = hostPlatform
     self.tailscaleHost = tailscaleHost
     self.rdpPort = rdpPort
     self.username = username

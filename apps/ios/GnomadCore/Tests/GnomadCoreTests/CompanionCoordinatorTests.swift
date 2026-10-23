@@ -23,6 +23,39 @@ struct CompanionCoordinatorTests {
     #expect(coordinator.lastError == nil)
   }
 
+  @Test func windowsPairingStoresCredentialsPinAndUpdatesTheSavedProfile() async throws {
+    let client = FakeGnomadBridgeClient()
+    client.pairResult = .success(PairResponse(
+      token: "windows-token", tokenType: "Bearer",
+      desktopServer: PairDesktopServerResponse(
+        port: 3390, username: "gnomad-device", password: "rdp-secret", certFingerprint: "AA:BB"
+      )
+    ))
+    let keychain = FakeKeychainAccess()
+    let tokenStore = CompanionTokenStore(access: keychain)
+    let credentials = KeychainCredentialStore(access: keychain)
+    let pins = CompanionCertificatePinStore(access: keychain)
+    let suite = "CompanionCoordinatorTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let store = HostProfileStore(defaults: defaults)
+    try store.save(.init(profiles: [profile], activeProfileID: profile.id))
+    let coordinator = CompanionCoordinator(
+      client: client, tokenStore: tokenStore, credentialStore: credentials,
+      profileStore: store, pinStore: pins
+    )
+
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+
+    let saved = try #require(store.load().profiles.first)
+    #expect(saved.hostPlatform == .windows)
+    #expect(saved.rdpPort == 3390)
+    #expect(saved.username == "gnomad-device")
+    #expect(saved.security == .nla)
+    #expect(try credentials.readPassword(for: profile.id) == "rdp-secret")
+    #expect(try pins.readFingerprint(for: profile.id) == "AA:BB")
+    defaults.removePersistentDomain(forName: suite)
+  }
+
   @Test func pairFailureLeavesCoordinatorUnpairedWithTheServerReason() async {
     let client = FakeGnomadBridgeClient()
     client.pairResult = .failure(GnomadBridgeError.server(

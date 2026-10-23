@@ -479,6 +479,18 @@ public final class GnomadAppState {
     }
   }
 
+  /// Reloads persisted host profiles after pairing updates companion-provided
+  /// Windows RDP settings. Keeps the in-memory active profile in sync without
+  /// resetting connection/UI state.
+  public func reloadSavedProfiles() {
+    guard let snapshot = try? hostProfileStore.load() else { return }
+    savedProfiles = snapshot.profiles
+    if let activeID = snapshot.activeProfileID,
+       let active = snapshot.profiles.first(where: { $0.id == activeID }) {
+      hostProfile = active
+    }
+  }
+
   /// Switches the active profile, ending any current RDP session first
   /// since phone-display state and companion pairing are tied to whichever
   /// profile is active. Does not connect; callers that want "pick and

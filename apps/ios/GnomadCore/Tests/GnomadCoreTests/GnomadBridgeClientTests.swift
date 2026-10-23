@@ -159,6 +159,28 @@ struct GnomadBridgeClientTests {
     #expect(try JSONDecoder().decode(DisplayModeRequest.self, from: request.httpBody ?? Data()).mode == .phone)
   }
 
+  @Test func pairDecodesOptionalWindowsDesktopServerCredentials() throws {
+    let json = Data(#"{"token":"t","tokenType":"Bearer","desktopServer":{"port":3390,"username":"device","password":"secret","certFingerprint":"AA:BB"}}"#.utf8)
+    let response = try JSONDecoder().decode(PairResponse.self, from: json)
+    #expect(response.desktopServer?.port == 3390)
+    #expect(response.desktopServer?.username == "device")
+    #expect(response.desktopServer?.certFingerprint == "AA:BB")
+  }
+
+  @Test func oldCapabilitiesDefaultPlatformAndDesktopServerToLinuxUnsupported() throws {
+    let json = Data(#"{"appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported"}"#.utf8)
+    let capabilities = try JSONDecoder().decode(CapabilitiesResponse.self, from: json)
+    #expect(capabilities.platform == .linux)
+    #expect(capabilities.desktopServer == "unsupported")
+  }
+
+  @Test func capabilitiesDecodeWindowsHostFields() throws {
+    let json = Data(#"{"platform":"windows","desktopServer":"supported","appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported","displayMode":"unsupported"}"#.utf8)
+    let capabilities = try JSONDecoder().decode(CapabilitiesResponse.self, from: json)
+    #expect(capabilities.platform == .windows)
+    #expect(capabilities.desktopServer == "supported")
+  }
+
   @Test func oldCapabilitiesDefaultDisplayModeToUnsupported() throws {
     let json = Data(#"{"appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported"}"#.utf8)
     let capabilities = try JSONDecoder().decode(CapabilitiesResponse.self, from: json)
