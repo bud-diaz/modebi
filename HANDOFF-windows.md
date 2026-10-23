@@ -10,9 +10,14 @@ Read `README.md`, `docs/architecture.md` and `docs/host-compatibility-matrix.md`
 
 ## Status at handoff
 
-- **Step 1 passed the gate (usable)** on 2026-10-23: NLA, the certificate gate, typing, rotation and reconnect work from the unmodified phone app. The one gap is one-finger touch scrolling, which needs RDPEI on the host (see the log).
+- **Step 1 passed the gate (usable)** on 2026-10-23: NLA, the certificate gate, typing, rotation and reconnect work from the unmodified phone app. One-finger touch scrolling needed RDPEI; a prototype is now in the spike and verified on this PC, but **not yet on the phone**.
+- **Step 2 parts A–E are done and pushed** (commit `2f46832`; A/B by Claude, C/D/E by Codex). `cargo test --workspace` passes on Windows 11 Home (32 tests). **Linux hasn't been re-run.**
 - Bud approved the direction. Bud explicitly asked that **Windows Home is not left out**, which is why GNOMAD will ship its own desktop server (see "Key decisions").
-- An RDPEI touch prototype is now in the spike and works on this PC (see the log). Next step: **Bud's phone touch test**, then Step 2.
+- Next steps, in order:
+  1. Bud's RDPEI phone touch test (`run-spike.ps1`, touch on by default).
+  2. Run `cargo test --workspace` and `python3 scripts/validate_structure.py` on potna or in CI.
+  3. Step 2 part F: promote the spike into `host/modebid/src/desktop_server/`. This waits on step 1. `desktopServer` currently reports `unsupported`.
+  4. Step 3, the iPhone app, which must be built on potna.
 
 ## Why this is feasible
 
@@ -171,6 +176,36 @@ Windows-only dependencies go under `[target.'cfg(windows)'.dependencies]` in `ho
 - Don't push to `main` or open a PR unless Bud asks.
 
 ## Log
+
+### 2026-10-23: Step 2 A–E committed and pushed together; Linux not re-run
+
+Codex finished parts C, D and E in this same checkout. At Bud's request, Step 2 went in as one commit on `claude/gnomad-windows-support-7a0obw` and was pushed to origin:
+- `3e94d0c`: the Step 1 spike with RDPEI touch, the vendored `ironrdp-server`, and the compatibility-matrix results.
+- `2f46832`: Step 2 A–E plus these docs.
+
+`codex/windows-step2-cde` exists only locally, still at `d1a758c`, and holds nothing extra; it can be deleted.
+
+What Codex's parts added (Windows behind `cfg(windows)`, Linux behind `cfg(unix)`):
+- **C, apps and launch** (`apps.rs`, `launch.rs`, `lib.rs`):
+  - Windows discovery combines Start Menu `.lnk` names with `shell:AppsFolder` items. The AppsFolder list is read by running `powershell.exe`, behind an injectable source trait for tests.
+  - IDs are AppUserModelIDs checked by a Windows `is_safe_desktop_id` allowlist.
+  - `ShellLaunchBackend` runs `explorer.exe shell:AppsFolder\<AUMID>` and is picked by `detected_launch_backend()`.
+- **D, terminal and files** (`terminal.rs`, `files.rs`):
+  - The ConPTY shell is `pwsh` if present, else `powershell`.
+  - Files skips entries with the hidden or system attribute.
+  - Path guards are tested against `\`, drive-letter, UNC and `\\?\` paths.
+- **E, gating and API:**
+  - `display.rs` and `geometry.rs` are Unix-only. New `display_windows.rs` and `geometry_windows.rs` stubs report `unsupported` with a reason.
+  - The dock-placement code and tests are gated off on Windows.
+  - `/v1/health` and `/v1/capabilities` gained `platform` and `desktopServer` (`unsupported` for now), also in `shared/api/modebi-openapi.yaml`.
+
+Verified on Windows 11 Home: `cargo test --workspace` passes all 32 tests. The modebid lib has 8: apps 2, files 2, pipe DACL 1, platform 3; display and geometry unit tests are compiled out on Windows. The integration tests are control 1, files 4, launch 3, pairing 6, session 3 and terminal 3, plus 4 `modebid` binary tests.
+
+Not verified:
+- Linux `cargo test --workspace` and `scripts/validate_structure.py`, which need potna or CI.
+- Real Windows app discovery and launch against this PC's Start Menu (only fakes were tested).
+- The `pwsh`/`powershell` terminal from the phone.
+- Files browsing from the phone.
 
 ### 2026-10-23: Step 2 parts A and B (state paths, private files, named-pipe control), verified on Windows; Linux not re-run
 
