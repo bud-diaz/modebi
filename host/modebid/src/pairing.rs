@@ -458,6 +458,20 @@ where
         request.extend_from_slice(&chunk[..read]);
     }
 
+    // Drain and discard anything the client still has queued (an oversized
+    // request, or trailing bytes after the newline) before responding and
+    // closing below. Closing while data is still unread in the socket's
+    // receive buffer makes the kernel send an abortive reset instead of a
+    // clean close, which would surface to the client as a spurious error
+    // on the read side even though the response was fully delivered.
+    let mut discard = [0u8; 1024];
+    loop {
+        match tokio::time::timeout(Duration::from_secs(1), stream.read(&mut discard)).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(_)) => continue,
+        }
+    }
+
     let response = if request.len() > MAX_CONTROL_REQUEST {
         ControlResponse::Error {
             error: "request_too_large",

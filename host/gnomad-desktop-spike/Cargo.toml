@@ -16,7 +16,7 @@ bytes = "1"
 ironrdp-core = "0.2"
 ironrdp-dvc = "0.8"
 ironrdp-pdu = "0.9"
-# Patched copy in vendor/ (see vendor/GNOMAD-PATCH.md) for embedder DVCs (RDPEI touch).
+# Patched copy in ../vendor/ (see ../vendor/GNOMAD-PATCH.md) for embedder DVCs (RDPEI touch).
 ironrdp-server = "0.13"
 # aws-lc-rs backend (already pulled in by rustls) because ring can't generate RSA keys.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
@@ -40,4 +40,4 @@ windows = { version = "0.62", features = [
 ] }
 
 [patch.crates-io]
-ironrdp-server = { path = "vendor/ironrdp-server" }
+ironrdp-server = { path = "../vendor/ironrdp-server" }

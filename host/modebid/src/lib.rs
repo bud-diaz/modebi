@@ -5,6 +5,7 @@ pub mod display;
 #[cfg(windows)]
 #[path = "display_windows.rs"]
 pub mod display;
+pub mod desktop_server;
 #[cfg(unix)]
 pub mod dock_placement;
 pub mod files;
@@ -29,6 +30,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use desktop_server::DesktopServerService;
 use display::{DisplayError, DisplayService, DisplayStatus};
 use files::{FileError, FileService};
 use geometry::GeometryService;
@@ -54,6 +56,7 @@ pub struct AppState {
     session_control: SessionControlSupport,
     display: Arc<DisplayService>,
     geometry: Arc<GeometryService>,
+    desktop_server: Arc<DesktopServerService>,
 }
 
 impl AppState {
@@ -76,6 +79,7 @@ impl AppState {
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
             geometry: Self::new_geometry(),
+            desktop_server: Self::new_desktop_server(),
         })
     }
 
@@ -95,6 +99,7 @@ impl AppState {
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
             geometry: Self::new_geometry(),
+            desktop_server: Self::new_desktop_server(),
         })
     }
 
@@ -114,7 +119,26 @@ impl AppState {
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
             geometry: Self::new_geometry(),
+            desktop_server: Self::new_desktop_server(),
         }
+    }
+
+    /// Cheap and synchronous, like `new_display`/`new_geometry` -- actually
+    /// starting the listener (a real port bind and DXGI probe) only happens
+    /// via [`Self::enable_desktop_server`], which only `main.rs` calls.
+    fn new_desktop_server() -> Arc<DesktopServerService> {
+        #[cfg(windows)]
+        let state_dir = platform::state_dir().unwrap_or_else(|| PathBuf::from("."));
+        #[cfg(not(windows))]
+        let state_dir = PathBuf::new();
+        DesktopServerService::new(state_dir)
+    }
+
+    /// Starts the real desktop-server listener (Windows only; a no-op on
+    /// other platforms). Constructing `AppState` must never do this itself,
+    /// since every test in this crate also goes through `AppState::new`.
+    pub fn enable_desktop_server(&self) {
+        self.desktop_server.enable();
     }
 
     fn new_display() -> Arc<DisplayService> {
@@ -219,6 +243,20 @@ struct CreateTerminalRequest {
 struct PairResponse {
     token: String,
     token_type: &'static str,
+    /// Present only when the desktop server is supported (Windows) and its
+    /// listener has finished starting; absent on Linux and omitted entirely
+    /// for older clients that don't expect it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    desktop_server: Option<PairDesktopServerResponse>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairDesktopServerResponse {
+    port: u16,
+    username: String,
+    password: String,
+    cert_fingerprint: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -255,14 +293,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-async fn health() -> Json<HealthResponse> {
+async fn health(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         service: "modebid",
         version: env!("CARGO_PKG_VERSION"),
         auth_required: true,
         platform: host_platform(),
-        desktop_server: "unsupported",
+        desktop_server: state.desktop_server.status().await.status,
     })
 }
 
@@ -271,9 +309,25 @@ async fn pair(
     Json(request): Json<PairRequest>,
 ) -> Result<Json<PairResponse>, PairHttpError> {
     let token = state.pairing.exchange_code(&request.code).await?;
+    // Generated/rotated here (not at `/v1/capabilities` time) so every
+    // successful pair -- first-time or re-pair -- gets fresh credentials, per
+    // HANDOFF-windows.md's "rotated on re-pair" decision. `None` if the
+    // listener hasn't finished starting yet (a brief window right after the
+    // daemon starts) or on Linux, where there's no desktop server at all.
+    let desktop_server = state
+        .desktop_server
+        .rotate()
+        .await
+        .map(|info| PairDesktopServerResponse {
+            port: info.port,
+            username: info.username,
+            password: info.password,
+            cert_fingerprint: info.cert_fingerprint,
+        });
     Ok(Json(PairResponse {
         token,
         token_type: "Bearer",
+        desktop_server,
     }))
 }
 
@@ -284,7 +338,7 @@ async fn capabilities(
     require_bearer(&headers, &state.pairing).await?;
     Ok(Json(CapabilitiesResponse {
         platform: host_platform(),
-        desktop_server: "unsupported",
+        desktop_server: state.desktop_server.status().await.status,
         app_discovery: true,
         app_launch: state.launch.support().status(),
         files: "read_only",

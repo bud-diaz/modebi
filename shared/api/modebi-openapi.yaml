@@ -304,6 +304,30 @@ components:
         tokenType:
           type: string
           const: Bearer
+        desktopServer:
+          $ref: '#/components/schemas/PairDesktopServerResponse'
+    PairDesktopServerResponse:
+      type: object
+      additionalProperties: false
+      required: [port, username, password, certFingerprint]
+      description: >-
+        Present only when the host's desktop server (Windows) is supported
+        and its listener has finished starting; absent on Linux and omitted
+        entirely for older clients that don't expect it. Generated fresh on
+        every successful pair, so re-pairing rotates these credentials.
+      properties:
+        port:
+          type: integer
+          description: TCP port the desktop server's RDP listener is bound to.
+        username:
+          type: string
+          description: Per-device RDP username. Not a Windows account credential.
+        password:
+          type: string
+          description: Per-device RDP password. Not a Windows account credential.
+        certFingerprint:
+          type: string
+          description: SHA-256 fingerprint (colon-separated hex) of the desktop server's self-signed TLS certificate, for pinning.
     LaunchResponse:
       type: object
       additionalProperties: false

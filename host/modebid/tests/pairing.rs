@@ -325,3 +325,138 @@ async fn windows_display_status_has_an_honest_unsupported_reason() {
         .expect("unsupported reason")
         .contains("Linux"));
 }
+
+/// Unlike every other test in this file, this one calls
+/// `enable_desktop_server()`, which does real work (binds a port, probes
+/// DXGI, generates/loads a TLS cert). `GNOMAD_DESKTOP_BIND=127.0.0.1:0` picks
+/// an OS-assigned ephemeral port so this can never collide with a real
+/// `modebid.exe` or another test run.
+///
+/// DXGI Desktop Duplication needs an interactive desktop session. A process
+/// started over SSH (or on a headless CI runner) typically doesn't have one,
+/// so `desktop_server` honestly reports `unsupported` with a "finding the
+/// primary monitor" reason there instead of ever reaching `supported` --
+/// confirmed live against this exact environment (SSH into Bud's Windows
+/// laptop), not a hypothetical. This test accepts either outcome and checks
+/// the behavior that *is* guaranteed regardless of environment: an honest,
+/// stable status and, correspondingly, either real rotating RDP credentials
+/// in `/v1/pair` or their honest absence -- never a crash or a lie.
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_desktop_server_pair_response_reflects_real_listener_status() {
+    // Only printed if this test fails (cargo captures stdout on success).
+    let _ = tracing_subscriber::fmt()
+        .with_test_writer()
+        .with_env_filter("modebid=debug")
+        .try_init();
+    std::env::set_var("GNOMAD_DESKTOP_BIND", "127.0.0.1:0");
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let pairing = Arc::new(
+        PairingManager::new(
+            temp.path().join("token.json"),
+            Some("http://127.0.0.1:8765".to_string()),
+            Arc::new(TestClock::new(SystemTime::UNIX_EPOCH)),
+        )
+        .expect("pairing manager"),
+    );
+    let issued = pairing.issue_code().await.expect("pairing code");
+    let state = Arc::new(
+        AppState::new(Arc::clone(&pairing), vec![], temp.path().to_path_buf()).expect("app state"),
+    );
+    state.enable_desktop_server();
+    let app = router(state);
+
+    // Poll /v1/health (no auth needed) for up to a minute, hoping for
+    // `supported` (a monitor was reachable). This test always starts from a
+    // fresh tempdir, so on the `supported` path it always pays the
+    // RSA-keygen cost (`tls::generate`), which in an unoptimized debug build
+    // can take much longer than a release build -- generous patience here,
+    // not a sign anything is actually slow in production (the real daemon
+    // generates its cert once, ever, and loads the persisted one on every
+    // later restart). The bare `desktopServer` string on `/v1/health` is
+    // only ever "supported" or "unsupported" -- no detail to distinguish
+    // "still starting up" from "permanently unavailable" -- so a timeout
+    // here isn't itself a failure; it's treated as the degraded path below.
+    let mut status = String::new();
+    for _ in 0..300 {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/health")
+                    .body(Body::empty())
+                    .expect("health request"),
+            )
+            .await
+            .expect("health response");
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("health body");
+        let json: serde_json::Value = serde_json::from_slice(&body).expect("health JSON");
+        status = json["desktopServer"].as_str().expect("desktopServer").to_string();
+        if status == "supported" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    let response = app
+        .clone()
+        .oneshot(pair_request(&issued.code))
+        .await
+        .expect("pair response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("pair body");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("pair JSON");
+
+    if status != "supported" {
+        eprintln!(
+            "desktop server stayed unsupported in this environment (likely no interactive \
+             desktop session reachable from this process, e.g. over SSH or on a headless CI \
+             runner) -- verifying graceful degradation instead of the full RDP-credentials path"
+        );
+        assert!(
+            json.get("desktopServer").is_none(),
+            "pair response should omit desktopServer entirely when unsupported, got {json}"
+        );
+        return;
+    }
+
+    let desktop_server = &json["desktopServer"];
+    assert!(
+        desktop_server["port"].as_u64().expect("port") > 0,
+        "an ephemeral port should have been assigned"
+    );
+    let username = desktop_server["username"]
+        .as_str()
+        .expect("username")
+        .to_string();
+    let password = desktop_server["password"]
+        .as_str()
+        .expect("password")
+        .to_string();
+    assert!(!username.is_empty());
+    assert!(!password.is_empty());
+    assert!(desktop_server["certFingerprint"]
+        .as_str()
+        .expect("certFingerprint")
+        .contains(':'));
+
+    // Re-pairing rotates the credentials.
+    let second_code = pairing.issue_code().await.expect("second pairing code");
+    let second = app
+        .oneshot(pair_request(&second_code.code))
+        .await
+        .expect("second pair response");
+    let body = to_bytes(second.into_body(), usize::MAX)
+        .await
+        .expect("second pair body");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("second pair JSON");
+    assert_ne!(
+        json["desktopServer"]["password"].as_str().expect("password"),
+        password
+    );
+}
