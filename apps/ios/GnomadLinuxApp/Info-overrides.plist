@@ -19,10 +19,10 @@
   </dict>
   <key>NSAppTransportSecurity</key>
   <dict>
-    <!-- modebid is plain HTTP, LAN/VPN-only by design (docs/security.md).
+    <!-- gnomadd is plain HTTP, LAN/VPN-only by design (docs/security.md).
          NSAllowsLocalNetworking alone doesn't cover Tailscale's CGNAT
          range (100.64.0.0/10), so arbitrary loads are allowed instead;
-         narrower once modebid has TLS or a fixed allow-list of hosts. -->
+         narrower once gnomadd has TLS or a fixed allow-list of hosts. -->
     <key>NSAllowsArbitraryLoads</key>
     <true/>
   </dict>

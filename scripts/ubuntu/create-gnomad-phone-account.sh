@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# One-time dedicated GNOME Remote Login account for Modebi's independent desktop.
+# One-time dedicated GNOME Remote Login account for GNOMAD's independent desktop.
 # Run interactively; sudo/passwd prompt in the terminal. Never put a password here.
 set -euo pipefail
-account=modebi-phone
-printf 'Modebi phone desktop setup\n'
+account=gnomad-phone
+printf 'GNOMAD phone desktop setup\n'
 printf 'Creates a standard local account named %s; does not log out or stop any session.\n' "$account"
 printf 'The account has its own home directory and password, not bud\047s files or login.\n\n'
 if getent passwd "$account" >/dev/null; then

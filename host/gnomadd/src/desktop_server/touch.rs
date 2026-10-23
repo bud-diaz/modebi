@@ -7,7 +7,8 @@
 //! full set and expands each frame into a complete injection.
 
 use super::rdpei::{
-    Contact, CONTACT_FLAG_CANCELED, CONTACT_FLAG_DOWN, CONTACT_FLAG_INCONTACT, CONTACT_FLAG_UP, CONTACT_FLAG_UPDATE,
+    Contact, CONTACT_FLAG_CANCELED, CONTACT_FLAG_DOWN, CONTACT_FLAG_INCONTACT, CONTACT_FLAG_UP,
+    CONTACT_FLAG_UPDATE,
 };
 
 /// Simultaneous contacts injected; also the `InitializeTouchInjection` limit.
@@ -48,7 +49,9 @@ impl TouchState {
     }
 
     fn find(&self, rdpei_id: u8) -> Option<usize> {
-        self.slots.iter().position(|s| s.is_some_and(|s| s.rdpei_id == rdpei_id))
+        self.slots
+            .iter()
+            .position(|s| s.is_some_and(|s| s.rdpei_id == rdpei_id))
     }
 
     /// Expands one RDPEI frame into a complete injection.
@@ -65,14 +68,20 @@ impl TouchState {
                 match existing {
                     // A repeated DOWN for a contact already down is just a move.
                     Some(i) => (i, Phase::Move),
-                    None => match (0..MAX_CONTACTS).find(|&i| self.slots[i].is_none() && !seen[i]) {
-                        Some(i) => (i, Phase::Down),
-                        None => continue, // more fingers than MAX_CONTACTS: ignore the extra
-                    },
+                    None => {
+                        match (0..MAX_CONTACTS).find(|&i| self.slots[i].is_none() && !seen[i]) {
+                            Some(i) => (i, Phase::Down),
+                            None => continue, // more fingers than MAX_CONTACTS: ignore the extra
+                        }
+                    }
                 }
             } else if c.flags & CONTACT_FLAG_UP != 0 {
                 let Some(i) = existing else { continue };
-                let phase = if c.flags & CONTACT_FLAG_CANCELED != 0 { Phase::Cancel } else { Phase::Up };
+                let phase = if c.flags & CONTACT_FLAG_CANCELED != 0 {
+                    Phase::Cancel
+                } else {
+                    Phase::Up
+                };
                 (i, phase)
             } else if c.flags & CONTACT_FLAG_UPDATE != 0 {
                 let Some(i) = existing else { continue }; // hover with no contact: nothing to inject
@@ -99,16 +108,30 @@ impl TouchState {
                     (s.x, s.y)
                 }
                 Phase::Down | Phase::Move => {
-                    self.slots[slot] = Some(Slot { rdpei_id: c.id, x: c.x, y: c.y });
+                    self.slots[slot] = Some(Slot {
+                        rdpei_id: c.id,
+                        x: c.x,
+                        y: c.y,
+                    });
                     (c.x, c.y)
                 }
             };
-            out.push(Injection { pointer_id: slot as u32, x, y, phase });
+            out.push(Injection {
+                pointer_id: slot as u32,
+                x,
+                y,
+                phase,
+            });
         }
 
         for (i, s) in self.slots.iter().enumerate() {
             if let (Some(s), false) = (s, seen[i]) {
-                out.push(Injection { pointer_id: i as u32, x: s.x, y: s.y, phase: Phase::Move });
+                out.push(Injection {
+                    pointer_id: i as u32,
+                    x: s.x,
+                    y: s.y,
+                    phase: Phase::Move,
+                });
             }
         }
         for i in lifted {
@@ -122,7 +145,14 @@ impl TouchState {
         self.slots
             .iter()
             .enumerate()
-            .filter_map(|(i, s)| s.map(|s| Injection { pointer_id: i as u32, x: s.x, y: s.y, phase: Phase::Move }))
+            .filter_map(|(i, s)| {
+                s.map(|s| Injection {
+                    pointer_id: i as u32,
+                    x: s.x,
+                    y: s.y,
+                    phase: Phase::Move,
+                })
+            })
             .collect()
     }
 
@@ -131,7 +161,14 @@ impl TouchState {
             .slots
             .iter()
             .enumerate()
-            .filter_map(|(i, s)| s.map(|s| Injection { pointer_id: i as u32, x: s.x, y: s.y, phase: Phase::Cancel }))
+            .filter_map(|(i, s)| {
+                s.map(|s| Injection {
+                    pointer_id: i as u32,
+                    x: s.x,
+                    y: s.y,
+                    phase: Phase::Cancel,
+                })
+            })
             .collect();
         self.slots = Default::default();
         out
@@ -150,12 +187,13 @@ mod win {
     use tracing::{debug, info, warn};
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::UI::Input::Pointer::{
-        InitializeTouchInjection, InjectTouchInput, POINTER_FLAGS, POINTER_FLAG_CANCELED, POINTER_FLAG_DOWN,
-        POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE, POINTER_FLAG_UP, POINTER_FLAG_UPDATE, POINTER_INFO,
-        POINTER_TOUCH_INFO, TOUCH_FEEDBACK_DEFAULT,
+        InitializeTouchInjection, InjectTouchInput, POINTER_FLAGS, POINTER_FLAG_CANCELED,
+        POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE, POINTER_FLAG_UP,
+        POINTER_FLAG_UPDATE, POINTER_INFO, POINTER_TOUCH_INFO, TOUCH_FEEDBACK_DEFAULT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        PT_TOUCH, TOUCH_FLAG_NONE, TOUCH_MASK_CONTACTAREA, TOUCH_MASK_ORIENTATION, TOUCH_MASK_PRESSURE,
+        PT_TOUCH, TOUCH_FLAG_NONE, TOUCH_MASK_CONTACTAREA, TOUCH_MASK_ORIENTATION,
+        TOUCH_MASK_PRESSURE,
     };
 
     use super::{Injection, Phase, TouchState, MAX_CONTACTS};
@@ -260,7 +298,12 @@ mod win {
             },
             touchFlags: TOUCH_FLAG_NONE,
             touchMask: TOUCH_MASK_CONTACTAREA | TOUCH_MASK_ORIENTATION | TOUCH_MASK_PRESSURE,
-            rcContact: RECT { left: x - 2, top: y - 2, right: x + 2, bottom: y + 2 },
+            rcContact: RECT {
+                left: x - 2,
+                top: y - 2,
+                right: x + 2,
+                bottom: y + 2,
+            },
             orientation: 90,
             pressure: 512,
             ..Default::default()
@@ -270,8 +313,8 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::rdpei::CONTACT_FLAG_INRANGE;
+    use super::*;
 
     const DOWN: u32 = CONTACT_FLAG_DOWN | CONTACT_FLAG_INRANGE | CONTACT_FLAG_INCONTACT;
     const MOVE: u32 = CONTACT_FLAG_UPDATE | CONTACT_FLAG_INRANGE | CONTACT_FLAG_INCONTACT;
@@ -282,14 +325,25 @@ mod tests {
     }
 
     fn inj(pointer_id: u32, x: i32, y: i32, phase: Phase) -> Injection {
-        Injection { pointer_id, x, y, phase }
+        Injection {
+            pointer_id,
+            x,
+            y,
+            phase,
+        }
     }
 
     #[test]
     fn one_finger_drag() {
         let mut s = TouchState::default();
-        assert_eq!(s.apply(&[c(5, 10, 10, DOWN)]), [inj(0, 10, 10, Phase::Down)]);
-        assert_eq!(s.apply(&[c(5, 10, 40, MOVE)]), [inj(0, 10, 40, Phase::Move)]);
+        assert_eq!(
+            s.apply(&[c(5, 10, 10, DOWN)]),
+            [inj(0, 10, 10, Phase::Down)]
+        );
+        assert_eq!(
+            s.apply(&[c(5, 10, 40, MOVE)]),
+            [inj(0, 10, 40, Phase::Move)]
+        );
         assert_eq!(s.refresh(), [inj(0, 10, 40, Phase::Move)]);
         // Lifts at the last known position even if UP carries another.
         assert_eq!(s.apply(&[c(5, 0, 0, UP)]), [inj(0, 10, 40, Phase::Up)]);
@@ -314,7 +368,10 @@ mod tests {
         let out = s.apply(&[c(1, 1, 1, UP), c(2, 5, 5, DOWN)]);
         assert_eq!(out, [inj(0, 1, 1, Phase::Up), inj(1, 5, 5, Phase::Down)]);
         // Slot 0 is free again afterwards.
-        assert_eq!(s.apply(&[c(3, 7, 7, DOWN)]), [inj(0, 7, 7, Phase::Down), inj(1, 5, 5, Phase::Move)]);
+        assert_eq!(
+            s.apply(&[c(3, 7, 7, DOWN)]),
+            [inj(0, 7, 7, Phase::Down), inj(1, 5, 5, Phase::Move)]
+        );
     }
 
     #[test]
@@ -322,7 +379,10 @@ mod tests {
         let mut s = TouchState::default();
         s.apply(&[c(1, 1, 1, DOWN)]);
         assert_eq!(s.apply(&[c(1, 2, 2, DOWN)]), [inj(0, 2, 2, Phase::Move)]);
-        assert_eq!(s.apply(&[c(9, 2, 2, UP), c(8, 3, 3, MOVE)]), [inj(0, 2, 2, Phase::Move)]);
+        assert_eq!(
+            s.apply(&[c(9, 2, 2, UP), c(8, 3, 3, MOVE)]),
+            [inj(0, 2, 2, Phase::Move)]
+        );
     }
 
     #[test]

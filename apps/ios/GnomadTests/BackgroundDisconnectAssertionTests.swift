@@ -1,9 +1,9 @@
 import Testing
 import UIKit
-@testable import ModebiUI
+@testable import GnomadUI
 
 /// Runs only via a real `xcodebuild test` (t640 or another Mac-available
-/// environment) -- `ModebiUI` imports UIKit/SwiftUI, which has no module on
+/// environment) -- `GnomadUI` imports UIKit/SwiftUI, which has no module on
 /// Linux, so this cannot execute from the Linux sandbox this change was
 /// otherwise developed in. Written and reviewed, not yet run; do not treat
 /// it as passing until it has actually executed somewhere.

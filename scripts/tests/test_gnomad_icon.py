@@ -17,7 +17,7 @@ def test_icon_source_is_an_opaque_1024_square_png():
 
 
 def test_native_target_compiles_actual_app_icon_asset():
-    contents = ROOT / "apps/ios/Modebi/Assets.xcassets/AppIcon.appiconset/Contents.json"
+    contents = ROOT / "apps/ios/Gnomad/Assets.xcassets/AppIcon.appiconset/Contents.json"
     data = json.loads(contents.read_text())
     assert any(row.get("filename") == "gnomad-icon.png" for row in data["images"])
     assert (contents.parent / "gnomad-icon.png").read_bytes() == ICON.read_bytes()
@@ -26,5 +26,5 @@ def test_native_target_compiles_actual_app_icon_asset():
 
 
 def test_linux_cross_target_points_at_same_source_icon():
-    config = (ROOT / "apps/ios/ModebiLinuxApp/xtool.yml").read_text()
+    config = (ROOT / "apps/ios/GnomadLinuxApp/xtool.yml").read_text()
     assert "iconPath: ../branding/gnomad-icon.png" in config

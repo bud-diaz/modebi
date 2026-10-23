@@ -71,7 +71,7 @@ impl PairingManager {
 
     pub async fn issue_code(&self) -> Result<IssuedPairingCode> {
         let host_url = self.public_url.clone().ok_or_else(|| {
-            anyhow!("MODEBID_PUBLIC_URL is required when binding to an unspecified address")
+            anyhow!("GNOMAD_PUBLIC_URL is required when binding to an unspecified address")
         })?;
         let normalized = random_code();
         let display_code = format!("{}-{}", &normalized[..5], &normalized[5..]);
@@ -167,7 +167,7 @@ pub async fn bind_control_socket(path: &Path) -> io::Result<ControlListener> {
             return Err(io::Error::new(
                 io::ErrorKind::AddrInUse,
                 format!(
-                    "modebid control socket is already active at {}",
+                    "gnomadd control socket is already active at {}",
                     path.display()
                 ),
             ));
@@ -190,7 +190,7 @@ pub async fn serve_control(
         let pairing = Arc::clone(&pairing);
         tokio::spawn(async move {
             if let Err(error) = handle_control_connection(&mut stream, pairing).await {
-                tracing::warn!(%error, "modebid control request failed");
+                tracing::warn!(%error, "gnomadd control request failed");
             }
         });
     }
@@ -247,7 +247,7 @@ mod pipe {
             let pairing = Arc::clone(&pairing);
             tokio::spawn(async move {
                 if let Err(error) = handle_control_connection(&mut pipe, pairing).await {
-                    tracing::warn!(%error, "modebid control request failed");
+                    tracing::warn!(%error, "gnomadd control request failed");
                 }
                 // Hold our end open until the client has read the response
                 // and closed, so it is never discarded with the instance.

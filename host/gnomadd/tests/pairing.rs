@@ -2,7 +2,7 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
-use modebid::{
+use gnomadd::{
     pairing::{Clock, PairingExchangeError, PairingManager},
     router, AppState,
 };
@@ -330,7 +330,7 @@ async fn windows_display_status_has_an_honest_unsupported_reason() {
 /// `enable_desktop_server()`, which does real work (binds a port, probes
 /// DXGI, generates/loads a TLS cert). `GNOMAD_DESKTOP_BIND=127.0.0.1:0` picks
 /// an OS-assigned ephemeral port so this can never collide with a real
-/// `modebid.exe` or another test run.
+/// `gnomadd.exe` or another test run.
 ///
 /// DXGI Desktop Duplication needs an interactive desktop session. A process
 /// started over SSH (or on a headless CI runner) typically doesn't have one,
@@ -347,7 +347,7 @@ async fn windows_desktop_server_pair_response_reflects_real_listener_status() {
     // Only printed if this test fails (cargo captures stdout on success).
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
-        .with_env_filter("modebid=debug")
+        .with_env_filter("gnomadd=debug")
         .try_init();
     std::env::set_var("GNOMAD_DESKTOP_BIND", "127.0.0.1:0");
 
@@ -394,7 +394,10 @@ async fn windows_desktop_server_pair_response_reflects_real_listener_status() {
             .await
             .expect("health body");
         let json: serde_json::Value = serde_json::from_slice(&body).expect("health JSON");
-        status = json["desktopServer"].as_str().expect("desktopServer").to_string();
+        status = json["desktopServer"]
+            .as_str()
+            .expect("desktopServer")
+            .to_string();
         if status == "supported" {
             break;
         }
@@ -456,7 +459,9 @@ async fn windows_desktop_server_pair_response_reflects_real_listener_status() {
         .expect("second pair body");
     let json: serde_json::Value = serde_json::from_slice(&body).expect("second pair JSON");
     assert_ne!(
-        json["desktopServer"]["password"].as_str().expect("password"),
+        json["desktopServer"]["password"]
+            .as_str()
+            .expect("password"),
         password
     );
 }

@@ -101,8 +101,8 @@ mod windows_impl {
 
     use anyhow::Context as _;
     use ironrdp_server::{
-        ConnectionHandler, Credentials, DesktopSize, DvcChannelFactory, PostConnectionAction, RdpServer,
-        RdpServerDisplay, RdpServerDisplayUpdates,
+        ConnectionHandler, Credentials, DesktopSize, DvcChannelFactory, PostConnectionAction,
+        RdpServer, RdpServerDisplay, RdpServerDisplayUpdates,
     };
     use tokio::sync::{mpsc, Notify, RwLock};
     use tracing::{info, warn};
@@ -225,10 +225,10 @@ mod windows_impl {
         /// a no-op. Only `main.rs` calls this; tests that want to exercise
         /// the real listener call it explicitly and should pick a unique
         /// `GNOMAD_DESKTOP_BIND` (e.g. port 0) to avoid colliding with a real
-        /// `modebid.exe` or other tests.
+        /// `gnomadd.exe` or other tests.
         ///
         /// Runs on its own OS thread with its own single-threaded Tokio
-        /// runtime via `block_on`, not `tokio::spawn` on modebid's main
+        /// runtime via `block_on`, not `tokio::spawn` on gnomadd's main
         /// (multi-threaded) runtime: IronRDP's `RdpServerDisplayUpdates`
         /// trait object isn't `Send`, which `tokio::spawn` requires but
         /// `block_on` does not -- the same reason the original spike ran its
@@ -244,7 +244,10 @@ mod windows_impl {
                 .spawn(move || {
                     // Physical-pixel coordinates for both DXGI and SendInput.
                     capture::make_process_dpi_aware();
-                    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    let runtime = match tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    {
                         Ok(runtime) => runtime,
                         Err(error) => {
                             tracing::error!(%error, "desktop server runtime failed to start");
@@ -282,7 +285,11 @@ mod windows_impl {
             let (port, cert_fingerprint, credentials) = {
                 let guard = self.ready.read().await;
                 let ready = guard.as_ref()?;
-                (ready.port, ready.cert_fingerprint.clone(), Arc::clone(&ready.credentials))
+                (
+                    ready.port,
+                    ready.cert_fingerprint.clone(),
+                    Arc::clone(&ready.credentials),
+                )
             };
             // The read lock above is released before this disk write, and
             // before the restarting listener (woken by notify_one below)
@@ -303,7 +310,8 @@ mod windows_impl {
                     Ok(()) => info!("desktop server credentials rotated; restarting listener"),
                     Err(error) => {
                         warn!(%error, "desktop server unavailable");
-                        *self.status.write().await = DesktopServerStatus::unsupported(error.to_string());
+                        *self.status.write().await =
+                            DesktopServerStatus::unsupported(error.to_string());
                         *self.ready.write().await = None;
                         tokio::time::sleep(Duration::from_secs(5)).await;
                     }
@@ -316,7 +324,8 @@ mod windows_impl {
                 CredentialStore::load_or_generate(dir.join("credentials.json"))
                     .context("loading desktop-server credentials")?,
             );
-            let tls = tls::load_or_generate(dir).context("loading desktop-server TLS certificate")?;
+            let tls =
+                tls::load_or_generate(dir).context("loading desktop-server TLS certificate")?;
 
             let bind: SocketAddr = std::env::var("GNOMAD_DESKTOP_BIND")
                 .unwrap_or_else(|_| DEFAULT_BIND.to_owned())

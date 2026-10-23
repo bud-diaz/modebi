@@ -14,21 +14,34 @@ set -e
 
 case "$1" in
   configure)
+    if [ -f /etc/modebi/modebid.env ] && [ ! -e /etc/gnomad/gnomad.env ]; then
+      mkdir -p /etc/gnomad
+      sed 's/MODEBID_/GNOMAD_/g' /etc/modebi/modebid.env > /etc/gnomad/gnomad.env
+      mv /etc/modebi/modebid.env /etc/modebi/modebid.env.migrated
+    fi
+    for old in /home/*/.config/systemd/user/modebid.service.d/override.conf /root/.config/systemd/user/modebid.service.d/override.conf; do
+      [ -f "$old" ] || continue
+      new="${old/modebid.service.d/gnomad.service.d}"
+      mkdir -p "$(dirname "$new")"
+      sed 's/MODEBID_/GNOMAD_/g' "$old" > "$new"
+      mv "$old" "$old.migrated"
+    done
     if command -v systemctl >/dev/null 2>&1; then
-      systemctl --global enable modebid.service >/dev/null 2>&1 || true
-      echo "modebi-host: modebid.service enabled for all users' graphical sessions."
-      echo "modebi-host: log out and back in, or run 'systemctl --user start modebid' now."
-      echo "modebi-host: once it's running, run 'modebi pair' to generate a pairing code."
+      systemctl --global disable modebid.service >/dev/null 2>&1 || true
+      systemctl --global enable gnomad.service >/dev/null 2>&1 || true
+      echo "gnomad-host: gnomad.service enabled for all users' graphical sessions."
+      echo "gnomad-host: log out and back in, or run 'systemctl --user start gnomadd' now."
+      echo "gnomad-host: once it's running, run 'gnomad pair' to generate a pairing code."
     fi
 
     # A leftover per-user unit file (common after a dev install) shadows the
     # packaged /usr/lib/systemd/user/modebid.service for that one account,
     # silently overriding --global enable. Warn loudly rather than deleting
     # another account's file from a maintainer script.
-    for shadow in /home/*/.config/systemd/user/modebid.service /root/.config/systemd/user/modebid.service; do
+    for shadow in /home/*/.config/systemd/user/gnomad.service /root/.config/systemd/user/gnomad.service; do
       if [ -f "$shadow" ]; then
-        echo "modebi-host: WARNING: $shadow shadows the packaged unit for its account."
-        echo "modebi-host: remove it so that account picks up the packaged modebid.service."
+        echo "gnomad-host: WARNING: $shadow shadows the packaged unit for its account."
+        echo "gnomad-host: remove it so that account picks up the packaged gnomad.service."
       fi
     done
 
@@ -36,7 +49,8 @@ case "$1" in
     # across every profile. See dconf-modebi.ini for why this isn't a lock.
     if command -v dconf >/dev/null 2>&1; then
       mkdir -p /etc/dconf/db/local.d
-      cp /usr/share/modebi/dconf-modebi.ini /etc/dconf/db/local.d/01-modebi
+      rm -f /etc/dconf/db/local.d/01-modebi
+      cp /usr/share/gnomad/dconf-gnomad.ini /etc/dconf/db/local.d/01-gnomad
       dconf update >/dev/null 2>&1 || true
     fi
     ;;

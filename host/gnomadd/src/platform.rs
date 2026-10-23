@@ -1,4 +1,4 @@
-//! Small OS seams for files modebid writes privately and for finding executables.
+//! Small OS seams for files gnomadd writes privately and for finding executables.
 //!
 //! Unix: private means mode 0700 directories and 0600 files. Windows: state
 //! lives under `%LOCALAPPDATA%`, whose inherited ACL already grants only the

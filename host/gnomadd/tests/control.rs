@@ -2,7 +2,7 @@
 //! Windows): bind, request a pairing code the way `gnomad pair` does, and
 //! check the code really pairs.
 
-use modebid::pairing::{bind_control_socket, serve_control, PairingManager, SystemClock};
+use gnomadd::pairing::{bind_control_socket, serve_control, PairingManager, SystemClock};
 use serde_json::Value;
 use std::{io, path::PathBuf, sync::Arc};
 
@@ -51,7 +51,7 @@ async fn control_channel_round_trip_issues_a_working_pairing_code() {
 
 #[cfg(unix)]
 fn control_path(temp: &tempfile::TempDir) -> PathBuf {
-    temp.path().join("runtime/modebid.sock")
+    temp.path().join("runtime/gnomadd.sock")
 }
 
 #[cfg(windows)]
@@ -86,7 +86,7 @@ async fn request(path: &std::path::Path, body: &[u8]) -> Value {
     serde_json::from_slice(&reply).expect("JSON reply")
 }
 
-/// Mirrors `modebi-cli`: newline-terminated request, read one JSON line back.
+/// Mirrors `gnomad-cli`: newline-terminated request, read one JSON line back.
 #[cfg(windows)]
 async fn request(path: &std::path::Path, body: &[u8]) -> Value {
     use std::time::Duration;

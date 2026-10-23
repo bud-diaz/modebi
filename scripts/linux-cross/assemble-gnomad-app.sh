@@ -5,9 +5,9 @@
 # the ibtool-compiled .nib files (see README.md -- these still have to be
 # compiled on a real Mac; this script does not do that step).
 #
-# Usage: scripts/linux-cross/assemble-modebi-app.sh [path-to-compiled-nibs-dir]
+# Usage: scripts/linux-cross/assemble-gnomad-app.sh [path-to-compiled-nibs-dir]
 #
-# Requires MODEBI_FREERDP_LINUX_ROOT (or the default
+# Requires GNOMAD_FREERDP_LINUX_ROOT (or the default
 # ~/freerdp-ios-spike-linux/FreeRDP) to be a FreeRDP checkout already built
 # per this directory's README, and the Swift toolchain (swiftly) to be on PATH.
 set -euo pipefail
@@ -15,7 +15,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 APP_PACKAGE="$REPO_ROOT/apps/ios/ModebiLinuxApp"
-FREERDP_ROOT="${MODEBI_FREERDP_LINUX_ROOT:-$HOME/freerdp-ios-spike-linux/FreeRDP}"
+FREERDP_ROOT="${GNOMAD_FREERDP_LINUX_ROOT:-$HOME/freerdp-ios-spike-linux/FreeRDP}"
 DEPS_FRAMEWORKS="$FREERDP_ROOT/build/deps/Frameworks"
 NIBS_DIR="${1:-$FREERDP_ROOT/build/iFreeRDP.app}"
 

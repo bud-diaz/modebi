@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import plistlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,14 +28,14 @@ def read(path: Path) -> str:
 
 def parse_project_yml(path: Path) -> None:
     text = read(path)
-    require("name: Modebi" in text, "project.yml must name the project Modebi")
+    require("name: Gnomad" in text, "project.yml must name the project Gnomad")
     require("type: application" in text, "project.yml must define an application target")
-    require("ModebiTests" in text, "project.yml must define ModebiTests")
+    require("GnomadTests" in text, "project.yml must define GnomadTests")
     require("GENERATE_INFOPLIST_FILE: NO" in text, "project.yml must preserve handcrafted Info.plist")
-    require("INFOPLIST_FILE: Modebi/Info.plist" in text, "project.yml must reference Modebi/Info.plist")
+    require("INFOPLIST_FILE: Gnomad/Info.plist" in text, "project.yml must reference Gnomad/Info.plist")
     require("TARGETED_DEVICE_FAMILY: \"1\"" in text, "project.yml must target iPhone device family")
-    require("info:\n      path: Modebi/Info.plist" not in text, "project.yml must not use destructive target.info plist generation")
-    require("SWIFT_OBJC_BRIDGING_HEADER: Modebi/Modebi-Bridging-Header.h" in text, "project.yml must wire the FreeRDP Objective-C bridge header")
+    require("info:\n      path: Gnomad/Info.plist" not in text, "project.yml must not use destructive target.info plist generation")
+    require("SWIFT_OBJC_BRIDGING_HEADER: Gnomad/Gnomad-Bridging-Header.h" in text, "project.yml must wire the FreeRDP Objective-C bridge header")
     require("freerdp3.framework" in text and "winpr3.framework" in text, "project.yml must link staged FreeRDP/iFreeRDP frameworks for launcher spike")
     try:
         import yaml  # type: ignore
@@ -42,8 +43,8 @@ def parse_project_yml(path: Path) -> None:
         WARNINGS.append("PyYAML unavailable; project.yml checked textually only")
     else:
         data = yaml.safe_load(text)
-        require(data.get("targets", {}).get("Modebi", {}).get("type") == "application", "YAML parse: Modebi target must be application")
-        require(data.get("targets", {}).get("ModebiTests", {}).get("type") == "bundle.unit-test", "YAML parse: ModebiTests must be unit-test bundle")
+        require(data.get("targets", {}).get("Gnomad", {}).get("type") == "application", "YAML parse: Gnomad target must be application")
+        require(data.get("targets", {}).get("GnomadTests", {}).get("type") == "bundle.unit-test", "YAML parse: GnomadTests must be unit-test bundle")
 
 
 def parse_plist(path: Path, required_keys: list[str]) -> dict:
@@ -65,78 +66,78 @@ def parse_asset_jsons(asset_root: Path) -> None:
 def check_swift_seams() -> None:
     checks = {
         # Xcode app target: composition root + FreeRDP bridge only. Portable
-        # logic lives in the local ModebiCore/ModebiUI SwiftPM packages (see
+        # logic lives in the local GnomadCore/GnomadUI SwiftPM packages (see
         # HANDOFF.md's 2026-10-14 pivot entry for why).
-        "apps/ios/Modebi/App/ModebiApp.swift": ["@main", "ModebiAppState", "FreeRDPAdapter", "ModebiFreeRDPSessionLauncher"],
-        "apps/ios/Modebi/RDP/ModebiFreeRDPSessionLauncher.swift": ["ModebiFreeRDPSessionLauncher", "ModebiRDPSpike", "ModebiFreeRDPLauncher.present"],
-        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.h": ["@interface ModebiFreeRDPLauncher", "presentFromViewController", "displayName", "password", "security"],
-        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPLauncher.m": ["ComputerBookmark", "RDPSession", "ModebiFreeRDPDiagnosticSessionViewController", "ModebiRDPSpike", "security"],
-        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.h": ["ModebiFreeRDPDiagnosticSessionViewController", "RDPSessionViewController"],
-        "apps/ios/Modebi/RDP/Bridge/ModebiFreeRDPDiagnosticSessionViewController.m": ["ModebiRDPDebug", "sessionBitmapContextDidChange", "needsRedrawInRect", "didFailToConnect", "modebiSendShortcut"],
-        # ModebiCore: FreeRDP-bridge-independent logic, testable natively on Linux.
-        "apps/ios/ModebiCore/Package.swift": ["ModebiCore"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPClient.swift": ["protocol RDPClient", "connect", "resize", "toggleKeyboard"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/RDPModels.swift": ["RDPConnectionProfile", "RDPConnectionState", "RDPKeyboardShortcut", "RDPConnectionSecurity", "nla"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedViewportSize", "failNextConnect"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FreeRDPBookmarkDraft.swift": ["struct FreeRDPBookmarkDraft", "CertificatePolicy", "isLocalNetworkOnly", "allowUnverifiedForLocalSpikeOnly", "security"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/RDP/FreeRDPAdapter.swift": ["final class FreeRDPAdapter", "SessionLauncher", "lastBookmarkDraft", "engineUnavailable", "nonLocalHostRequiresExplicitTrust", "sendShortcut", "dismissSession"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/ConnectionCoordinator.swift": ["@MainActor", "final class ConnectionCoordinator", "connect", "handleScenePhase", "forceDisconnect", "sendKeyboardShortcut"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/AppLifecyclePhase.swift": ["enum AppLifecyclePhase", "active", "background"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/HostProfileStore.swift": ["final class HostProfileStore", "func load", "func save", "invalidHost", "invalidPort", "corruptData"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/KeychainAccessing.swift": ["protocol KeychainAccessing"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/KeychainCredentialStore.swift": ["final class KeychainCredentialStore", "savePassword", "readPassword", "deletePassword", "missingCredential"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/SecurityKeychainAccess.swift": ["canImport(Security)", "kSecClassGenericPassword", "kSecAttrAccessibleWhenUnlockedThisDeviceOnly"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/CompanionTokenStore.swift": ["final class CompanionTokenStore", "saveToken", "readToken", "deleteToken", "missingToken"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/CompanionCoordinator.swift": ["@MainActor", "final class CompanionCoordinator", "isPaired", "hostApps", "func pair", "func refreshApps", "func launchApp", "restoreSavedPairing", "ModebiBridgeError.wrapping", "func unpair", "handleFailure"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/FilesCoordinator.swift": ["@MainActor", "final class FilesCoordinator", "func listFiles", "func readFile"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/TerminalCoordinator.swift": ["@MainActor", "final class TerminalCoordinator", "enum ConnectionState", "func start", "func send", "func stop", "acknowledgeHostControl"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Terminal/TerminalTransport.swift": ["protocol TerminalTransport", "onReceive", "onClose", "func connect", "func send", "func disconnect"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Terminal/URLSessionTerminalTransport.swift": ["final class URLSessionTerminalTransport", "webSocketTask", "Authorization"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Terminal/FakeTerminalTransport.swift": ["final class FakeTerminalTransport", "connectCallCount", "sentData", "simulateReceive", "simulateClose"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Models/HostProfile.swift": ["struct HostProfile", "username", "security", "companionBaseURL"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Models/HostApp.swift": ["struct HostApp", "genericName", "launchable"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Bridge/ModebiBridgeModels.swift": ["struct PairRequest", "struct PairResponse", "struct CapabilitiesResponse", "struct LaunchResponse", "struct DirectoryListing", "struct FileEntry", "struct TextFileResponse", "struct TerminalSession", "struct CreateTerminalRequest"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Bridge/ModebiBridgeError.swift": ["enum ModebiBridgeError", "case unauthorized", "case network", "case decoding", "case server", "userMessage", "static func wrapping"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Bridge/ModebiBridgeClient.swift": ["protocol ModebiBridgeClient", "func health", "func pair", "func capabilities", "func listApps", "func launchApp", "func listFiles", "func readFile", "func createTerminalSession"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Bridge/URLSessionModebiBridgeClient.swift": ["final class URLSessionModebiBridgeClient", "Authorization", "Bearer", "serverError", "func listFiles", "func readFile", "func createTerminalSession"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Bridge/FakeModebiBridgeClient.swift": ["final class FakeModebiBridgeClient", "pairedCodes", "launchedAppIDs", "capturedTokens", "listedPaths", "readPaths", "terminalAcknowledgements"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/RDPClientContractTests.swift": ["@Test", "fakeClientConnectsAndDisconnects", "fakeClientRecordsKeyboardShortcutsAndResizeRequests", "freeRDPAdapterBuildsBookmarkDraftBeforeLaunch", "freeRDPAdapterFailsClosedWhenEngineIsNotLinked"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/ConnectionCoordinatorTests.swift": ["@Test", "connectMovesThroughConnectedState", "foregroundReconnectsAfterTransientFailure", "forceDisconnectClearsUserIntent", "boundedRetriesGiveUpAndSetRetryExhausted", "noSimultaneousSessionPresentationsWhenConnectCalledTwiceConcurrently", "boundedRetriesCountAsyncFailuresReportedAfterLaunchSessionReturns", "coordinatorForwardsKeyboardShortcutToClient"],
-        "apps/ios/ModebiCore/Sources/ModebiCore/Services/SessionHistoryStore.swift": ["final class SessionHistoryStore", "struct SessionHistoryEntry", "gnomad.sessionHistory.v1", "capacity"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/SessionHistoryStoreTests.swift": ["@Test", "recordInsertsNewestFirst", "historyIsCappedAtCapacity", "corruptPayloadReadsAsEmpty"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/HostProfileStoreTests.swift": ["@Test", "loadingEmptyStoreReturnsAnEmptySnapshot", "saveThenLoadReturnsTheSameSnapshot", "savingAnInvalidPortThrowsAndDoesNotPersist"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/KeychainCredentialStoreTests.swift": ["@Test", "savedPasswordCanBeReadBack", "replacingTheProfileIdentityDeletesTheOldCredential", "inaccessibleKeychainPropagatesAsAFailureDistinctFromMissing"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/CompanionTokenStoreTests.swift": ["@Test", "savedTokenCanBeReadBack", "rdpPasswordAndCompanionTokenForTheSameProfileDoNotCollide"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/ModebiBridgeClientTests.swift": ["@Test", "healthSucceedsWithoutAnAuthorizationHeader", "pairSendsCodeAndDecodesToken", "missingOrInvalidTokenBothSurfaceAsUnauthorized", "launchAppPercentEncodesTheIDInThePathAndDecodesTheResponse", "listFilesWithPathEncodesItAsAQueryItem", "createTerminalSessionSendsAcknowledgementAndDecodesSession"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/FilesCoordinatorTests.swift": ["@Test", "listFilesReturnsTheDecodedListing", "listFilesWithoutPairingFailsWithoutCallingTheClient", "readFileUnsupportedTypeSurfacesTheServerError"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/TerminalCoordinatorTests.swift": ["@Test", "startWithoutAcknowledgementFailsWithoutCallingTheClient", "startSucceedsAndConnectsTheTransport", "receivedBytesAppendToOutputAsUTF8", "transportCloseWithErrorMarksFailed"],
-        "apps/ios/ModebiCore/Tests/ModebiCoreTests/CompanionCoordinatorTests.swift": ["@Test", "pairSuccessStoresTokenAndRefreshesApps", "restoreSavedPairingReflectsAPreviouslyStoredToken", "launchAppWithoutPairingFailsWithoutCallingTheClient", "unauthorizedLaunchFailureClearsPairing", "unpairClearsStoredTokenAndDiscoveredState"],
-        # ModebiUI: SwiftUI views, Apple-only, depends on ModebiCore.
-        "apps/ios/ModebiUI/Package.swift": ["ModebiUI", "ModebiCore"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/App/ModebiAppState.swift": ["@Observable", "func beginConnection", "func cancelConnection", "connectionFlow", "SessionHistoryStore", "final class ModebiAppState", "inputMode", "connectionCoordinator", "companionCoordinator", "filesCoordinator", "terminalCoordinator", "savedProfiles", "func saveProfile", "func selectProfile", "func deleteProfile", "connectToSavedHostIfNeeded", "HostProfileStore", "KeychainCredentialStore"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/App/RootView.swift": ["GnomadTabBar", "ModebiTab", "MachinesScreen", "ActivityScreen", "SetupScreen", "ConnectingScreen", "connectionStateDidChange", "OnboardingView", "hostProfile == nil", "MODEBI_RDP_AUTOLAUNCH_HOST", "onChange(of: scenePhase)", "handleScenePhase", "refreshCompanionAppsIfPaired"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Onboarding/OnboardingView.swift": ["struct OnboardingView", "HostSetupView"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/HostSetupView.swift": ["struct HostSetupView", "saveProfile", "ConnectionTestView", "HostProfileStoreError", "sensoryFeedback"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/ConnectionTestView.swift": ["enum ConnectionTestResult", "case idle", "case valid", "case invalid"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/PairHostView.swift": ["struct PairHostView", "companionCoordinator.pair", "CompanionCapabilitiesView", "sensoryFeedback"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/MachinesScreen.swift": ["struct MachinesScreen", "MachineListView", "AppGridView", "isPresentingPairHost", "PairHostView", "companionCoordinator.launchApp", "connectToSavedHostIfNeeded", "beginConnection", "LaunchErrorBanner", "isPresentingTerminal", "isPresentingFiles", "TerminalView", "FilesBrowserView", "Your Machines"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/MachineListView.swift": ["struct MachineListView", "MachineCard", "onConnect", "onEdit", "onDelete", "AddMachineRow", "SwipeToDeleteRow", "ConnectionStatusBadge"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Setup/SetupScreen.swift": ["struct SetupScreen", "companionCoordinator.isPaired", "CompanionCapabilitiesView", "Unpair", "companionCoordinator.unpair", "setPhoneDisplayEnabled", "Reset Node position", "About GNOMAD"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Shared/CompanionCapabilitiesView.swift": ["struct CompanionCapabilitiesView", "CapabilitiesResponse", "LabeledContent"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/AppGridView.swift": ["struct AppGridView", "isCompanionPaired", "hostApps", "Pair GNOMAD Host to unlock", "onSelectTerminal", "onSelectFiles"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Terminal/TerminalView.swift": ["struct TerminalView", "terminalCoordinator", "hasAcknowledgedWarning", "This controls your host's shell"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Files/FilesBrowserView.swift": ["struct FilesBrowserView", "struct FilePreviewView", "filesCoordinator", "NavigationLink", "Can't preview this file"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/ModebiAppIcon.swift": ["struct ModebiAppIcon", "isEnabled", "PressScaleButtonStyle"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Activity/ActivityScreen.swift": ["struct ActivityScreen", "sessionHistory", "clearSessionHistory", "confirmationDialog"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Connection/ConnectingScreen.swift": ["struct ConnectingScreen", "ConnectionTimeline", "cancelConnection", "AdaptingIllustration", "StatusIllustration"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Connection/ConnectionFlow.swift": ["struct ConnectionFlow", "case locating", "case adapting", "case negotiating", "generation", "sanitizedHostName"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Connection/ConnectionStageCopy.swift": ["enum ConnectionStageCopy", "Locating machine...", "Negotiating session...", "You're not at your desk."],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Branding/GnomadMascot.swift": ["struct GnomadMascot", "enum GnomadExpression", "hoodPath", "facePath"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Components/GnomadTabBar.swift": ["struct GnomadTabBar", "enum GnomadRootTab", "Machines", "Activity", "Settings"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Components/StatusIllustration.swift": ["struct StatusIllustration", "Your desk is looking a little empty.", "Looks like your desktop stayed behind."],
-        "apps/ios/ModebiUI/Sources/ModebiUI/DesignSystem/GnomadTypography.swift": ["GnomadFonts", "CTFontManagerRegisterFontsForURL", "Geist-Regular", "IBMPlexMono"],
-        "apps/ios/ModebiUI/Sources/ModebiUI/Features/Shared/PressScaleButtonStyle.swift": ["struct PressScaleButtonStyle", "accessibilityReduceMotion"],
-        "apps/ios/ModebiTests/AppTargetPackageWiringTests.swift": ["@Test", "appTargetWiresModebiCoreAndUI"],
+        "apps/ios/Gnomad/App/GnomadApp.swift": ["@main", "GnomadAppState", "FreeRDPAdapter", "GnomadFreeRDPSessionLauncher"],
+        "apps/ios/Gnomad/RDP/GnomadFreeRDPSessionLauncher.swift": ["GnomadFreeRDPSessionLauncher", "GnomadRDPSpike", "GnomadFreeRDPLauncher.present"],
+        "apps/ios/Gnomad/RDP/Bridge/GnomadFreeRDPLauncher.h": ["@interface GnomadFreeRDPLauncher", "presentFromViewController", "displayName", "password", "security"],
+        "apps/ios/Gnomad/RDP/Bridge/GnomadFreeRDPLauncher.m": ["ComputerBookmark", "RDPSession", "GnomadFreeRDPDiagnosticSessionViewController", "GnomadRDPSpike", "security"],
+        "apps/ios/Gnomad/RDP/Bridge/GnomadFreeRDPDiagnosticSessionViewController.h": ["GnomadFreeRDPDiagnosticSessionViewController", "RDPSessionViewController"],
+        "apps/ios/Gnomad/RDP/Bridge/GnomadFreeRDPDiagnosticSessionViewController.m": ["GnomadRDPDebug", "sessionBitmapContextDidChange", "needsRedrawInRect", "didFailToConnect", "gnomadSendShortcut"],
+        # GnomadCore: FreeRDP-bridge-independent logic, testable natively on Linux.
+        "apps/ios/GnomadCore/Package.swift": ["GnomadCore"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/RDP/RDPClient.swift": ["protocol RDPClient", "connect", "resize", "toggleKeyboard"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/RDP/RDPModels.swift": ["RDPConnectionProfile", "RDPConnectionState", "RDPKeyboardShortcut", "RDPConnectionSecurity", "nla"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/RDP/FakeRDPClient.swift": ["final class FakeRDPClient", "sentShortcuts", "requestedViewportSize", "failNextConnect"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/RDP/FreeRDPBookmarkDraft.swift": ["struct FreeRDPBookmarkDraft", "CertificatePolicy", "isLocalNetworkOnly", "allowUnverifiedForLocalSpikeOnly", "security"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/RDP/FreeRDPAdapter.swift": ["final class FreeRDPAdapter", "SessionLauncher", "lastBookmarkDraft", "engineUnavailable", "nonLocalHostRequiresExplicitTrust", "sendShortcut", "dismissSession"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/ConnectionCoordinator.swift": ["@MainActor", "final class ConnectionCoordinator", "connect", "handleScenePhase", "forceDisconnect", "sendKeyboardShortcut"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/AppLifecyclePhase.swift": ["enum AppLifecyclePhase", "active", "background"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/HostProfileStore.swift": ["final class HostProfileStore", "func load", "func save", "invalidHost", "invalidPort", "corruptData"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/KeychainAccessing.swift": ["protocol KeychainAccessing"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/KeychainCredentialStore.swift": ["final class KeychainCredentialStore", "savePassword", "readPassword", "deletePassword", "missingCredential"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/SecurityKeychainAccess.swift": ["canImport(Security)", "kSecClassGenericPassword", "kSecAttrAccessibleWhenUnlockedThisDeviceOnly"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/CompanionTokenStore.swift": ["final class CompanionTokenStore", "saveToken", "readToken", "deleteToken", "missingToken"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/CompanionCoordinator.swift": ["@MainActor", "final class CompanionCoordinator", "isPaired", "hostApps", "func pair", "func refreshApps", "func launchApp", "restoreSavedPairing", "GnomadBridgeError.wrapping", "func unpair", "handleFailure"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/FilesCoordinator.swift": ["@MainActor", "final class FilesCoordinator", "func listFiles", "func readFile"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/TerminalCoordinator.swift": ["@MainActor", "final class TerminalCoordinator", "enum ConnectionState", "func start", "func send", "func stop", "acknowledgeHostControl"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Terminal/TerminalTransport.swift": ["protocol TerminalTransport", "onReceive", "onClose", "func connect", "func send", "func disconnect"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Terminal/URLSessionTerminalTransport.swift": ["final class URLSessionTerminalTransport", "webSocketTask", "Authorization"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Terminal/FakeTerminalTransport.swift": ["final class FakeTerminalTransport", "connectCallCount", "sentData", "simulateReceive", "simulateClose"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Models/HostProfile.swift": ["struct HostProfile", "username", "security", "companionBaseURL"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Models/HostApp.swift": ["struct HostApp", "genericName", "launchable"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Bridge/GnomadBridgeModels.swift": ["struct PairRequest", "struct PairResponse", "struct CapabilitiesResponse", "struct LaunchResponse", "struct DirectoryListing", "struct FileEntry", "struct TextFileResponse", "struct TerminalSession", "struct CreateTerminalRequest"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Bridge/GnomadBridgeError.swift": ["enum GnomadBridgeError", "case unauthorized", "case network", "case decoding", "case server", "userMessage", "static func wrapping"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Bridge/GnomadBridgeClient.swift": ["protocol GnomadBridgeClient", "func health", "func pair", "func capabilities", "func listApps", "func launchApp", "func listFiles", "func readFile", "func createTerminalSession"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Bridge/URLSessionGnomadBridgeClient.swift": ["final class URLSessionGnomadBridgeClient", "Authorization", "Bearer", "serverError", "func listFiles", "func readFile", "func createTerminalSession"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Bridge/FakeGnomadBridgeClient.swift": ["final class FakeGnomadBridgeClient", "pairedCodes", "launchedAppIDs", "capturedTokens", "listedPaths", "readPaths", "terminalAcknowledgements"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/RDPClientContractTests.swift": ["@Test", "fakeClientConnectsAndDisconnects", "fakeClientRecordsKeyboardShortcutsAndResizeRequests", "freeRDPAdapterBuildsBookmarkDraftBeforeLaunch", "freeRDPAdapterFailsClosedWhenEngineIsNotLinked"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/ConnectionCoordinatorTests.swift": ["@Test", "connectMovesThroughConnectedState", "foregroundReconnectsAfterTransientFailure", "forceDisconnectClearsUserIntent", "boundedRetriesGiveUpAndSetRetryExhausted", "noSimultaneousSessionPresentationsWhenConnectCalledTwiceConcurrently", "boundedRetriesCountAsyncFailuresReportedAfterLaunchSessionReturns", "coordinatorForwardsKeyboardShortcutToClient"],
+        "apps/ios/GnomadCore/Sources/GnomadCore/Services/SessionHistoryStore.swift": ["final class SessionHistoryStore", "struct SessionHistoryEntry", "gnomad.sessionHistory.v1", "capacity"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/SessionHistoryStoreTests.swift": ["@Test", "recordInsertsNewestFirst", "historyIsCappedAtCapacity", "corruptPayloadReadsAsEmpty"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/HostProfileStoreTests.swift": ["@Test", "loadingEmptyStoreReturnsAnEmptySnapshot", "saveThenLoadReturnsTheSameSnapshot", "savingAnInvalidPortThrowsAndDoesNotPersist"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/KeychainCredentialStoreTests.swift": ["@Test", "savedPasswordCanBeReadBack", "replacingTheProfileIdentityDeletesTheOldCredential", "inaccessibleKeychainPropagatesAsAFailureDistinctFromMissing"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/CompanionTokenStoreTests.swift": ["@Test", "savedTokenCanBeReadBack", "rdpPasswordAndCompanionTokenForTheSameProfileDoNotCollide"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/GnomadBridgeClientTests.swift": ["@Test", "healthSucceedsWithoutAnAuthorizationHeader", "pairSendsCodeAndDecodesToken", "missingOrInvalidTokenBothSurfaceAsUnauthorized", "launchAppPercentEncodesTheIDInThePathAndDecodesTheResponse", "listFilesWithPathEncodesItAsAQueryItem", "createTerminalSessionSendsAcknowledgementAndDecodesSession"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/FilesCoordinatorTests.swift": ["@Test", "listFilesReturnsTheDecodedListing", "listFilesWithoutPairingFailsWithoutCallingTheClient", "readFileUnsupportedTypeSurfacesTheServerError"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/TerminalCoordinatorTests.swift": ["@Test", "startWithoutAcknowledgementFailsWithoutCallingTheClient", "startSucceedsAndConnectsTheTransport", "receivedBytesAppendToOutputAsUTF8", "transportCloseWithErrorMarksFailed"],
+        "apps/ios/GnomadCore/Tests/GnomadCoreTests/CompanionCoordinatorTests.swift": ["@Test", "pairSuccessStoresTokenAndRefreshesApps", "restoreSavedPairingReflectsAPreviouslyStoredToken", "launchAppWithoutPairingFailsWithoutCallingTheClient", "unauthorizedLaunchFailureClearsPairing", "unpairClearsStoredTokenAndDiscoveredState"],
+        # GnomadUI: SwiftUI views, Apple-only, depends on GnomadCore.
+        "apps/ios/GnomadUI/Package.swift": ["GnomadUI", "GnomadCore"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/App/GnomadAppState.swift": ["@Observable", "func beginConnection", "func cancelConnection", "connectionFlow", "SessionHistoryStore", "final class GnomadAppState", "inputMode", "connectionCoordinator", "companionCoordinator", "filesCoordinator", "terminalCoordinator", "savedProfiles", "func saveProfile", "func selectProfile", "func deleteProfile", "connectToSavedHostIfNeeded", "HostProfileStore", "KeychainCredentialStore"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/App/RootView.swift": ["GnomadTabBar", "GnomadTab", "MachinesScreen", "ActivityScreen", "SetupScreen", "ConnectingScreen", "connectionStateDidChange", "OnboardingView", "hostProfile == nil", "GNOMAD_RDP_AUTOLAUNCH_HOST", "onChange(of: scenePhase)", "handleScenePhase", "refreshCompanionAppsIfPaired"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Onboarding/OnboardingView.swift": ["struct OnboardingView", "HostSetupView"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Hosts/HostSetupView.swift": ["struct HostSetupView", "saveProfile", "ConnectionTestView", "HostProfileStoreError", "sensoryFeedback"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Hosts/ConnectionTestView.swift": ["enum ConnectionTestResult", "case idle", "case valid", "case invalid"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Hosts/PairHostView.swift": ["struct PairHostView", "companionCoordinator.pair", "CompanionCapabilitiesView", "sensoryFeedback"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/MachinesScreen.swift": ["struct MachinesScreen", "MachineListView", "AppGridView", "isPresentingPairHost", "PairHostView", "companionCoordinator.launchApp", "connectToSavedHostIfNeeded", "beginConnection", "LaunchErrorBanner", "isPresentingTerminal", "isPresentingFiles", "TerminalView", "FilesBrowserView", "Your Machines"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/MachineListView.swift": ["struct MachineListView", "MachineCard", "onConnect", "onEdit", "onDelete", "AddMachineRow", "SwipeToDeleteRow", "ConnectionStatusBadge"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Setup/SetupScreen.swift": ["struct SetupScreen", "companionCoordinator.isPaired", "CompanionCapabilitiesView", "Unpair", "companionCoordinator.unpair", "setPhoneDisplayEnabled", "Reset Node position", "About GNOMAD"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Shared/CompanionCapabilitiesView.swift": ["struct CompanionCapabilitiesView", "CapabilitiesResponse", "LabeledContent"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/AppGridView.swift": ["struct AppGridView", "isCompanionPaired", "hostApps", "Pair GNOMAD Host to unlock", "onSelectTerminal", "onSelectFiles"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Terminal/TerminalView.swift": ["struct TerminalView", "terminalCoordinator", "hasAcknowledgedWarning", "This controls your host's shell"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Files/FilesBrowserView.swift": ["struct FilesBrowserView", "struct FilePreviewView", "filesCoordinator", "NavigationLink", "Can't preview this file"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/GnomadAppIcon.swift": ["struct GnomadAppIcon", "isEnabled", "PressScaleButtonStyle"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Activity/ActivityScreen.swift": ["struct ActivityScreen", "sessionHistory", "clearSessionHistory", "confirmationDialog"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Connection/ConnectingScreen.swift": ["struct ConnectingScreen", "ConnectionTimeline", "cancelConnection", "AdaptingIllustration", "StatusIllustration"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Connection/ConnectionFlow.swift": ["struct ConnectionFlow", "case locating", "case adapting", "case negotiating", "generation", "sanitizedHostName"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Connection/ConnectionStageCopy.swift": ["enum ConnectionStageCopy", "Locating machine...", "Negotiating session...", "You're not at your desk."],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Branding/GnomadMascot.swift": ["struct GnomadMascot", "enum GnomadExpression", "hoodPath", "facePath"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Components/GnomadTabBar.swift": ["struct GnomadTabBar", "enum GnomadRootTab", "Machines", "Activity", "Settings"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Components/StatusIllustration.swift": ["struct StatusIllustration", "Your desk is looking a little empty.", "Looks like your desktop stayed behind."],
+        "apps/ios/GnomadUI/Sources/GnomadUI/DesignSystem/GnomadTypography.swift": ["GnomadFonts", "CTFontManagerRegisterFontsForURL", "Geist-Regular", "IBMPlexMono"],
+        "apps/ios/GnomadUI/Sources/GnomadUI/Features/Shared/PressScaleButtonStyle.swift": ["struct PressScaleButtonStyle", "accessibilityReduceMotion"],
+        "apps/ios/GnomadTests/AppTargetPackageWiringTests.swift": ["@Test", "appTargetWiresGnomadCoreAndUI"],
     }
     for rel, needles in checks.items():
         path = ROOT / rel
@@ -159,7 +160,7 @@ def check_docs() -> None:
         "docs/host-compatibility-matrix.md",
         "docs/rdp-spike.md",
         "docs/ios-device-build.md",
-        "shared/api/modebi-openapi.yaml",
+        "shared/api/gnomad-openapi.yaml",
         "scripts/validate_freerdp_spike.py",
         "scripts/t640/stage-freerdp-ios-spike-runbook.py",
     ]:
@@ -171,38 +172,38 @@ def check_docs() -> None:
 
 def check_host_companion_scaffold() -> None:
     checks = {
-        "host/Cargo.toml": ["[workspace]", "modebid", "modebi-cli", "axum", "tokio", "uuid"],
-        "host/modebid/Cargo.toml": ["name = \"modebid\"", "tower-http", "tempfile"],
+        "host/Cargo.toml": ["[workspace]", "gnomadd", "gnomad-cli", "axum", "tokio", "uuid"],
+        "host/gnomadd/Cargo.toml": ["name = \"gnomadd\"", "tower-http", "tempfile"],
         # main.rs is now just process wiring (control socket + HTTP server); the
         # router/endpoints/state live in lib.rs so they're testable from
-        # host/modebid/tests/*.rs without a running process (Task 3.3 replaced
-        # the MODEBI_DEV_TOKEN stub with real pairing.rs-backed tokens).
-        "host/modebid/src/main.rs": ["MODEBID_BIND", "bind_control_socket", "PairingManager", "router"],
-        "host/modebid/src/lib.rs": [
+        # host/gnomadd/tests/*.rs without a running process (Task 3.3 replaced
+        # the GNOMAD_DEV_TOKEN stub with real pairing.rs-backed tokens).
+        "host/gnomadd/src/main.rs": ["GNOMAD_BIND", "bind_control_socket", "PairingManager", "router"],
+        "host/gnomadd/src/lib.rs": [
             "/v1/health", "/v1/capabilities", "/v1/apps", "/v1/pair",
             "/v1/apps/:id/launch", "/v1/files", "/v1/terminal/sessions",
             "/v1/session/terminate", "SessionControlSupport",
             "require_bearer", "struct AppState",
         ],
-        "host/modebid/src/auth.rs": ["missing_token", "invalid_token", "Bearer ", "require_bearer", "PairingManager"],
-        "host/modebid/src/apps.rs": ["DesktopApp", "parse_desktop_entry", "NoDisplay", "Terminal", "/usr/share/applications"],
-        "host/modebid/src/pairing.rs": ["PairingManager", "CREATE_PAIRING_CODE", "verify_token", "expires_in_seconds"],
-        "host/modebid/src/launch.rs": ["LaunchService", "GtkLaunchBackend", "gtk-launch"],
-        "host/modebid/src/files.rs": ["FileService", "DirectoryListing", "TextFile"],
-        "host/modebid/src/terminal.rs": ["TerminalManager", "TerminalSession"],
-        "host/modebid/src/session.rs": ["enum SessionControlSupport", "Unsupported", "fn detect", "fn status", "fn reason"],
-        "host/modebid/tests/pairing.rs": ["expired_pairing_code_is_rejected", "pairing_code_is_single_use_and_token_authenticates"],
-        "host/modebid/tests/launch.rs": ["launches_only_an_exact_discovered_desktop_id", "rejects_unsafe_and_non_launchable_discovered_entries"],
-        "host/modebid/tests/files.rs": ["rejects_traversal_hidden_paths_and_symlink_escape", "lists_visible_entries_and_reads_bounded_text"],
-        "host/modebid/tests/terminal.rs": ["terminal_manager_enforces_one_attachment_and_releases_cleanly", "websocket_runs_commands_and_releases_session_after_exit"],
-        "host/modebid/tests/session.rs": ["terminate_session_reports_unsupported_with_a_reason", "terminate_session_requires_authentication", "capabilities_reports_session_control_as_unsupported"],
-        "host/modebi-cli/Cargo.toml": ["name = \"modebi-cli\"", "name = \"modebi\""],
-        "host/modebi-cli/src/main.rs": ["modebi pair", "CREATE_PAIRING_CODE", "host_url="],
-        "host/packaging/debian/control": ["Package: modebi-host", "Architecture:", "Description:"],
-        "host/packaging/debian/postinst": ["systemctl --global enable modebid.service", "modebi pair"],
-        "host/packaging/debian/modebid.service": ["ExecStart=/usr/bin/modebid", "WantedBy=graphical-session.target"],
+        "host/gnomadd/src/auth.rs": ["missing_token", "invalid_token", "Bearer ", "require_bearer", "PairingManager"],
+        "host/gnomadd/src/apps.rs": ["DesktopApp", "parse_desktop_entry", "NoDisplay", "Terminal", "/usr/share/applications"],
+        "host/gnomadd/src/pairing.rs": ["PairingManager", "CREATE_PAIRING_CODE", "verify_token", "expires_in_seconds"],
+        "host/gnomadd/src/launch.rs": ["LaunchService", "GtkLaunchBackend", "gtk-launch"],
+        "host/gnomadd/src/files.rs": ["FileService", "DirectoryListing", "TextFile"],
+        "host/gnomadd/src/terminal.rs": ["TerminalManager", "TerminalSession"],
+        "host/gnomadd/src/session.rs": ["enum SessionControlSupport", "Unsupported", "fn detect", "fn status", "fn reason"],
+        "host/gnomadd/tests/pairing.rs": ["expired_pairing_code_is_rejected", "pairing_code_is_single_use_and_token_authenticates"],
+        "host/gnomadd/tests/launch.rs": ["launches_only_an_exact_discovered_desktop_id", "rejects_unsafe_and_non_launchable_discovered_entries"],
+        "host/gnomadd/tests/files.rs": ["rejects_traversal_hidden_paths_and_symlink_escape", "lists_visible_entries_and_reads_bounded_text"],
+        "host/gnomadd/tests/terminal.rs": ["terminal_manager_enforces_one_attachment_and_releases_cleanly", "websocket_runs_commands_and_releases_session_after_exit"],
+        "host/gnomadd/tests/session.rs": ["terminate_session_reports_unsupported_with_a_reason", "terminate_session_requires_authentication", "capabilities_reports_session_control_as_unsupported"],
+        "host/gnomad-cli/Cargo.toml": ["name = \"gnomad-cli\"", "name = \"gnomad\""],
+        "host/gnomad-cli/src/main.rs": ["gnomad pair", "CREATE_PAIRING_CODE", "host_url="],
+        "host/packaging/debian/control": ["Package: gnomad-host", "Architecture:", "Description:"],
+        "host/packaging/debian/postinst": ["systemctl --global enable gnomad.service", "gnomad pair"],
+        "host/packaging/debian/gnomad.service": ["ExecStart=/usr/bin/gnomadd", "WantedBy=graphical-session.target"],
         "scripts/ubuntu/setup-test-host.sh": ["cargo build --release", "dpkg-deb", "apt-get install", "/v1/health"],
-        "shared/api/modebi-openapi.yaml": [
+        "shared/api/gnomad-openapi.yaml": [
             "/v1/health", "/v1/capabilities", "/v1/apps", "/v1/pair",
             "/v1/apps/{id}/launch", "/v1/files", "/v1/terminal/sessions", "bearerAuth",
         ],
@@ -226,13 +227,21 @@ def main() -> int:
     check_docs()
     check_host_companion_scaffold()
     parse_project_yml(ROOT / "apps/ios/project.yml")
-    info = parse_plist(ROOT / "apps/ios/Modebi/Info.plist", ["CFBundleDisplayName", "CFBundleIdentifier", "UILaunchScreen"])
+    info = parse_plist(ROOT / "apps/ios/Gnomad/Info.plist", ["CFBundleDisplayName", "CFBundleIdentifier", "UILaunchScreen"])
     require(info.get("CFBundleDisplayName") == "GNOMAD", "Info.plist display name must be GNOMAD")
-    privacy = parse_plist(ROOT / "apps/ios/Modebi/PrivacyInfo.xcprivacy", ["NSPrivacyCollectedDataTypes", "NSPrivacyTracking", "NSPrivacyTrackingDomains", "NSPrivacyAccessedAPITypes"])
+    privacy = parse_plist(ROOT / "apps/ios/Gnomad/PrivacyInfo.xcprivacy", ["NSPrivacyCollectedDataTypes", "NSPrivacyTracking", "NSPrivacyTrackingDomains", "NSPrivacyAccessedAPITypes"])
     require(privacy.get("NSPrivacyTracking") is False, "PrivacyInfo must declare no tracking")
-    parse_asset_jsons(ROOT / "apps/ios/Modebi/Assets.xcassets")
+    parse_asset_jsons(ROOT / "apps/ios/Gnomad/Assets.xcassets")
     check_swift_seams()
     check_no_generated_xcodeproj()
+    guard = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/tests/test_gnomad_no_legacy.py")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    require(guard.returncode == 0, f"legacy-name guard failed: {guard.stdout}{guard.stderr}")
 
     for warning in WARNINGS:
         print(f"WARNING: {warning}")

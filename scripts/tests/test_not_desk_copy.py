@@ -2,7 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-UI = ROOT / "apps/ios/ModebiUI/Sources/ModebiUI/Features"
+UI = ROOT / "apps/ios/GnomadUI/Sources/GnomadUI/Features"
 
 
 def test_machines_cta_uses_not_desk_copy_and_existing_pairing_gate():

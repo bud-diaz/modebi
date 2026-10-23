@@ -1,4 +1,4 @@
-name: Modebi
+name: Gnomad
 options:
   bundleIdPrefix: systems.paperweight
   deploymentTarget:
@@ -9,24 +9,24 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: "6PA43G2WVX"
-    PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.modebi
+    PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.gnomad
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 configs:
   Debug: debug
   Release: release
 packages:
-  ModebiCore:
-    path: ModebiCore
-  ModebiUI:
-    path: ModebiUI
+  GnomadCore:
+    path: GnomadCore
+  GnomadUI:
+    path: GnomadUI
 targets:
-  Modebi:
+  Gnomad:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: Modebi
+      - path: Gnomad
         excludes:
           - Info.plist
           - PrivacyInfo.xcprivacy
@@ -42,7 +42,7 @@ targets:
         compilerFlags: "-fno-objc-arc -x objective-c++"
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-makefiles/client/iOS/Views
         compilerFlags: "-fno-objc-arc -x objective-c++"
-      # RDPSessionViewController.mm lives in Modebi/RDP/Bridge so the native and
+      # RDPSessionViewController.mm lives in Gnomad/RDP/Bridge so the native and
       # Linux-cross targets compile the same certificate prompt implementation.
       - path: ../../../freerdp-ios-spike/FreeRDP-task02-makefiles/client/iOS/Controllers/EncryptionController.m
         compilerFlags: "-fno-objc-arc -x objective-c++"
@@ -56,8 +56,8 @@ targets:
       Debug: Config/Debug.xcconfig
       Release: Config/Release.xcconfig
     dependencies:
-      - package: ModebiCore
-      - package: ModebiUI
+      - package: GnomadCore
+      - package: GnomadUI
       - framework: ../../../freerdp-ios-spike/FreeRDP-task02-makefiles/build/ios-device-nosign.client.build/iFreeRDP.app/Frameworks/freerdp3.framework
         embed: true
       - framework: ../../../freerdp-ios-spike/FreeRDP-task02-makefiles/build/ios-device-nosign.client.build/iFreeRDP.app/Frameworks/freerdp-client3.framework
@@ -70,13 +70,13 @@ targets:
         embed: true
     settings:
       base:
-        INFOPLIST_FILE: Modebi/Info.plist
-        PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.modebi
-        PRODUCT_NAME: Modebi
+        INFOPLIST_FILE: Gnomad/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.gnomad
+        PRODUCT_NAME: Gnomad
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        SWIFT_OBJC_BRIDGING_HEADER: Modebi/Modebi-Bridging-Header.h
+        SWIFT_OBJC_BRIDGING_HEADER: Gnomad/Gnomad-Bridging-Header.h
         CLANG_ENABLE_OBJC_ARC: NO
         HEADER_SEARCH_PATHS:
           - $(inherited)
@@ -123,19 +123,19 @@ targets:
           - GameController
     scheme:
       testTargets:
-        - ModebiTests
-  ModebiTests:
+        - GnomadTests
+  GnomadTests:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: ModebiTests
+      - path: GnomadTests
     dependencies:
-      - target: Modebi
+      - target: Gnomad
     configFiles:
       Debug: Config/Debug.xcconfig
       Release: Config/Release.xcconfig
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.modebi.tests
+        PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.gnomad.tests

@@ -1,4 +1,4 @@
 version: 1
-bundleID: systems.paperweight.modebi
+bundleID: systems.paperweight.gnomad
 infoPath: Info-overrides.plist
 iconPath: ../branding/gnomad-icon.png

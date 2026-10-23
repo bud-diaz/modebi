@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ModebiUI
+@testable import GnomadUI
 
 @Suite(.serialized) @MainActor struct GnomadThemeRegistryTests {
   @Test func allSixThemesExist() {
@@ -90,9 +90,9 @@ import Testing
   }
 
   @Test(arguments: [
-    "systems.paperweight.modebi.hostProfiles.v2",
+    "systems.paperweight.gnomad.hostProfiles.v2",
     "gnomad.sessionHistory.v1",
-    "modebi.inputMode",
+    "gnomad.inputMode",
     "gnomad.requireDeviceAuthentication",
   ])
   func anyLegacyKeyAloneTriggersMigration(_ legacyKey: String) {
@@ -112,10 +112,10 @@ import Testing
 
   @Test func selectingDoesNotTouchUnrelatedPreferences() {
     let defaults = UserDefaults(suiteName: UUID().uuidString)!
-    defaults.set("directTouch", forKey: "modebi.inputMode")
+    defaults.set("directTouch", forKey: "gnomad.inputMode")
     let store = GnomadThemeStore(defaults: defaults)
     store.select(.ultraviolet)
-    #expect(defaults.string(forKey: "modebi.inputMode") == "directTouch")
+    #expect(defaults.string(forKey: "gnomad.inputMode") == "directTouch")
   }
 }
 

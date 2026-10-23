@@ -4,7 +4,7 @@ from pathlib import Path
 
 LAUNCHER = (
     Path(__file__).resolve().parents[2]
-    / "apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge/ModebiFreeRDPLauncher.m"
+    / "apps/ios/GnomadLinuxApp/Sources/GnomadRDPBridge/GnomadFreeRDPLauncher.m"
 )
 
 

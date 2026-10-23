@@ -1,11 +1,11 @@
 pub mod apps;
 pub mod auth;
+pub mod desktop_server;
 #[cfg(unix)]
 pub mod display;
 #[cfg(windows)]
 #[path = "display_windows.rs"]
 pub mod display;
-pub mod desktop_server;
 #[cfg(unix)]
 pub mod dock_placement;
 pub mod files;
@@ -296,7 +296,7 @@ pub fn router(state: Arc<AppState>) -> Router {
 async fn health(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
-        service: "modebid",
+        service: "gnomadd",
         version: env!("CARGO_PKG_VERSION"),
         auth_required: true,
         platform: host_platform(),
@@ -314,16 +314,17 @@ async fn pair(
     // HANDOFF-windows.md's "rotated on re-pair" decision. `None` if the
     // listener hasn't finished starting yet (a brief window right after the
     // daemon starts) or on Linux, where there's no desktop server at all.
-    let desktop_server = state
-        .desktop_server
-        .rotate()
-        .await
-        .map(|info| PairDesktopServerResponse {
-            port: info.port,
-            username: info.username,
-            password: info.password,
-            cert_fingerprint: info.cert_fingerprint,
-        });
+    let desktop_server =
+        state
+            .desktop_server
+            .rotate()
+            .await
+            .map(|info| PairDesktopServerResponse {
+                port: info.port,
+                username: info.username,
+                password: info.password,
+                cert_fingerprint: info.cert_fingerprint,
+            });
     Ok(Json(PairResponse {
         token,
         token_type: "Bearer",

@@ -17,7 +17,7 @@
 #import "Utils.h"
 #import "Toast+UIView.h"
 #import "ConnectionParams.h"
-#if MODEBI_LINUX_BRIDGE
+#if GNOMAD_LINUX_BRIDGE
 #import "ios_freerdp.h"
 #import "ios_freerdp_events.h"
 #endif
@@ -25,8 +25,8 @@
 #define TOOLBAR_HEIGHT 44
 #define ADVANCED_KEYBOARD_HEIGHT 200
 
-#if MODEBI_LINUX_BRIDGE
-@interface RDPSession (ModebiDisplay)
+#if GNOMAD_LINUX_BRIDGE
+@interface RDPSession (GnomadDisplay)
 - (mfInfo *)mfi;
 @end
 #endif
@@ -54,42 +54,42 @@
 {
 	// Stored so input-mode changes can enable/disable exactly these
 	// recognizers without re-running the whole setup.
-	UITapGestureRecognizer *_modebiSingleTapRecognizer;
-	UILongPressGestureRecognizer *_modebiLongPressRecognizer;
-	UIPanGestureRecognizer *_modebiMousePanRecognizer;
-	UILongPressGestureRecognizer *_modebiDoubleLongPressRecognizer;
-	UITapGestureRecognizer *_modebiSingle3FingersTapRecognizer;
+	UITapGestureRecognizer *_gnomadSingleTapRecognizer;
+	UILongPressGestureRecognizer *_gnomadLongPressRecognizer;
+	UIPanGestureRecognizer *_gnomadMousePanRecognizer;
+	UILongPressGestureRecognizer *_gnomadDoubleLongPressRecognizer;
+	UITapGestureRecognizer *_gnomadSingle3FingersTapRecognizer;
 	// Quick two-finger tap -- a faster alternative to the existing
 	// long-press-based right-click, in Mouse Compatibility only.
-	UITapGestureRecognizer *_modebiTwoFingerTapRecognizer;
+	UITapGestureRecognizer *_gnomadTwoFingerTapRecognizer;
 	// Direct Touch's labeled absolute-mouse fallback -- active only while
 	// Direct Touch is selected and RDPEI has decisively failed to negotiate.
-	UITapGestureRecognizer *_modebiDirectFallbackTapRecognizer;
-	UIPanGestureRecognizer *_modebiDirectFallbackPanRecognizer;
-	UILongPressGestureRecognizer *_modebiDirectFallbackLongPressRecognizer;
+	UITapGestureRecognizer *_gnomadDirectFallbackTapRecognizer;
+	UIPanGestureRecognizer *_gnomadDirectFallbackPanRecognizer;
+	UILongPressGestureRecognizer *_gnomadDirectFallbackLongPressRecognizer;
 	// Same quick two-finger-tap-as-right-click convention as
-	// _modebiTwoFingerTapRecognizer, for the Direct Touch fallback instead.
-	UITapGestureRecognizer *_modebiDirectFallbackTwoFingerTapRecognizer;
+	// _gnomadTwoFingerTapRecognizer, for the Direct Touch fallback instead.
+	UITapGestureRecognizer *_gnomadDirectFallbackTwoFingerTapRecognizer;
 }
-- (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize;
-- (void)modebiSendPendingMonitorLayout;
-- (void)modebiScrollCursorIntoViewIfNeeded;
-- (void)modebiApplyInputModeGestureConfiguration;
-- (void)modebiApplyCursorVisibilityPolicy;
-- (BOOL)modebiShouldShowRemoteCursor;
-- (BOOL)modebiDirectTouchFallbackActive;
-- (void)modebiReleaseHeldInputForTransition;
-- (void)modebiHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture;
-- (void)modebiHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture;
-- (void)modebiHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture;
+- (CGSize)gnomadPhonePixelsForViewSize:(CGSize)viewSize;
+- (void)gnomadSendPendingMonitorLayout;
+- (void)gnomadScrollCursorIntoViewIfNeeded;
+- (void)gnomadApplyInputModeGestureConfiguration;
+- (void)gnomadApplyCursorVisibilityPolicy;
+- (BOOL)gnomadShouldShowRemoteCursor;
+- (BOOL)gnomadDirectTouchFallbackActive;
+- (void)gnomadReleaseHeldInputForTransition;
+- (void)gnomadHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture;
+- (void)gnomadHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture;
+- (void)gnomadHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture;
 - (void)handleTwoFingerTap:(UITapGestureRecognizer *)gesture;
-- (void)modebiHandleDirectFallbackTwoFingerTap:(UITapGestureRecognizer *)gesture;
-- (CGFloat)modebiTopSafeInset;
-- (CGRect)modebiViewerFrame;
+- (void)gnomadHandleDirectFallbackTwoFingerTap:(UITapGestureRecognizer *)gesture;
+- (CGFloat)gnomadTopSafeInset;
+- (CGRect)gnomadViewerFrame;
 @end
 
 // Protect completion with the worker's condition to prevent lost wakeups.
-static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictionary *params, BOOL accepted)
+static void GnomadCompleteCertificatePrompt(RDPSession *session, NSMutableDictionary *params, BOOL accepted)
 {
 	NSCondition *condition = [session uiRequestCompleted];
 	[condition lock];
@@ -100,13 +100,13 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 }
 
 @implementation RDPSessionViewController
-@synthesize modebiPhoneDisplayEnabled = _modebiPhoneDisplayEnabled;
-@synthesize modebiShowCursorInDirectTouchOverride = _modebiShowCursorInDirectTouchOverride;
-@synthesize modebiTouchTransportState = _modebiTouchTransportState;
-@synthesize modebiTouchTransportVersion = _modebiTouchTransportVersion;
-@synthesize modebiTouchTransportFeatures = _modebiTouchTransportFeatures;
-@synthesize modebiTouchTransportReason = _modebiTouchTransportReason;
-@synthesize modebiInputMode = _modebiInputMode;
+@synthesize gnomadPhoneDisplayEnabled = _gnomadPhoneDisplayEnabled;
+@synthesize gnomadShowCursorInDirectTouchOverride = _gnomadShowCursorInDirectTouchOverride;
+@synthesize gnomadTouchTransportState = _gnomadTouchTransportState;
+@synthesize gnomadTouchTransportVersion = _gnomadTouchTransportVersion;
+@synthesize gnomadTouchTransportFeatures = _gnomadTouchTransportFeatures;
+@synthesize gnomadTouchTransportReason = _gnomadTouchTransportReason;
+@synthesize gnomadInputMode = _gnomadInputMode;
 
 #pragma mark class methods
 
@@ -126,7 +126,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 		// Starts false even though the toolbar normally shows itself once the
 		// first bitmap context arrives (see -sessionBitmapContextWillChange:)
-		// -- -modebiViewerFrame reads this live, so a -connect that still
+		// -- -gnomadViewerFrame reads this live, so a -connect that still
 		// needs -sizeForFitScreenForSession: (no saved width/height yet) will
 		// under-reserve by one TOOLBAR_HEIGHT for that single initial
 		// request. Self-corrects on the first real layout/rotation after
@@ -143,14 +143,14 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_long_press_active = NO;
 		_mouse_drag_active = NO;
 		_pointer_is_indirect = NO;
-		_modebiInputMode = ModebiInputModeDirectTouch;
-		_modebiTouchTransportState = ModebiTouchTransportStateNegotiating;
-		_modebiShowCursorInDirectTouchOverride = NO;
+		_gnomadInputMode = GnomadInputModeDirectTouch;
+		_gnomadTouchTransportState = GnomadTouchTransportStateNegotiating;
+		_gnomadShowCursorInDirectTouchOverride = NO;
 		// A sane portrait default so a phone-mode session started without
-		// the launcher ever calling -setModebiRequestedPhoneDisplaySize:
+		// the launcher ever calling -setGnomadRequestedPhoneDisplaySize:
 		// still requests something valid, never CGSizeZero or a landscape
-		// size (matches NotDeskPortraitPreset.balanced in ModebiCore).
-		_modebiRequestedPhoneDisplaySize = CGSizeMake(720, 1560);
+		// size (matches NotDeskPortraitPreset.balanced in GnomadCore).
+		_gnomadRequestedPhoneDisplaySize = CGSizeMake(720, 1560);
 	}
 
 	return self;
@@ -192,7 +192,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[_session_scrollview setAlwaysBounceVertical:NO];
 	[_session_scrollview setBounces:NO];
 
-	// -supportedInterfaceOrientations already reflects _modebiPhoneDisplayEnabled
+	// -supportedInterfaceOrientations already reflects _gnomadPhoneDisplayEnabled
 	// by the time viewDidLoad runs (the launcher sets it before this view
 	// controller's owning UINavigationController is even allocated), so this
 	// is defensive/documented-pattern insurance per Apple's guidance, not a
@@ -204,7 +204,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	[super viewDidLayoutSubviews];
 
-	CGRect viewportFrame = [self modebiViewerFrame];
+	CGRect viewportFrame = [self gnomadViewerFrame];
 	[_session_scrollview setFrame:viewportFrame];
 
 	CGSize viewportSize = [_session_scrollview bounds].size;
@@ -220,9 +220,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 }
 
 // Not-Desk requests a fixed *portrait* virtual display (NotDeskPortraitPreset
-// in ModebiCore); letting the device physically rotate to landscape during
+// in GnomadCore); letting the device physically rotate to landscape during
 // that session wouldn't rotate the remote Ubuntu desktop (see
-// -modebiRequestPhoneDisplaySize:/-modebiPhonePixelsForViewSize: -- the
+// -gnomadRequestPhoneDisplaySize:/-gnomadPhonePixelsForViewSize: -- the
 // retained request never swaps width/height), it would just letterbox the
 // fixed-portrait content inside a landscape-shaped local viewport for no
 // benefit. Ordinary Desktop RDP keeps the app's full Info.plist-declared
@@ -231,14 +231,14 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 // KNOWN LIMITATION (2026-10-22, confirmed live on-device): this does not
 // actually stop the device from rotating to landscape during a Not-Desk
 // session. The override is correctly placed (not shadowed by the (Private)
-// category below or by ModebiFreeRDPDiagnosticSessionViewController, which
+// category below or by GnomadFreeRDPDiagnosticSessionViewController, which
 // doesn't touch orientation), and the installed binary was confirmed
 // freshly built, so the root cause isn't yet understood -- see HANDOFF.md.
 // Left in place since it's the textbook-correct API and harmless either
 // way; do not assume it's providing the lock it describes.
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-	return _modebiPhoneDisplayEnabled ? UIInterfaceOrientationMaskPortrait
+	return _gnomadPhoneDisplayEnabled ? UIInterfaceOrientationMaskPortrait
 	                                   : UIInterfaceOrientationMaskAllButUpsideDown;
 }
 
@@ -255,33 +255,33 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
 	[super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
-#if MODEBI_LINUX_BRIDGE
+#if GNOMAD_LINUX_BRIDGE
 	// An in-flight contact's coordinates are meaningless once the remote
 	// bitmap's geometry is about to change under it.
-	[_session_view modebiCancelAllDirectContacts];
+	[_session_view gnomadCancelAllDirectContacts];
 #endif
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(modebiSendPendingMonitorLayout) object:nil];
-	if (_modebiPhoneDisplayEnabled)
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(gnomadSendPendingMonitorLayout) object:nil];
+	if (_gnomadPhoneDisplayEnabled)
 	{
-		_modebiPendingViewSize = size;
-		[self performSelector:@selector(modebiSendPendingMonitorLayout) withObject:nil afterDelay:0.3];
+		_gnomadPendingViewSize = size;
+		[self performSelector:@selector(gnomadSendPendingMonitorLayout) withObject:nil afterDelay:0.3];
 	}
 }
 
-- (void)modebiSendPendingMonitorLayout
+- (void)gnomadSendPendingMonitorLayout
 {
-	[self modebiRequestPhoneDisplaySize:_modebiPendingViewSize];
+	[self gnomadRequestPhoneDisplaySize:_gnomadPendingViewSize];
 }
 
-- (CGSize)modebiRequestedPhoneDisplaySize
+- (CGSize)gnomadRequestedPhoneDisplaySize
 {
-	return _modebiRequestedPhoneDisplaySize;
+	return _gnomadRequestedPhoneDisplaySize;
 }
 
-- (void)setModebiRequestedPhoneDisplaySize:(CGSize)size
+- (void)setGnomadRequestedPhoneDisplaySize:(CGSize)size
 {
 	// Defense in depth, independent of whatever validated the preset
-	// upstream (NotDeskPortraitPreset in ModebiCore): never let an invalid
+	// upstream (NotDeskPortraitPreset in GnomadCore): never let an invalid
 	// value -- not even/portrait/within the native bridge's 200...4096
 	// bound per side -- regress this to the old hard-coded fixed-landscape
 	// behavior.
@@ -289,14 +289,14 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	NSInteger height = (NSInteger)size.height;
 	BOOL valid = width >= 200 && width <= 4096 && height >= 200 && height <= 4096 &&
 	    width < height && (width % 2) == 0 && (height % 2) == 0;
-	_modebiRequestedPhoneDisplaySize = valid ? size : CGSizeMake(720, 1560);
+	_gnomadRequestedPhoneDisplaySize = valid ? size : CGSizeMake(720, 1560);
 }
 
-- (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize
+- (void)gnomadRequestPhoneDisplaySize:(CGSize)viewSize
 {
-	if (!_modebiPhoneDisplayEnabled)
+	if (!_gnomadPhoneDisplayEnabled)
 		return;
-#if MODEBI_LINUX_BRIDGE
+#if GNOMAD_LINUX_BRIDGE
 	if ([_session mfi]->connection_state != TSXConnectionConnected)
 		return;
 	// By the time this debounced call fires (0.3s after the rotation
@@ -305,7 +305,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// accurate than the transition callback's raw target size, and keeps
 	// this below the session toolbar / above the home indicator like every
 	// other sizing path in this file.
-	CGSize pixels = [self modebiPhonePixelsForViewSize:[self modebiViewerFrame].size];
+	CGSize pixels = [self gnomadPhonePixelsForViewSize:[self gnomadViewerFrame].size];
 	(void)ios_events_send([_session mfi], @{ @"type": @"monitor-layout",
 	    @"width": @((UINT32)pixels.width), @"height": @((UINT32)pixels.height) });
 #else
@@ -331,8 +331,8 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 - (void)viewWillAppear:(BOOL)animated
 {
 	[super viewWillAppear:animated];
-#if MODEBI_LINUX_BRIDGE
-	[_session mfi]->phone_display_enabled = _modebiPhoneDisplayEnabled;
+#if GNOMAD_LINUX_BRIDGE
+	[_session mfi]->phone_display_enabled = _gnomadPhoneDisplayEnabled;
 #endif
 
 	// remote screen always fit in device screen
@@ -375,7 +375,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[super viewWillDisappear:animated];
 	// Session teardown: never leave a held button or in-flight contact
 	// behind for whatever comes next.
-	[self modebiReleaseHeldInputForTransition];
+	[self gnomadReleaseHeldInputForTransition];
 
 	[[self navigationController] setNeedsStatusBarAppearanceUpdate];
 	[[self navigationController] setNavigationBarHidden:NO animated:animated];
@@ -394,7 +394,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (void)dealloc
 {
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(modebiSendPendingMonitorLayout) object:nil];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(gnomadSendPendingMonitorLayout) object:nil];
 	// remove any observers
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 
@@ -403,7 +403,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 	[_advanced_keyboard_view release];
 	[_keyboard_toolbar release];
-	[_modebiTouchTransportReason release];
+	[_gnomadTouchTransportReason release];
 	[_session release];
 	[super dealloc];
 }
@@ -631,9 +631,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	_last_session_viewport_size = CGSizeZero;
 	[self fitSessionViewToViewport];
 
-	// Modebi keeps this toolbar permanently hidden -- its Keyboard/Disconnect
+	// Gnomad keeps this toolbar permanently hidden -- its Keyboard/Disconnect
 	// buttons duplicate the GNOMAD Node's own controls, and letting it show
-	// steals TOOLBAR_HEIGHT from -modebiViewerFrame for no benefit.
+	// steals TOOLBAR_HEIGHT from -gnomadViewerFrame for no benefit.
 	[_session setToolbarVisible:NO];
 	[self showSessionToolbar:NO];
 }
@@ -659,7 +659,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	(void)session;
 	[_session_view setRemoteCursor:cursor];
-	[self modebiApplyCursorVisibilityPolicy];
+	[self gnomadApplyCursorVisibilityPolicy];
 
 	if (!_has_user_moved_cursor &&
 	    (!_has_cursor_view_position || CGPointEqualToPoint(_cursor_view_position, CGPointZero)))
@@ -682,7 +682,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	_cursor_view_position = viewPosition;
 	_has_cursor_view_position = YES;
 	[_session_view setRemoteCursorPosition:viewPosition];
-	[self modebiScrollCursorIntoViewIfNeeded];
+	[self gnomadScrollCursorIntoViewIfNeeded];
 }
 
 - (void)sessionDidHideRemoteCursor:(RDPSession *)session
@@ -695,7 +695,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 {
 	(void)session;
 	[_session_view setDefaultRemoteCursor];
-	[self modebiApplyCursorVisibilityPolicy];
+	[self gnomadApplyCursorVisibilityPolicy];
 }
 
 - (void)session:(RDPSession *)session didUpdateTouchTransport:(NSDictionary *)info
@@ -704,38 +704,38 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	NSString *state = [info objectForKey:@"state"];
 	if ([state isEqualToString:@"native"])
 	{
-		_modebiTouchTransportState = ModebiTouchTransportStateNative;
-		_modebiTouchTransportVersion = [[info objectForKey:@"version"] integerValue];
-		_modebiTouchTransportFeatures = [[info objectForKey:@"features"] integerValue];
-		[_modebiTouchTransportReason release];
-		_modebiTouchTransportReason = nil;
+		_gnomadTouchTransportState = GnomadTouchTransportStateNative;
+		_gnomadTouchTransportVersion = [[info objectForKey:@"version"] integerValue];
+		_gnomadTouchTransportFeatures = [[info objectForKey:@"features"] integerValue];
+		[_gnomadTouchTransportReason release];
+		_gnomadTouchTransportReason = nil;
 	}
 	else if ([state isEqualToString:@"fallback"])
 	{
-		_modebiTouchTransportState = ModebiTouchTransportStateFallback;
-		[_modebiTouchTransportReason release];
-		_modebiTouchTransportReason = [[info objectForKey:@"reason"] copy];
+		_gnomadTouchTransportState = GnomadTouchTransportStateFallback;
+		[_gnomadTouchTransportReason release];
+		_gnomadTouchTransportReason = [[info objectForKey:@"reason"] copy];
 	}
 	else if ([state isEqualToString:@"unavailable"])
 	{
-		_modebiTouchTransportState = ModebiTouchTransportStateUnavailable;
-		[_modebiTouchTransportReason release];
-		_modebiTouchTransportReason = [[info objectForKey:@"reason"] copy];
+		_gnomadTouchTransportState = GnomadTouchTransportStateUnavailable;
+		[_gnomadTouchTransportReason release];
+		_gnomadTouchTransportReason = [[info objectForKey:@"reason"] copy];
 	}
 	else
 	{
-		_modebiTouchTransportState = ModebiTouchTransportStateNegotiating;
-		[_modebiTouchTransportReason release];
-		_modebiTouchTransportReason = nil;
+		_gnomadTouchTransportState = GnomadTouchTransportStateNegotiating;
+		[_gnomadTouchTransportReason release];
+		_gnomadTouchTransportReason = nil;
 	}
 
 	// A transport transition mid-session (e.g. negotiating -> fallback right
 	// after connect) must hand off as cleanly as a manual mode switch: never
 	// leave a button/contact held by whichever path is being left.
-	[self modebiReleaseHeldInputForTransition];
-	[self modebiApplyInputModeGestureConfiguration];
-	[self modebiApplyCursorVisibilityPolicy];
-	[self modebiTouchTransportDidChange];
+	[self gnomadReleaseHeldInputForTransition];
+	[self gnomadApplyInputModeGestureConfiguration];
+	[self gnomadApplyCursorVisibilityPolicy];
+	[self gnomadTouchTransportDidChange];
 }
 
 - (void)session:(RDPSession *)session requestsAuthenticationWithParams:(NSMutableDictionary *)params
@@ -830,12 +830,12 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[alert addAction:[UIAlertAction actionWithTitle:@"Refuse connection"
 	                                          style:UIAlertActionStyleCancel
 	                                        handler:^(UIAlertAction *action) {
-		                                        ModebiCompleteCertificatePrompt(session, params, NO);
+		                                        GnomadCompleteCertificatePrompt(session, params, NO);
 		                                        }]];
 	[alert addAction:[UIAlertAction actionWithTitle:changed ? @"Trust replacement" : @"Trust certificate"
 	                                          style:UIAlertActionStyleDestructive
 	                                        handler:^(UIAlertAction *action) {
-		                                        ModebiCompleteCertificatePrompt(session, params, YES);
+		                                        GnomadCompleteCertificatePrompt(session, params, YES);
 		                                        }]];
 	// Refusal is the default, not a preselected trust action.
 	[self presentViewController:alert animated:YES completion:nil];
@@ -847,14 +847,14 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// the bottom safe area), not the full screen -- this method only runs
 	// when no explicit width/height was requested yet (see RDPSession.mm's
 	// -connect), which is before the first bitmap context exists, so
-	// -modebiViewerFrame's toolbar-visible assumption reflects whatever
+	// -gnomadViewerFrame's toolbar-visible assumption reflects whatever
 	// -viewDidLoad left it as rather than a live value; harmless here since
 	// the toolbar is TOOLBAR_HEIGHT (44pt) at most and this path only ever
 	// runs for ad-hoc/no-saved-size connects, not normal saved-profile ones.
-	if (_modebiPhoneDisplayEnabled)
-		return [self modebiPhonePixelsForViewSize:[self modebiViewerFrame].size];
+	if (_gnomadPhoneDisplayEnabled)
+		return [self gnomadPhonePixelsForViewSize:[self gnomadViewerFrame].size];
 	// set remote resolution that matches the on-screen viewport.
-	CGSize size = [self modebiViewerFrame].size;
+	CGSize size = [self gnomadViewerFrame].size;
 	UIScreen *screen = [[self view] window] ? [[[self view] window] screen] : [UIScreen mainScreen];
 	CGFloat scale =
 	    [screen respondsToSelector:@selector(nativeScale)] ? [screen nativeScale] : [screen scale];
@@ -877,9 +877,9 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	return size;
 }
 
-// Not-Desk portrait geometry: always request _modebiRequestedPhoneDisplaySize
+// Not-Desk portrait geometry: always request _gnomadRequestedPhoneDisplaySize
 // -- the validated size the launcher captured once from the user's chosen
-// Not-Desk portrait preset (ModebiCore's NotDeskPortraitPreset) -- while
+// Not-Desk portrait preset (GnomadCore's NotDeskPortraitPreset) -- while
 // phone-display mode is enabled, independent of the live device
 // viewport/orientation or anything the server later negotiates. This is a
 // per-host user setting (docs/not-desk-portrait-presets.md), not a
@@ -887,10 +887,10 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 // DesktopScaleFactor/DeviceScaleFactor stay at 100 in
 // ios_pre_connect/ios_send_monitor_layout -- do not compound a second DPI
 // hint here.
-- (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize
+- (CGSize)gnomadPhonePixelsForViewSize:(CGSize)viewSize
 {
 	(void)viewSize;
-	return _modebiRequestedPhoneDisplaySize;
+	return _gnomadRequestedPhoneDisplaySize;
 }
 
 #pragma mark - Keyboard Toolbar Handlers
@@ -1193,7 +1193,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (void)handleSingle3FingersTap:(UITapGestureRecognizer *)gesture
 {
-	// No-op: Modebi keeps the session toolbar permanently hidden (see
+	// No-op: Gnomad keeps the session toolbar permanently hidden (see
 	// -sessionBitmapContextWillChange:), so this vendor gesture must not be
 	// able to bring it back.
 }
@@ -1278,10 +1278,10 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 // Devices without a notch (e.g. iPad) have no top inset once the status bar
 // is hidden, so keep at least the system margin to the top edge. Shared by
-// -showSessionToolbar: (positions the toolbar itself) and -modebiViewerFrame
+// -showSessionToolbar: (positions the toolbar itself) and -gnomadViewerFrame
 // (positions the viewport below it) so the two can never disagree about
 // where the toolbar's top edge actually is.
-- (CGFloat)modebiTopSafeInset
+- (CGFloat)gnomadTopSafeInset
 {
 	CGFloat top = [[self view] safeAreaInsets].top;
 	return MAX(top, [self systemMinimumLayoutMargins].leading);
@@ -1291,13 +1291,13 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 // toolbar (the "gray overlay") when it's visible, and above the bottom
 // safe area (home indicator). Shared by -viewDidLayoutSubviews (so the
 // scrollview never renders content underneath the toolbar) and by
-// -sizeForFitScreenForSession:/-modebiPhonePixelsForViewSize: (so the
+// -sizeForFitScreenForSession:/-gnomadPhonePixelsForViewSize: (so the
 // requested remote framebuffer matches this region's aspect ratio, not the
 // full screen's).
-- (CGRect)modebiViewerFrame
+- (CGRect)gnomadViewerFrame
 {
 	UIEdgeInsets safe = [[self view] safeAreaInsets];
-	CGFloat y = [self modebiTopSafeInset] + (_session_toolbar_visible ? TOOLBAR_HEIGHT : 0.0);
+	CGFloat y = [self gnomadTopSafeInset] + (_session_toolbar_visible ? TOOLBAR_HEIGHT : 0.0);
 	CGRect bounds = [[self view] bounds];
 	CGFloat width = MAX(bounds.size.width - safe.left - safe.right, 0.0);
 	CGFloat height = MAX(bounds.size.height - y - safe.bottom, 0.0);
@@ -1314,10 +1314,10 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// the status bar / notch / Dynamic Island on modern devices (and side notch
 	// in landscape).
 	UIEdgeInsets safe = [[self view] safeAreaInsets];
-	CGFloat topInset = [self modebiTopSafeInset];
+	CGFloat topInset = [self gnomadTopSafeInset];
 	CGFloat toolbarWidth = [[self view] bounds].size.width - safe.left - safe.right;
 
-	// Flip first so -modebiViewerFrame (read inside the animation block
+	// Flip first so -gnomadViewerFrame (read inside the animation block
 	// below) already reflects the new state -- the viewport and the
 	// toolbar move together in the same animation instead of the viewport
 	// jumping before or after it.
@@ -1330,7 +1330,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		                 [_session_toolbar setFrame:CGRectMake(safe.left,
 		                                                       show ? topInset : -TOOLBAR_HEIGHT,
 		                                                       toolbarWidth, TOOLBAR_HEIGHT)];
-		                 [_session_scrollview setFrame:[self modebiViewerFrame]];
+		                 [_session_scrollview setFrame:[self gnomadViewerFrame]];
 	                 }
 	                 completion:^(BOOL finished) {
 		                 // The viewport's size just changed; re-fit rather than
@@ -1417,7 +1417,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[singleTapRecognizer setNumberOfTapsRequired:1];
 	[singleTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[singleTapRecognizer setDelegate:self];
-	_modebiSingleTapRecognizer = singleTapRecognizer;
+	_gnomadSingleTapRecognizer = singleTapRecognizer;
 
 	// Primary mouse/trackpad clicks do not reliably arrive as direct touch taps on iOS.
 	// Give indirect pointer primary-button clicks their own recognizer so a visible
@@ -1437,7 +1437,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[longPressRecognizer setMinimumPressDuration:0.45];
 	[longPressRecognizer setAllowableMovement:12.0];
 	[longPressRecognizer setDelegate:self];
-	_modebiLongPressRecognizer = longPressRecognizer;
+	_gnomadLongPressRecognizer = longPressRecognizer;
 
 	// One-finger movement behaves like a trackpad and moves the remote cursor relatively.
 	UIPanGestureRecognizer *mousePanRecognizer =
@@ -1446,7 +1446,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[mousePanRecognizer setMinimumNumberOfTouches:1];
 	[mousePanRecognizer setMaximumNumberOfTouches:1];
 	[mousePanRecognizer setDelegate:self];
-	_modebiMousePanRecognizer = mousePanRecognizer;
+	_gnomadMousePanRecognizer = mousePanRecognizer;
 
 	// A connected mouse/trackpad moves the remote cursor absolutely while hovering.
 	UIHoverGestureRecognizer *hoverRecognizer =
@@ -1477,7 +1477,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	            action:@selector(handleDoubleLongPress:)] autorelease];
 	[doubleLongPressRecognizer setNumberOfTouchesRequired:2];
 	[doubleLongPressRecognizer setMinimumPressDuration:0.5];
-	_modebiDoubleLongPressRecognizer = doubleLongPressRecognizer;
+	_gnomadDoubleLongPressRecognizer = doubleLongPressRecognizer;
 
 	// 3 finger, single tap gesture for showing/hiding the toolbar
 	UITapGestureRecognizer *single3FingersTapRecognizer = [[[UITapGestureRecognizer alloc]
@@ -1486,7 +1486,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[single3FingersTapRecognizer setNumberOfTapsRequired:1];
 	[single3FingersTapRecognizer setNumberOfTouchesRequired:3];
 	[singleTapRecognizer requireGestureRecognizerToFail:longPressRecognizer];
-	_modebiSingle3FingersTapRecognizer = single3FingersTapRecognizer;
+	_gnomadSingle3FingersTapRecognizer = single3FingersTapRecognizer;
 
 	// Quick two-finger tap also maps to a right-click -- the familiar
 	// trackpad convention, and a faster alternative to holding for
@@ -1502,12 +1502,12 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[twoFingerTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[twoFingerTapRecognizer setDelegate:self];
 	[twoFingerTapRecognizer requireGestureRecognizerToFail:doubleLongPressRecognizer];
-	_modebiTwoFingerTapRecognizer = twoFingerTapRecognizer;
+	_gnomadTwoFingerTapRecognizer = twoFingerTapRecognizer;
 
 	// The scrollview's own pan (local viewport drag) and pinch (local zoom)
 	// recognizers are Mouse Compatibility-only: Direct Touch must not reserve
 	// any finger count for local viewport control, so
-	// -modebiApplyInputModeGestureConfiguration fully disables both there on
+	// -gnomadApplyInputModeGestureConfiguration fully disables both there on
 	// the Linux-cross target. The native target links an external, unpatched
 	// FreeRDP without RDPEI -- RDPSessionView never forwards anything there
 	// regardless -- so it keeps the original two-finger pan/pinch
@@ -1515,55 +1515,55 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[[_session_scrollview panGestureRecognizer] setMinimumNumberOfTouches:2];
 
 	// Direct Touch's labeled absolute-mouse fallback: only engaged once
-	// -modebiApplyInputModeGestureConfiguration confirms Direct Touch is
+	// -gnomadApplyInputModeGestureConfiguration confirms Direct Touch is
 	// selected and RDPEI has decisively failed to negotiate. Direct-only so
 	// they never compete with the indirect-pointer recognizers above, and a
 	// single finger only -- additional concurrent fingers are silently
 	// ignored, matching the fallback's documented limits.
 	UITapGestureRecognizer *directFallbackTapRecognizer = [[[UITapGestureRecognizer alloc]
 	    initWithTarget:self
-	            action:@selector(modebiHandleDirectFallbackTap:)] autorelease];
+	            action:@selector(gnomadHandleDirectFallbackTap:)] autorelease];
 	[directFallbackTapRecognizer setNumberOfTapsRequired:1];
 	[directFallbackTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[directFallbackTapRecognizer setDelegate:self];
 	[directFallbackTapRecognizer setEnabled:NO];
-	_modebiDirectFallbackTapRecognizer = directFallbackTapRecognizer;
+	_gnomadDirectFallbackTapRecognizer = directFallbackTapRecognizer;
 
 	UIPanGestureRecognizer *directFallbackPanRecognizer = [[[UIPanGestureRecognizer alloc]
 	    initWithTarget:self
-	            action:@selector(modebiHandleDirectFallbackPan:)] autorelease];
+	            action:@selector(gnomadHandleDirectFallbackPan:)] autorelease];
 	[directFallbackPanRecognizer setMinimumNumberOfTouches:1];
 	[directFallbackPanRecognizer setMaximumNumberOfTouches:1];
 	[directFallbackPanRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[directFallbackPanRecognizer setDelegate:self];
 	[directFallbackPanRecognizer setEnabled:NO];
-	_modebiDirectFallbackPanRecognizer = directFallbackPanRecognizer;
+	_gnomadDirectFallbackPanRecognizer = directFallbackPanRecognizer;
 
 	UILongPressGestureRecognizer *directFallbackLongPressRecognizer = [[[UILongPressGestureRecognizer alloc]
 	    initWithTarget:self
-	            action:@selector(modebiHandleDirectFallbackLongPress:)] autorelease];
+	            action:@selector(gnomadHandleDirectFallbackLongPress:)] autorelease];
 	[directFallbackLongPressRecognizer setMinimumPressDuration:0.45];
 	[directFallbackLongPressRecognizer setAllowableMovement:12.0];
 	[directFallbackLongPressRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[directFallbackLongPressRecognizer setDelegate:self];
 	[directFallbackLongPressRecognizer setEnabled:NO];
-	_modebiDirectFallbackLongPressRecognizer = directFallbackLongPressRecognizer;
+	_gnomadDirectFallbackLongPressRecognizer = directFallbackLongPressRecognizer;
 	[directFallbackTapRecognizer requireGestureRecognizerToFail:directFallbackLongPressRecognizer];
 
 	// Same quick two-finger-tap-as-right-click convention as
 	// twoFingerTapRecognizer above, for Direct Touch's fallback instead of
 	// Mouse Compatibility -- only engaged once
-	// -modebiApplyInputModeGestureConfiguration confirms the fallback is
+	// -gnomadApplyInputModeGestureConfiguration confirms the fallback is
 	// active, same as the rest of this group.
 	UITapGestureRecognizer *directFallbackTwoFingerTapRecognizer = [[[UITapGestureRecognizer alloc]
 	    initWithTarget:self
-	            action:@selector(modebiHandleDirectFallbackTwoFingerTap:)] autorelease];
+	            action:@selector(gnomadHandleDirectFallbackTwoFingerTap:)] autorelease];
 	[directFallbackTwoFingerTapRecognizer setNumberOfTapsRequired:1];
 	[directFallbackTwoFingerTapRecognizer setNumberOfTouchesRequired:2];
 	[directFallbackTwoFingerTapRecognizer setAllowedTouchTypes:@[@(UITouchTypeDirect)]];
 	[directFallbackTwoFingerTapRecognizer setDelegate:self];
 	[directFallbackTwoFingerTapRecognizer setEnabled:NO];
-	_modebiDirectFallbackTwoFingerTapRecognizer = directFallbackTwoFingerTapRecognizer;
+	_gnomadDirectFallbackTwoFingerTapRecognizer = directFallbackTwoFingerTapRecognizer;
 
 	// add gestures to scroll view
 	[_session_scrollview addGestureRecognizer:singleTapRecognizer];
@@ -1586,53 +1586,53 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	    [[[UIPointerInteraction alloc] initWithDelegate:self] autorelease];
 	[_session_view addInteraction:pointerInteraction];
 
-	[self modebiApplyInputModeGestureConfiguration];
-	[self modebiApplyCursorVisibilityPolicy];
+	[self gnomadApplyInputModeGestureConfiguration];
+	[self gnomadApplyCursorVisibilityPolicy];
 }
 
-#pragma mark - Modebi input mode
+#pragma mark - Gnomad input mode
 
-- (void)setModebiInputMode:(ModebiInputMode)mode
+- (void)setGnomadInputMode:(GnomadInputMode)mode
 {
-	if (_modebiInputMode == mode)
+	if (_gnomadInputMode == mode)
 		return;
 
-	[self modebiReleaseHeldInputForTransition];
-	_modebiInputMode = mode;
-	[self modebiApplyInputModeGestureConfiguration];
-	[self modebiApplyCursorVisibilityPolicy];
-	[self modebiInputModeDidChange:mode];
+	[self gnomadReleaseHeldInputForTransition];
+	_gnomadInputMode = mode;
+	[self gnomadApplyInputModeGestureConfiguration];
+	[self gnomadApplyCursorVisibilityPolicy];
+	[self gnomadInputModeDidChange:mode];
 }
 
-- (void)setModebiShowCursorInDirectTouchOverride:(BOOL)override
+- (void)setGnomadShowCursorInDirectTouchOverride:(BOOL)override
 {
-	if (_modebiShowCursorInDirectTouchOverride == override)
+	if (_gnomadShowCursorInDirectTouchOverride == override)
 		return;
-	_modebiShowCursorInDirectTouchOverride = override;
-	[self modebiApplyCursorVisibilityPolicy];
+	_gnomadShowCursorInDirectTouchOverride = override;
+	[self gnomadApplyCursorVisibilityPolicy];
 }
 
-/// Default no-op; ModebiFreeRDPDiagnosticSessionViewController overrides
+/// Default no-op; GnomadFreeRDPDiagnosticSessionViewController overrides
 /// this to update its overlay label and forward the change to Swift.
-- (void)modebiInputModeDidChange:(ModebiInputMode)mode
+- (void)gnomadInputModeDidChange:(GnomadInputMode)mode
 {
 	(void)mode;
 }
 
-- (void)modebiTouchTransportDidChange
+- (void)gnomadTouchTransportDidChange
 {
 }
 
-- (BOOL)modebiShouldShowRemoteCursor
+- (BOOL)gnomadShouldShowRemoteCursor
 {
-	if (_modebiInputMode == ModebiInputModeMouseCompatibility)
+	if (_gnomadInputMode == GnomadInputModeMouseCompatibility)
 		return YES;
-	return _modebiShowCursorInDirectTouchOverride;
+	return _gnomadShowCursorInDirectTouchOverride;
 }
 
-- (void)modebiApplyCursorVisibilityPolicy
+- (void)gnomadApplyCursorVisibilityPolicy
 {
-	if ([self modebiShouldShowRemoteCursor])
+	if ([self gnomadShouldShowRemoteCursor])
 		[_session_view showRemoteCursor];
 	else
 		[_session_view hideRemoteCursor];
@@ -1644,11 +1644,11 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 /// pipe only sends once the session is connected) and jumping straight to
 /// fallback would flash mouse semantics for a channel that's about to come
 /// up native.
-- (BOOL)modebiDirectTouchFallbackActive
+- (BOOL)gnomadDirectTouchFallbackActive
 {
-	return (_modebiInputMode == ModebiInputModeDirectTouch) &&
-	    (_modebiTouchTransportState == ModebiTouchTransportStateFallback ||
-	     _modebiTouchTransportState == ModebiTouchTransportStateUnavailable);
+	return (_gnomadInputMode == GnomadInputModeDirectTouch) &&
+	    (_gnomadTouchTransportState == GnomadTouchTransportStateFallback ||
+	     _gnomadTouchTransportState == GnomadTouchTransportStateUnavailable);
 }
 
 /// Direct Touch sends every direct finger over RDPEI once native, or routes
@@ -1656,24 +1656,24 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 /// and must not let any local relative-pointer recognizer compete for the
 /// same contacts. Mouse Compatibility restores every legacy
 /// relative-pointer recognizer instead.
-- (void)modebiApplyInputModeGestureConfiguration
+- (void)gnomadApplyInputModeGestureConfiguration
 {
-	BOOL directTouch = (_modebiInputMode == ModebiInputModeDirectTouch);
-	BOOL fallbackActive = [self modebiDirectTouchFallbackActive];
+	BOOL directTouch = (_gnomadInputMode == GnomadInputModeDirectTouch);
+	BOOL fallbackActive = [self gnomadDirectTouchFallbackActive];
 
-	[_modebiSingleTapRecognizer setEnabled:!directTouch];
-	[_modebiLongPressRecognizer setEnabled:!directTouch];
-	[_modebiMousePanRecognizer setEnabled:!directTouch];
-	[_modebiDoubleLongPressRecognizer setEnabled:!directTouch];
-	[_modebiSingle3FingersTapRecognizer setEnabled:!directTouch];
-	[_modebiTwoFingerTapRecognizer setEnabled:!directTouch];
+	[_gnomadSingleTapRecognizer setEnabled:!directTouch];
+	[_gnomadLongPressRecognizer setEnabled:!directTouch];
+	[_gnomadMousePanRecognizer setEnabled:!directTouch];
+	[_gnomadDoubleLongPressRecognizer setEnabled:!directTouch];
+	[_gnomadSingle3FingersTapRecognizer setEnabled:!directTouch];
+	[_gnomadTwoFingerTapRecognizer setEnabled:!directTouch];
 
-	[_modebiDirectFallbackTapRecognizer setEnabled:fallbackActive];
-	[_modebiDirectFallbackPanRecognizer setEnabled:fallbackActive];
-	[_modebiDirectFallbackLongPressRecognizer setEnabled:fallbackActive];
-	[_modebiDirectFallbackTwoFingerTapRecognizer setEnabled:fallbackActive];
+	[_gnomadDirectFallbackTapRecognizer setEnabled:fallbackActive];
+	[_gnomadDirectFallbackPanRecognizer setEnabled:fallbackActive];
+	[_gnomadDirectFallbackLongPressRecognizer setEnabled:fallbackActive];
+	[_gnomadDirectFallbackTwoFingerTapRecognizer setEnabled:fallbackActive];
 
-#if MODEBI_LINUX_BRIDGE
+#if GNOMAD_LINUX_BRIDGE
 	[[_session_scrollview panGestureRecognizer] setEnabled:!directTouch];
 	[[_session_scrollview pinchGestureRecognizer] setEnabled:!directTouch];
 
@@ -1683,18 +1683,18 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	// Only actually forward over RDPEI once the channel is confirmed native
 	// -- while negotiating or on fallback, the view must stay quiet so the
 	// fallback recognizers above are the only thing moving the cursor.
-	[_session_view setModebiDirectTouchEnabled:(directTouch && _modebiTouchTransportState == ModebiTouchTransportStateNative)];
+	[_session_view setGnomadDirectTouchEnabled:(directTouch && _gnomadTouchTransportState == GnomadTouchTransportStateNative)];
 #endif
 }
 
-- (void)modebiHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture
+- (void)gnomadHandleDirectFallbackTap:(UITapGestureRecognizer *)gesture
 {
 	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
 	[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(YES)];
 	[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(NO)];
 }
 
-- (void)modebiHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture
+- (void)gnomadHandleDirectFallbackPan:(UIPanGestureRecognizer *)gesture
 {
 	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
 
@@ -1713,7 +1713,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	}
 }
 
-- (void)modebiHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture
+- (void)gnomadHandleDirectFallbackLongPress:(UILongPressGestureRecognizer *)gesture
 {
 	if ([gesture state] != UIGestureRecognizerStateBegan)
 		return;
@@ -1722,7 +1722,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(NO)];
 }
 
-- (void)modebiHandleDirectFallbackTwoFingerTap:(UITapGestureRecognizer *)gesture
+- (void)gnomadHandleDirectFallbackTwoFingerTap:(UITapGestureRecognizer *)gesture
 {
 	[self moveCursorToSessionViewPosition:[gesture locationInView:_session_view]];
 	[self sendMouseButtonEvent:GetRightMouseButtonClickEvent(YES)];
@@ -1732,15 +1732,15 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 /// Releases whatever the mode being left was holding down -- a mouse button
 /// from Mouse Compatibility, or native/fallback contacts from Direct Touch --
 /// so the next mode never inherits a stuck gesture.
-- (void)modebiReleaseHeldInputForTransition
+- (void)gnomadReleaseHeldInputForTransition
 {
 	if (_mouse_drag_active)
 		[self sendMouseButtonEvent:GetLeftMouseButtonClickEvent(NO)];
 	_mouse_drag_active = NO;
 	_mouse_pan_active = NO;
 	_long_press_active = NO;
-#if MODEBI_LINUX_BRIDGE
-	[_session_view modebiCancelAllDirectContacts];
+#if GNOMAD_LINUX_BRIDGE
+	[_session_view gnomadCancelAllDirectContacts];
 #endif
 }
 
@@ -1824,7 +1824,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_has_cursor_view_position = YES;
 		[_session_view setRemoteCursorPosition:_cursor_view_position];
 	}
-	[self modebiApplyCursorVisibilityPolicy];
+	[self gnomadApplyCursorVisibilityPolicy];
 
 	return _cursor_view_position;
 }
@@ -1833,7 +1833,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 // otherwise dragging the mouse toward an edge pushes the remote cursor clean off-screen
 // with no way to see where it went. Skipped while the scrollview is already being driven
 // by the user's own pan/inertia so this never fights that gesture.
-- (void)modebiScrollCursorIntoViewIfNeeded
+- (void)gnomadScrollCursorIntoViewIfNeeded
 {
 	CGFloat zoomScale = [_session_scrollview zoomScale];
 	if (zoomScale <= [_session_scrollview minimumZoomScale])
@@ -1891,7 +1891,7 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 	// Local prediction keeps the cursor responsive while the RDP event is in flight.
 	[_session_view setRemoteCursorPosition:position];
-	[self modebiScrollCursorIntoViewIfNeeded];
+	[self gnomadScrollCursorIntoViewIfNeeded];
 	[self handleMouseMoveForPosition:position];
 }
 
@@ -1904,8 +1904,8 @@ static void ModebiCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 	// Local prediction keeps the cursor responsive while the RDP event is in flight.
 	[_session_view setRemoteCursorPosition:position];
-	[self modebiScrollCursorIntoViewIfNeeded];
-	[self modebiApplyCursorVisibilityPolicy];
+	[self gnomadScrollCursorIntoViewIfNeeded];
+	[self gnomadApplyCursorVisibilityPolicy];
 	[self handleMouseMoveForPosition:position];
 }
 

@@ -1,6 +1,6 @@
 #[cfg(unix)]
-use modebid::dock_placement::{DockPlacementDefaultOutcome, DockPlacementDefaultService};
-use modebid::{
+use gnomadd::dock_placement::{DockPlacementDefaultOutcome, DockPlacementDefaultService};
+use gnomadd::{
     apps::default_application_dirs,
     pairing::{bind_control_socket, serve_control, PairingManager, SystemClock},
     router, AppState,
@@ -18,19 +18,23 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("modebid=info".parse()?),
+                .add_directive("gnomadd=info".parse()?),
         )
         .init();
 
-    let bind = env::var("MODEBID_BIND").unwrap_or_else(|_| "127.0.0.1:8765".to_string());
+    warn_legacy_environment();
+    #[cfg(target_os = "linux")]
+    migrate_legacy_state()?;
+
+    let bind = env::var("GNOMAD_BIND").unwrap_or_else(|_| "127.0.0.1:8765".to_string());
     let addr: SocketAddr = bind.parse()?;
     let home = home_dir().ok_or_else(|| anyhow::anyhow!("{HOME_VAR} is required"))?;
     let state_dir = state_dir(Some(&home))?;
-    let token_path = env::var_os("MODEBID_TOKEN_PATH")
+    let token_path = env::var_os("GNOMAD_TOKEN_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| state_dir.join("token.json"));
     let control_path = control_socket_path(&state_dir);
-    let public_url = resolve_public_url(addr, env::var("MODEBID_PUBLIC_URL").ok());
+    let public_url = resolve_public_url(addr, env::var("GNOMAD_PUBLIC_URL").ok());
 
     let pairing = Arc::new(PairingManager::new(
         token_path,
@@ -72,7 +76,7 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    tracing::info!(%addr, control_socket = %control_path.display(), "modebid listening");
+    tracing::info!(%addr, control_socket = %control_path.display(), "gnomadd listening");
     let result: anyhow::Result<()> = tokio::select! {
         result = async { axum::serve(listener, app).await } => result.map_err(Into::into),
         result = serve_control(control_listener, pairing) => result.map_err(Into::into),
@@ -81,6 +85,74 @@ async fn main() -> anyhow::Result<()> {
     #[cfg(unix)]
     let _ = std::fs::remove_file(control_path);
     result
+}
+
+fn warn_legacy_environment() {
+    const LEGACY: &[(&str, &str)] = &[
+        ("MODEBID_BIND", "GNOMAD_BIND"),
+        ("MODEBID_TOKEN_PATH", "GNOMAD_TOKEN_PATH"),
+        ("MODEBID_PUBLIC_URL", "GNOMAD_PUBLIC_URL"),
+        ("MODEBID_CONTROL_SOCKET", "GNOMAD_CONTROL_SOCKET"),
+        ("MODEBID_PHONE_GEOMETRY", "GNOMAD_PHONE_GEOMETRY"),
+        ("MODEBID_PROBE_SCRIPT", "GNOMAD_PROBE_SCRIPT"),
+    ];
+    for (old, new) in LEGACY {
+        if env::var_os(old).is_some() {
+            tracing::warn!(
+                legacy_variable = old,
+                replacement = new,
+                "legacy environment variable is ignored"
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn migrate_legacy_state() -> anyhow::Result<()> {
+    let base = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join(".local/state")));
+    let Some(base) = base else {
+        return Ok(());
+    };
+    let old = base.join("modebi");
+    let new = base.join("gnomad");
+    if new.exists() {
+        if old.exists() {
+            tracing::warn!(from = %old.display(), to = %new.display(), "legacy state directory left in place because GNOMAD state already exists");
+        }
+        return Ok(());
+    }
+    if !old.exists() {
+        return Ok(());
+    }
+    match std::fs::rename(&old, &new) {
+        Ok(()) => {
+            tracing::info!(from = %old.display(), to = %new.display(), "migrated legacy state directory")
+        }
+        Err(rename_error) => {
+            std::fs::create_dir_all(&new)?;
+            copy_tree(&old, &new)?;
+            std::fs::remove_dir_all(&old)?;
+            tracing::info!(from = %old.display(), to = %new.display(), %rename_error, "copied and removed legacy state directory across filesystems");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir_all(&target)?;
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -95,9 +167,9 @@ fn home_dir() -> Option<PathBuf> {
 #[cfg(unix)]
 fn state_dir(home: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
     if let Some(path) = env::var_os("XDG_STATE_HOME") {
-        return Ok(PathBuf::from(path).join("modebi"));
+        return Ok(PathBuf::from(path).join("gnomad"));
     }
-    home.map(|path| path.join(".local/state/modebi"))
+    home.map(|path| path.join(".local/state/gnomad"))
         .ok_or_else(|| anyhow::anyhow!("HOME or XDG_STATE_HOME is required"))
 }
 
@@ -129,7 +201,7 @@ fn resolve_public_url(addr: SocketAddr, env_override: Option<String>) -> Option<
 /// When bound to an unspecified address (e.g. `0.0.0.0`), there's no single
 /// "the" address to hand to the phone for pairing. Ask the OS which local
 /// interface it would route outbound traffic through instead of requiring a
-/// static `MODEBID_PUBLIC_URL`, which would go stale across DHCP renewals.
+/// static `GNOMAD_PUBLIC_URL`, which would go stale across DHCP renewals.
 /// This opens no connection; UDP `connect` only picks a local route.
 fn detect_lan_ipv4() -> Option<std::net::IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -184,19 +256,19 @@ mod tests {
 
 #[cfg(unix)]
 fn control_socket_path(state_dir: &std::path::Path) -> PathBuf {
-    if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
+    if let Some(path) = env::var_os("GNOMAD_CONTROL_SOCKET") {
         return PathBuf::from(path);
     }
     if let Some(path) = env::var_os("XDG_RUNTIME_DIR") {
-        return PathBuf::from(path).join("modebi/modebid.sock");
+        return PathBuf::from(path).join("gnomad/gnomadd.sock");
     }
-    state_dir.join("runtime/modebid.sock")
+    state_dir.join("runtime/gnomadd.sock")
 }
 
-/// `\\.\pipe\gnomad-<user>`. Must match `modebi-cli`'s `control_socket_path`.
+/// `\\.\pipe\gnomad-<user>`. Must match `gnomad-cli`'s `control_socket_path`.
 #[cfg(windows)]
 fn control_socket_path(_state_dir: &std::path::Path) -> PathBuf {
-    if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
+    if let Some(path) = env::var_os("GNOMAD_CONTROL_SOCKET") {
         return PathBuf::from(path);
     }
     let user: String = env::var("USERNAME")
@@ -211,4 +283,60 @@ fn control_socket_path(_state_dir: &std::path::Path) -> PathBuf {
         })
         .collect();
     PathBuf::from(format!(r"\\.\pipe\gnomad-{user}"))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod migration_tests {
+    use super::*;
+    use std::{ffi::OsString, sync::Mutex};
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct StateHomeGuard(Option<OsString>);
+    impl StateHomeGuard {
+        fn set(path: &std::path::Path) -> Self {
+            let previous = std::env::var_os("XDG_STATE_HOME");
+            std::env::set_var("XDG_STATE_HOME", path);
+            Self(previous)
+        }
+    }
+    impl Drop for StateHomeGuard {
+        fn drop(&mut self) {
+            if let Some(value) = self.0.take() {
+                std::env::set_var("XDG_STATE_HOME", value);
+            } else {
+                std::env::remove_var("XDG_STATE_HOME");
+            }
+        }
+    }
+
+    #[test]
+    fn old_only_state_is_moved() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let _state_home = StateHomeGuard::set(temp.path());
+        let old = temp.path().join("modebi");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("token.json"), "token").unwrap();
+        migrate_legacy_state().unwrap();
+        assert!(!old.exists());
+        assert_eq!(
+            std::fs::read(temp.path().join("gnomad/token.json")).unwrap(),
+            b"token"
+        );
+    }
+    #[test]
+    fn existing_new_state_is_untouched_and_old_is_left() {
+        let _lock = ENV_LOCK.lock().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let _state_home = StateHomeGuard::set(temp.path());
+        let old = temp.path().join("modebi");
+        let new = temp.path().join("gnomad");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("legacy"), "old").unwrap();
+        std::fs::create_dir(&new).unwrap();
+        std::fs::write(new.join("current"), "new").unwrap();
+        migrate_legacy_state().unwrap();
+        assert!(old.join("legacy").exists());
+        assert_eq!(std::fs::read(new.join("current")).unwrap(), b"new");
+    }
 }

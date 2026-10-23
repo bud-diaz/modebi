@@ -7,12 +7,13 @@ use ironrdp_pdu::input::fast_path::SynchronizeFlags;
 use ironrdp_server::{KeyboardEvent, MouseEvent, RdpServerInputHandler};
 use tracing::{debug, warn};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE,
-    MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-    MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
-    MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_CAPITAL, VK_NUMLOCK,
-    VK_SCROLL,
+    GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
+    MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_CAPITAL,
+    VK_NUMLOCK, VK_SCROLL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
@@ -44,8 +45,10 @@ impl SendInputHandler {
                 GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2),
             )
         };
-        let px = i64::from(self.output.left) + i64::from(x.min(self.output.width.saturating_sub(1)));
-        let py = i64::from(self.output.top) + i64::from(y.min(self.output.height.saturating_sub(1)));
+        let px =
+            i64::from(self.output.left) + i64::from(x.min(self.output.width.saturating_sub(1)));
+        let py =
+            i64::from(self.output.top) + i64::from(y.min(self.output.height.saturating_sub(1)));
         let nx = (px - i64::from(vx)) * 65535 / i64::from(vw - 1);
         let ny = (py - i64::from(vy)) * 65535 / i64::from(vh - 1);
         (nx as i32, ny as i32)
@@ -96,7 +99,8 @@ impl RdpServerInputHandler for SendInputHandler {
     fn keyboard(&mut self, event: KeyboardEvent) {
         debug!(?event, "keyboard");
         match event {
-            KeyboardEvent::Pressed { code, extended } | KeyboardEvent::Released { code, extended } => {
+            KeyboardEvent::Pressed { code, extended }
+            | KeyboardEvent::Released { code, extended } => {
                 let mut flags = KEYEVENTF_SCANCODE;
                 if extended {
                     flags |= KEYEVENTF_EXTENDEDKEY;
@@ -106,8 +110,12 @@ impl RdpServerInputHandler for SendInputHandler {
                 }
                 send(&[key(VIRTUAL_KEY(0), u16::from(code), flags)]);
             }
-            KeyboardEvent::UnicodePressed(ch) => send(&[key(VIRTUAL_KEY(0), ch, KEYEVENTF_UNICODE)]),
-            KeyboardEvent::UnicodeReleased(ch) => send(&[key(VIRTUAL_KEY(0), ch, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]),
+            KeyboardEvent::UnicodePressed(ch) => {
+                send(&[key(VIRTUAL_KEY(0), ch, KEYEVENTF_UNICODE)])
+            }
+            KeyboardEvent::UnicodeReleased(ch) => {
+                send(&[key(VIRTUAL_KEY(0), ch, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)])
+            }
             KeyboardEvent::Synchronize(flags) => {
                 // Align the PC's lock keys with the client's by tapping any that differ.
                 for (want, vk) in [
@@ -132,7 +140,12 @@ impl RdpServerInputHandler for SendInputHandler {
         match event {
             MouseEvent::Move { x, y } => {
                 let (nx, ny) = self.normalise(x, y);
-                send(&[mouse(nx, ny, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)]);
+                send(&[mouse(
+                    nx,
+                    ny,
+                    0,
+                    MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                )]);
             }
             MouseEvent::RelMove { x, y } => send(&[mouse(x, y, 0, MOUSEEVENTF_MOVE)]),
             MouseEvent::LeftPressed => send(&[mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN)]),

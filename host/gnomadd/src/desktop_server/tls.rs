@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use ironrdp_server::tokio_rustls::rustls;
-use ironrdp_server::tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use ironrdp_server::tokio_rustls::rustls::pki_types::{
+    CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer,
+};
 use ironrdp_server::tokio_rustls::TlsAcceptor;
 use sha2::{Digest as _, Sha256};
 
@@ -60,10 +62,13 @@ struct Generated {
 
 fn generate() -> Result<Generated> {
     // RSA to match what Windows' own RDP serves; FreeRDP clients expect it.
-    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).context("generating RSA key")?;
+    let key =
+        rcgen::KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).context("generating RSA key")?;
     let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "gnomad".to_owned());
     let mut params = rcgen::CertificateParams::new(vec![host.clone()])?;
-    params.distinguished_name.push(rcgen::DnType::CommonName, host);
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, host);
     let cert = params.self_signed(&key)?;
     Ok(Generated {
         cert_der: cert.der().to_vec(),

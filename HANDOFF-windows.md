@@ -1,26 +1,24 @@
 # GNOMAD for Windows: handoff
 
-This file covers the work to make a Windows PC, **including Windows Home**, a GNOMAD host. It continues a planning session from 2026-10-23 that ran in a Linux cloud container, which had no Windows machine. The next session runs on Bud's own Windows machine (Windows Home), with Claude Code working locally.
+This file tracks Windows host implementation and acceptance. Historical log entries below intentionally preserve the names and status reported at the time.
 
-Branch: `claude/gnomad-windows-support-7a0obw`. Keep Windows work on this branch until Bud says otherwise.
+## Current status
 
-The original plan is `docs/2026-10-23-gnomad-windows-host-plan.md`; this file supersedes it where they differ.
+- The Windows host implementation and Phase E/F packaging/docs work are present in this checkout; do not infer release or live-host acceptance from source files alone.
+- Windows execution gates remain: run `cargo test --workspace` on `windows-latest`, build and inspect the MSI with WiX, then install on Windows 11 Home in an interactive user session and verify the logon task, pairing, firewall scope/removal, and real phone connection.
+- No actual Windows installation, account/device action, or Windows runtime test was performed as part of this change. CI artifact creation is the first packaging verification; Windows Home and secure-desktop behaviors still need hands-on acceptance.
+- Installer model: x64 MSI in `%ProgramFiles%\\GNOMAD`, with Windows Installer custom actions registering/unregistering the per-user interactive `GNOMAD` logon Scheduled Task; `scripts/install.ps1` starts it and runs pairing. MSI adds one inbound TCP 8765/3390 rule restricted to Private/LocalSubnet and removes that firewall component on uninstall.
+- Installer release assets are expected from `bud-diaz/paper-packs` release `gnomad`: `gnomad-host-windows-x64.msi` and matching `.sha256`, plus `install.ps1`.
+- Public name GNOMAD. Windows supports mirror-mode desktop only; secure-desktop input/capture remains unsupported. Preserve the history below as historical evidence, not current proof.
 
-Read `README.md`, `docs/architecture.md` and `docs/host-compatibility-matrix.md` first. The main `HANDOFF.md` is the history of the Ubuntu/iOS work; it's large, so search it rather than reading all of it.
+## Windows acceptance gates
 
-## Status at handoff
+1. Windows 11 Home interactive test: install, `gnomad pair`, reboot/logon task restart, and persistent pairing.
+2. Confirm `/v1/capabilities` and phone pairing/desktop behavior against the installed release binaries.
+3. Confirm MSI uninstall removes the firewall rule and the per-user task is cleaned up; document any task cleanup required by the installer.
+4. Add a compatibility row only for observed platform/device behavior.
 
-- **Step 1 passed the gate (usable)** on 2026-10-23: NLA, the certificate gate, typing, rotation and reconnect work from the unmodified phone app. One-finger touch scrolling needed RDPEI; a prototype is in the spike and verified on this PC, but **not yet on the phone**.
-- **Step 2 parts A–E are done and pushed** (commit `2f46832`; A/B by Claude, C/D/E by Codex), merged to `main` via PR #6.
-- **Step 2 part F is done** (2026-10-23, this session): the spike is promoted into `host/modebid/src/desktop_server/`. `desktopServer` reports real status now, not a hardcoded `unsupported`. See the dated log entry below for the full account, including a real Unix-only bug fix and a real Send/`tokio::spawn` bug fix found along the way.
-- Bud approved the direction. Bud explicitly asked that **Windows Home is not left out**, which is why GNOMAD ships its own desktop server (see "Key decisions").
-- Verified by this session: `cargo test --workspace` and `python3 scripts/validate_structure.py` green on both potna (Linux) and the Windows laptop (via direct SSH access, not by asking Bud to run commands).
-- **Not yet verified: `desktopServer: supported` and a real iPhone connection against the new production listener.** Both require an interactive Windows desktop session, which this session's SSH access doesn't have (DXGI Desktop Duplication needs one; confirmed, not assumed -- see the log entry). Bud is the next step:
-  1. Run `modebid.exe` directly at his own desktop (not over SSH, and not through `cargo test`), `gnomad pair`, and check `/v1/capabilities` reports `desktopServer: supported`.
-  2. Point the phone at the new listener (port 3390, the generated credentials from `/v1/pair`) and re-run the Step 1 checks (click, type, touch, rotate, reconnect) against the real production code path, not the old spike binary.
-  3. Add the dated compatibility-matrix row only once that real device test happens.
-- Still ahead, out of scope for this pass per Bud's decision: Step 3 (iPhone app awareness of `desktopServer`/credentials, built on potna) and Step 4 (packaging/CI/docs, which also has two "Bud to confirm" open decisions: the firewall rule and code signing).
-
+## Log
 ## Why this is feasible
 
 - **The iPhone app already speaks RDP**, Windows' native remote-desktop protocol. It uses FreeRDP with NLA, `HostProfile.rdpPort` defaults to 3389, and the user can change the port.

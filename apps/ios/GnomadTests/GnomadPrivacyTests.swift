@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ModebiUI
+@testable import GnomadUI
 
 @MainActor private final class FakeAuthentication: GnomadAuthenticating {
   var available = true

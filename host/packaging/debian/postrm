@@ -9,16 +9,16 @@ set -e
 case "$1" in
   remove|purge)
     if command -v systemctl >/dev/null 2>&1; then
-      systemctl --global disable modebid.service >/dev/null 2>&1 || true
+      systemctl --global disable gnomad.service >/dev/null 2>&1 || true
     fi
     ;;
 esac
 
 case "$1" in
   purge)
-    rm -f /etc/modebi/modebid.env
-    rmdir /etc/modebi 2>/dev/null || true
-    rm -f /etc/dconf/db/local.d/01-modebi
+    rm -f /etc/gnomad/gnomad.env
+    rmdir /etc/gnomad 2>/dev/null || true
+    rm -f /etc/dconf/db/local.d/01-gnomad
     if command -v dconf >/dev/null 2>&1; then
       dconf update >/dev/null 2>&1 || true
     fi

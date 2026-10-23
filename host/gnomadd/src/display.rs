@@ -217,7 +217,7 @@ impl DisplayService {
             .unwrap_or_else(|| PathBuf::from("/nonexistent"));
         Self::new(
             Arc::new(GnomeDisplayBackend::detect()),
-            base.join("modebi/display-restore.json"),
+            base.join("gnomad/display-restore.json"),
         )
     }
     pub fn pending_recovery(&self) -> bool {

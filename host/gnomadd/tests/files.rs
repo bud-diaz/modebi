@@ -3,7 +3,7 @@ use axum::{
     http::{Request, StatusCode},
     Router,
 };
-use modebid::{
+use gnomadd::{
     files::MAX_TEXT_BYTES,
     pairing::{PairingManager, SystemClock},
     router, AppState,

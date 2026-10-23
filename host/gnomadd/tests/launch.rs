@@ -4,7 +4,7 @@ use axum::{
     http::{Request, StatusCode},
     Router,
 };
-use modebid::{
+use gnomadd::{
     apps::DesktopApp,
     launch::{LaunchBackend, LaunchBackendError, LaunchService, LaunchSupport},
     pairing::{PairingManager, SystemClock},

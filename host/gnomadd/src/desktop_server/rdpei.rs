@@ -86,7 +86,12 @@ impl<'a> Reader<'a> {
     }
 
     fn le_u32(&mut self) -> Result<u32, DecodeError> {
-        Ok(u32::from_le_bytes([self.u8()?, self.u8()?, self.u8()?, self.u8()?]))
+        Ok(u32::from_le_bytes([
+            self.u8()?,
+            self.u8()?,
+            self.u8()?,
+            self.u8()?,
+        ]))
     }
 
     /// Appends `extra` big-endian bytes to `value`.
@@ -267,7 +272,10 @@ mod tests {
         let neg = v < 0;
         let m = v.unsigned_abs();
         assert!(m <= 0x1FFF_FFFF);
-        let extra = [0x1F, 0x1FFF, 0x1F_FFFF].iter().take_while(|&&max| m > max).count() as u32;
+        let extra = [0x1F, 0x1FFF, 0x1F_FFFF]
+            .iter()
+            .take_while(|&&max| m > max)
+            .count() as u32;
         let sign = if neg { 0x20 } else { 0 };
         out.push(((extra as u8) << 6) | sign | ((m >> (8 * extra)) as u8 & 0x1F));
         for i in (0..extra).rev() {
@@ -322,11 +330,29 @@ mod tests {
 
     #[test]
     fn decodes_multi_frame_multi_contact_with_negatives_and_large_values() {
-        let a = Contact { id: 0, x: -5, y: 70_000, flags: CONTACT_FLAG_UPDATE | CONTACT_FLAG_INRANGE | CONTACT_FLAG_INCONTACT };
-        let b = Contact { id: 1, x: 1919, y: 0, flags: CONTACT_FLAG_UP };
-        let c = Contact { id: 0, x: 3, y: -300, flags: CONTACT_FLAG_UP | CONTACT_FLAG_CANCELED };
+        let a = Contact {
+            id: 0,
+            x: -5,
+            y: 70_000,
+            flags: CONTACT_FLAG_UPDATE | CONTACT_FLAG_INRANGE | CONTACT_FLAG_INCONTACT,
+        };
+        let b = Contact {
+            id: 1,
+            x: 1919,
+            y: 0,
+            flags: CONTACT_FLAG_UP,
+        };
+        let c = Contact {
+            id: 0,
+            x: 3,
+            y: -300,
+            flags: CONTACT_FLAG_UP | CONTACT_FLAG_CANCELED,
+        };
         let pdu = touch_pdu(&[&[a, b], &[c]]);
-        assert_eq!(decode(&pdu), Ok(ClientPdu::Touch(vec![vec![a, b], vec![c]])));
+        assert_eq!(
+            decode(&pdu),
+            Ok(ClientPdu::Touch(vec![vec![a, b], vec![c]]))
+        );
     }
 
     #[test]
@@ -340,8 +366,18 @@ mod tests {
         let len = pdu.len() as u32;
         pdu[2..6].copy_from_slice(&len.to_le_bytes());
         let got = decode(&pdu).unwrap();
-        let ClientPdu::Touch(frames) = got else { panic!("not touch: {got:?}") };
-        assert_eq!(frames[0][0], Contact { id: 7, x: 10, y: 20, flags: 0x19 });
+        let ClientPdu::Touch(frames) = got else {
+            panic!("not touch: {got:?}")
+        };
+        assert_eq!(
+            frames[0][0],
+            Contact {
+                id: 7,
+                x: 10,
+                y: 20,
+                flags: 0x19
+            }
+        );
     }
 
     #[test]
@@ -352,7 +388,11 @@ mod tests {
         pdu.extend(10u16.to_le_bytes());
         assert_eq!(
             decode(&pdu),
-            Ok(ClientPdu::Ready { flags: 1, protocol_version: 0x0002_0000, max_touch_contacts: 10 })
+            Ok(ClientPdu::Ready {
+                flags: 1,
+                protocol_version: 0x0002_0000,
+                max_touch_contacts: 10
+            })
         );
     }
 
@@ -366,6 +406,9 @@ mod tests {
     #[test]
     fn encodes_sc_ready() {
         let bytes = ironrdp_core::encode_vec(&ScReady).unwrap();
-        assert_eq!(bytes, [0x01, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00]);
+        assert_eq!(
+            bytes,
+            [0x01, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00]
+        );
     }
 }

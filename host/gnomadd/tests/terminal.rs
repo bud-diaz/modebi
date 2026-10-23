@@ -5,7 +5,7 @@ use axum::{
 };
 #[cfg(unix)]
 use futures_util::{SinkExt, StreamExt};
-use modebid::{
+use gnomadd::{
     pairing::{PairingManager, SystemClock},
     router,
     terminal::{TerminalError, TerminalManager},

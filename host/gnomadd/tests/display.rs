@@ -6,7 +6,7 @@ use axum::{
     http::{Request, StatusCode},
     Router,
 };
-use modebid::{
+use gnomadd::{
     display::{DisplayBackend, DisplayError, DisplayService, DisplaySupport},
     pairing::{PairingManager, SystemClock},
     router, AppState,

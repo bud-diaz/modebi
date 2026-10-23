@@ -22,7 +22,7 @@ pub const PHONE_WIDTH: u32 = 3840;
 pub const PHONE_HEIGHT: u32 = 2160;
 pub const PHONE_SCALE: f64 = 3.75;
 
-const DEFAULT_PROBE_SCRIPT: &str = "/usr/share/modebi/probe-display-topology.py";
+const DEFAULT_PROBE_SCRIPT: &str = "/usr/share/gnomad/probe-display-topology.py";
 const PYTHON: &str = "/usr/bin/python3";
 const GDCTL: &str = "/usr/bin/gdctl";
 
@@ -39,7 +39,7 @@ pub enum GeometryMode {
 impl GeometryMode {
     /// Unrecognized/unset values are `Off`, never `Apply` -- fail safe on typos.
     fn from_env() -> Self {
-        match env::var("MODEBID_PHONE_GEOMETRY").as_deref() {
+        match env::var("GNOMAD_PHONE_GEOMETRY").as_deref() {
             Ok("verify-only") => Self::VerifyOnly,
             Ok("apply") => Self::Apply,
             _ => Self::Off,
@@ -223,7 +223,7 @@ pub struct GdctlGeometryBackend {
 }
 impl GdctlGeometryBackend {
     pub fn detect() -> Self {
-        let probe_script = env::var_os("MODEBID_PROBE_SCRIPT")
+        let probe_script = env::var_os("GNOMAD_PROBE_SCRIPT")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_PROBE_SCRIPT));
         Self { probe_script }
@@ -305,7 +305,7 @@ impl GeometryService {
         Self::new(
             Arc::new(GdctlGeometryBackend::detect()),
             GeometryMode::from_env(),
-            base.join("modebi/geometry-apply.log"),
+            base.join("gnomad/geometry-apply.log"),
             Duration::from_millis(750),
             Duration::from_secs(20),
         )

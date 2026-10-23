@@ -4,11 +4,11 @@ import plistlib
 
 ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "apps/ios"
-UI = IOS / "ModebiUI/Sources/ModebiUI"
+UI = IOS / "GnomadUI/Sources/GnomadUI"
 
 
 def test_both_shipped_app_plists_describe_face_id():
-    for path in (IOS / "Modebi/Info.plist", IOS / "ModebiLinuxApp/Info-overrides.plist"):
+    for path in (IOS / "Gnomad/Info.plist", IOS / "GnomadLinuxApp/Info-overrides.plist"):
         data = plistlib.loads(path.read_bytes())
         assert data["NSFaceIDUsageDescription"] == "Use Face ID to unlock GNOMAD and protect saved machine details."
 

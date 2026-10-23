@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ModebiUI
+@testable import GnomadUI
 
 struct GnomadPresentationTests {
   @Test func aboutVersionShowsMarketingVersionOnly() {

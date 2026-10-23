@@ -1,4 +1,7 @@
-Package: modebi-host
+Package: gnomad-host
+Replaces: modebi-host
+Conflicts: modebi-host
+Provides: modebi-host
 Version: 0.1.0
 Section: net
 Priority: optional
@@ -6,9 +9,8 @@ Architecture: amd64
 Maintainer: Paperweight Systems LLC <rollingwoodsmedia@gmail.com>
 Depends: libc6
 Description: GNOMAD host companion daemon and pairing CLI
- modebid remains the local-first companion API for the GNOMAD iOS client.
- The gnomad pair command prints a one-time pairing code; modebi pair is
- retained as a compatibility alias. Both CLIs use the same modebid socket.
+ gnomadd provides the local-first companion API for the GNOMAD iOS client.
+ The gnomad pair command prints a one-time pairing code.
  The bearer-token-authenticated HTTP API uses the packaged LAN bind setting
  (0.0.0.0:8765); local development defaults to loopback. Installation does
  not expose raw RDP or open a firewall.

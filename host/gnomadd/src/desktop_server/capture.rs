@@ -22,11 +22,13 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput1, IDXGIOutputDuplication,
-    IDXGIResource, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
-    DXGI_OUTDUPL_MOVE_RECT,
+    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput1,
+    IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT,
+    DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_MOVE_RECT,
 };
-use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
 
 #[derive(Clone, Debug)]
 pub struct OutputInfo {
@@ -40,7 +42,9 @@ pub struct OutputInfo {
 
 pub fn make_process_dpi_aware() {
     // SAFETY: plain Win32 call with a constant argument.
-    if let Err(e) = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } {
+    if let Err(e) =
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }
+    {
         warn!(%e, "SetProcessDpiAwarenessContext failed; coordinates may be DPI-scaled");
     }
 }
@@ -76,7 +80,11 @@ fn output_info(output: &IDXGIOutput) -> anyhow::Result<OutputInfo> {
     // SAFETY: GetDesc fills a plain struct.
     let desc = unsafe { output.GetDesc()? };
     let r = desc.DesktopCoordinates;
-    let len = desc.DeviceName.iter().position(|&c| c == 0).unwrap_or(desc.DeviceName.len());
+    let len = desc
+        .DeviceName
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(desc.DeviceName.len());
     Ok(OutputInfo {
         name: String::from_utf16_lossy(&desc.DeviceName[..len]),
         left: r.left,
@@ -143,7 +151,10 @@ impl Duplicator {
             MipLevels: 1,
             ArraySize: 1,
             Format: desc.Format,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_STAGING,
             BindFlags: 0,
             CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
@@ -201,7 +212,9 @@ pub fn spawn(initial: OutputInfo, tx: mpsc::Sender<DisplayUpdate>, session_start
                 }
                 match run(dup, &tx, session_start, &mut first_frame_logged) {
                     Ok(Exit::ClientGone) => break,
-                    Ok(Exit::AccessLost) => info!("duplication access lost (desktop switch or mode change); recreating"),
+                    Ok(Exit::AccessLost) => {
+                        info!("duplication access lost (desktop switch or mode change); recreating")
+                    }
                     Err(e) => {
                         warn!("capture error, recreating: {e:#}");
                         std::thread::sleep(Duration::from_millis(200));
@@ -248,7 +261,9 @@ fn run(
             if info.LastPresentTime == 0 && !need_full {
                 return Ok(Vec::new());
             }
-            let resource = resource.as_ref().ok_or_else(|| anyhow!("frame without resource"))?;
+            let resource = resource
+                .as_ref()
+                .ok_or_else(|| anyhow!("frame without resource"))?;
             let texture: ID3D11Texture2D = resource.cast()?;
 
             let rects = if need_full {
@@ -265,12 +280,22 @@ fn run(
             unsafe { d.context.CopyResource(&staging, &texture) };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             // SAFETY: staging texture was created with CPU read access.
-            unsafe { d.context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
+            unsafe {
+                d.context
+                    .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?
+            };
             let pitch = mapped.RowPitch as usize;
             // SAFETY: Map returned a pointer valid for RowPitch * height bytes until Unmap.
-            let frame =
-                unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, pitch * usize::from(d.info.height)) };
-            let updates = rects.iter().filter_map(|r| copy_rect(frame, pitch, r)).collect();
+            let frame = unsafe {
+                std::slice::from_raw_parts(
+                    mapped.pData as *const u8,
+                    pitch * usize::from(d.info.height),
+                )
+            };
+            let updates = rects
+                .iter()
+                .filter_map(|r| copy_rect(frame, pitch, r))
+                .collect();
             // SAFETY: matches the Map above.
             unsafe { d.context.Unmap(&staging, 0) };
             Ok(updates)
@@ -330,7 +355,10 @@ fn frame_rects(
         return Ok(Vec::new());
     }
     dirty.resize(buf / size_of::<RECT>() + 1, RECT::default());
-    moves.resize(buf / size_of::<DXGI_OUTDUPL_MOVE_RECT>() + 1, DXGI_OUTDUPL_MOVE_RECT::default());
+    moves.resize(
+        buf / size_of::<DXGI_OUTDUPL_MOVE_RECT>() + 1,
+        DXGI_OUTDUPL_MOVE_RECT::default(),
+    );
 
     let mut out = Vec::new();
     let mut used = 0u32;
@@ -347,7 +375,11 @@ fn frame_rects(
 
     // SAFETY: as above.
     unsafe {
-        dup.GetFrameDirtyRects((dirty.len() * size_of::<RECT>()) as u32, dirty.as_mut_ptr(), &mut used)?;
+        dup.GetFrameDirtyRects(
+            (dirty.len() * size_of::<RECT>()) as u32,
+            dirty.as_mut_ptr(),
+            &mut used,
+        )?;
     }
     let n = used as usize / size_of::<RECT>();
     out.extend_from_slice(&dirty[..n]);

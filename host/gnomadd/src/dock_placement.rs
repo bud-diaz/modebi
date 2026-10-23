@@ -4,7 +4,7 @@
 //! freshly logged-in session, and never again afterward. GNOME Shell can't
 //! see a newly installed extension until the next login (see
 //! `docs/dock-relative-placement.md`), so this is designed to be called
-//! once at every `modebid` startup: it's a cheap no-op once a marker file
+//! once at every `gnomadd` startup: it's a cheap no-op once a marker file
 //! confirms the one real attempt has already happened, and a cheap no-op
 //! while the extension still isn't visible yet (no marker written in that
 //! case, so a later login/startup gets another chance). Once we've acted
@@ -100,7 +100,7 @@ impl DockPlacementDefaultService<GnomeDockPlacementBackend> {
             .unwrap_or_else(|| PathBuf::from("/nonexistent"));
         Self::new(
             GnomeDockPlacementBackend::detect(),
-            base.join("modebi/dock-placement-default-applied"),
+            base.join("gnomad/dock-placement-default-applied"),
         )
     }
 }

@@ -18,20 +18,20 @@
 /// Which input transport the live session should prefer. Direct Touch is the
 /// default everywhere; Mouse Compatibility is the explicit opt-in that keeps
 /// the legacy relative-pointer gesture recognizers active instead.
-typedef NS_ENUM(NSInteger, ModebiInputMode) {
-	ModebiInputModeDirectTouch,
-	ModebiInputModeMouseCompatibility,
+typedef NS_ENUM(NSInteger, GnomadInputMode) {
+	GnomadInputModeDirectTouch,
+	GnomadInputModeMouseCompatibility,
 };
 
 /// What the negotiated session actually offers for direct-finger input, as
 /// reported by the native bridge (see RDPSession's
 /// -session:didUpdateTouchTransport:). Session state, not a static
-/// capability -- always starts at ModebiTouchTransportStateNegotiating.
-typedef NS_ENUM(NSInteger, ModebiTouchTransportState) {
-	ModebiTouchTransportStateNegotiating,
-	ModebiTouchTransportStateNative,
-	ModebiTouchTransportStateFallback,
-	ModebiTouchTransportStateUnavailable,
+/// capability -- always starts at GnomadTouchTransportStateNegotiating.
+typedef NS_ENUM(NSInteger, GnomadTouchTransportState) {
+	GnomadTouchTransportStateNegotiating,
+	GnomadTouchTransportStateNative,
+	GnomadTouchTransportStateFallback,
+	GnomadTouchTransportStateUnavailable,
 };
 
 @interface RDPSessionViewController
@@ -78,53 +78,53 @@ typedef NS_ENUM(NSInteger, ModebiTouchTransportState) {
 	BOOL _long_press_active;
 	BOOL _mouse_drag_active;
 	BOOL _pointer_is_indirect;
-	BOOL _modebiPhoneDisplayEnabled;
-	CGSize _modebiPendingViewSize;
-	CGSize _modebiRequestedPhoneDisplaySize;
-	ModebiInputMode _modebiInputMode;
-	ModebiTouchTransportState _modebiTouchTransportState;
-	NSInteger _modebiTouchTransportVersion;
-	NSInteger _modebiTouchTransportFeatures;
-	NSString *_modebiTouchTransportReason;
-	BOOL _modebiShowCursorInDirectTouchOverride;
+	BOOL _gnomadPhoneDisplayEnabled;
+	CGSize _gnomadPendingViewSize;
+	CGSize _gnomadRequestedPhoneDisplaySize;
+	GnomadInputMode _gnomadInputMode;
+	GnomadTouchTransportState _gnomadTouchTransportState;
+	NSInteger _gnomadTouchTransportVersion;
+	NSInteger _gnomadTouchTransportFeatures;
+	NSString *_gnomadTouchTransportReason;
+	BOOL _gnomadShowCursorInDirectTouchOverride;
 }
 
 - (id)initWithNibName:(NSString *)nibNameOrNil
                bundle:(NSBundle *)nibBundleOrNil
               session:(RDPSession *)session;
 
-@property (nonatomic, assign) BOOL modebiPhoneDisplayEnabled;
+@property (nonatomic, assign) BOOL gnomadPhoneDisplayEnabled;
 /// The validated phone-mode request, set once by the launcher
-/// (`ModebiFreeRDPLauncher`) right before presentation, from the user's
+/// (`GnomadFreeRDPLauncher`) right before presentation, from the user's
 /// chosen Not-Desk portrait preset -- the single source of truth
-/// `-sizeForFitScreenForSession:`/`-modebiRequestPhoneDisplaySize:` reuse
+/// `-sizeForFitScreenForSession:`/`-gnomadRequestPhoneDisplaySize:` reuse
 /// for this whole session, regardless of live view size or whatever the
 /// server later negotiates, so a rotation can never drift from the chosen
 /// preset. Setting an invalid value (not even/portrait/200...4096 per side)
 /// falls back to a safe portrait default instead of silently keeping a
 /// landscape size.
-@property (nonatomic, assign) CGSize modebiRequestedPhoneDisplaySize;
-- (void)modebiRequestPhoneDisplaySize:(CGSize)viewSize;
+@property (nonatomic, assign) CGSize gnomadRequestedPhoneDisplaySize;
+- (void)gnomadRequestPhoneDisplaySize:(CGSize)viewSize;
 
-/// The live input mode. Defaults to ModebiInputModeDirectTouch. Setting this
+/// The live input mode. Defaults to GnomadInputModeDirectTouch. Setting this
 /// releases any mouse button/native contact held by the mode being left,
 /// re-applies gesture-recognizer and cursor-visibility policy for the new
 /// mode, and -- in Direct Touch -- updates the session view's forwarding
 /// flag. Safe to call whether or not a session is connected yet.
-@property (nonatomic, assign) ModebiInputMode modebiInputMode;
+@property (nonatomic, assign) GnomadInputMode gnomadInputMode;
 /// Debug/compatibility override: shows the server cursor even while in
 /// Direct Touch mode. Off by default -- Direct Touch never draws a cursor or
 /// an artificial finger marker on its own.
-@property (nonatomic, assign) BOOL modebiShowCursorInDirectTouchOverride;
-@property (nonatomic, readonly) ModebiTouchTransportState modebiTouchTransportState;
-@property (nonatomic, readonly) NSInteger modebiTouchTransportVersion;
-@property (nonatomic, readonly) NSInteger modebiTouchTransportFeatures;
-@property (nonatomic, readonly, nullable) NSString *modebiTouchTransportReason;
+@property (nonatomic, assign) BOOL gnomadShowCursorInDirectTouchOverride;
+@property (nonatomic, readonly) GnomadTouchTransportState gnomadTouchTransportState;
+@property (nonatomic, readonly) NSInteger gnomadTouchTransportVersion;
+@property (nonatomic, readonly) NSInteger gnomadTouchTransportFeatures;
+@property (nonatomic, readonly, nullable) NSString *gnomadTouchTransportReason;
 
 /// Hook for subclasses (the live overlay) to react to a mode or transport
 /// change -- e.g. updating a status label or forwarding it to Swift. Default
 /// implementation does nothing.
-- (void)modebiInputModeDidChange:(ModebiInputMode)mode;
-- (void)modebiTouchTransportDidChange;
+- (void)gnomadInputModeDidChange:(GnomadInputMode)mode;
+- (void)gnomadTouchTransportDidChange;
 
 @end

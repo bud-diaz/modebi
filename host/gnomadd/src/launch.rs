@@ -61,11 +61,11 @@ impl GtkLaunchBackend {
             LaunchSupport::Unsupported("gtk-launch was not found in PATH".to_string())
         } else if !has_display {
             LaunchSupport::Unsupported(
-                "modebid is not running with DISPLAY or WAYLAND_DISPLAY".to_string(),
+                "gnomadd is not running with DISPLAY or WAYLAND_DISPLAY".to_string(),
             )
         } else if !has_session_bus {
             LaunchSupport::Unsupported(
-                "modebid is not running with DBUS_SESSION_BUS_ADDRESS".to_string(),
+                "gnomadd is not running with DBUS_SESSION_BUS_ADDRESS".to_string(),
             )
         } else {
             LaunchSupport::Supported

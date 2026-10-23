@@ -2,18 +2,18 @@
 import PackageDescription
 
 let package = Package(
-  name: "ModebiUI",
+  name: "GnomadUI",
   platforms: [.iOS(.v17)],
   products: [
-    .library(name: "ModebiUI", targets: ["ModebiUI"])
+    .library(name: "GnomadUI", targets: ["GnomadUI"])
   ],
   dependencies: [
-    .package(path: "../ModebiCore")
+    .package(path: "../GnomadCore")
   ],
   targets: [
     .target(
-      name: "ModebiUI",
-      dependencies: ["ModebiCore"],
+      name: "GnomadUI",
+      dependencies: ["GnomadCore"],
       // Geist + IBM Plex Mono TTFs (SIL OFL 1.1, licenses alongside).
       // Registered at runtime by `GnomadFonts`; see GnomadTypography.swift.
       resources: [.process("Resources")]

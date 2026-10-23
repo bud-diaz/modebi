@@ -8,31 +8,31 @@ import Foundation
 // scripts/linux-cross/README.md for how to produce that checkout; this
 // package only consumes its prebuilt headers/dylibs, it doesn't build them.
 //
-// Override with the MODEBI_FREERDP_LINUX_ROOT environment variable if your
+// Override with the GNOMAD_FREERDP_LINUX_ROOT environment variable if your
 // checkout lives somewhere other than the documented default.
 let freerdpRoot =
-  ProcessInfo.processInfo.environment["MODEBI_FREERDP_LINUX_ROOT"]
+  ProcessInfo.processInfo.environment["GNOMAD_FREERDP_LINUX_ROOT"]
   ?? "\(ProcessInfo.processInfo.environment["HOME"] ?? "")/freerdp-ios-spike-linux/FreeRDP"
 let depsFrameworks = "\(freerdpRoot)/build/deps/Frameworks"
 let depsInclude = "\(freerdpRoot)/build/deps/include"
 
 let package = Package(
-  name: "ModebiLinuxApp",
+  name: "GnomadLinuxApp",
   platforms: [.iOS(.v17)],
   products: [
-    .library(name: "ModebiLinuxApp", targets: ["ModebiLinuxApp"])
+    .library(name: "GnomadLinuxApp", targets: ["GnomadLinuxApp"])
   ],
   dependencies: [
-    .package(path: "../ModebiCore"),
-    .package(path: "../ModebiUI"),
+    .package(path: "../GnomadCore"),
+    .package(path: "../GnomadUI"),
   ],
   targets: [
     .target(
-      name: "ModebiRDPBridge",
+      name: "GnomadRDPBridge",
       cSettings: [
         .unsafeFlags([
           "-fno-objc-arc",
-          "-DMODEBI_LINUX_BRIDGE=1",
+          "-DGNOMAD_LINUX_BRIDGE=1",
           "-I", "\(depsInclude)/freerdp3",
           "-I", "\(depsInclude)/winpr3",
           "-I", depsInclude,
@@ -60,8 +60,8 @@ let package = Package(
       ]
     ),
     .target(
-      name: "ModebiLinuxApp",
-      dependencies: ["ModebiCore", "ModebiUI", "ModebiRDPBridge"]
+      name: "GnomadLinuxApp",
+      dependencies: ["GnomadCore", "GnomadUI", "GnomadRDPBridge"]
     ),
   ]
 )

@@ -49,9 +49,8 @@ impl CredentialStore {
     /// Loads persisted credentials if present, otherwise generates and persists fresh ones.
     pub fn load_or_generate(path: PathBuf) -> Result<Self> {
         let current = match std::fs::read(&path) {
-            Ok(body) => {
-                serde_json::from_slice(&body).context("parsing persisted desktop-server credentials")?
-            }
+            Ok(body) => serde_json::from_slice(&body)
+                .context("parsing persisted desktop-server credentials")?,
             Err(_) => {
                 let fresh = DesktopCredentials::generate();
                 persist(&path, &fresh)?;

@@ -58,7 +58,7 @@ fn dock_placement(action: Option<&str>, extra: Option<String>) -> Result<()> {
             .output()
             .context("run gnome-extensions in the logged-in GNOME desktop session")?;
         if !info.status.success() {
-            bail!("GNOMAD dock placement is not visible to this GNOME session; install/upgrade modebi-host, then log out and back in before enabling it");
+            bail!("GNOMAD dock placement is not visible to this GNOME session; install/upgrade gnomad-host, then log out and back in before enabling it");
         }
         if action == "status" {
             print!("{}", String::from_utf8_lossy(&info.stdout));
@@ -157,12 +157,12 @@ fn send_control_request(pipe_path: &Path) -> Result<Vec<u8>> {
 
 #[cfg(windows)]
 fn control_socket_path() -> Result<PathBuf> {
-    if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
+    if let Some(path) = env::var_os("GNOMAD_CONTROL_SOCKET") {
         return Ok(PathBuf::from(path));
     }
-    // Must match modebid's control_socket_path.
+    // Must match gnomadd's control_socket_path.
     let user: String = env::var("USERNAME")
-        .context("USERNAME or MODEBID_CONTROL_SOCKET is required")?
+        .context("USERNAME or GNOMAD_CONTROL_SOCKET is required")?
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
@@ -177,18 +177,18 @@ fn control_socket_path() -> Result<PathBuf> {
 
 #[cfg(unix)]
 fn control_socket_path() -> Result<PathBuf> {
-    if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
+    if let Some(path) = env::var_os("GNOMAD_CONTROL_SOCKET") {
         return Ok(PathBuf::from(path));
     }
     if let Some(path) = env::var_os("XDG_RUNTIME_DIR") {
-        return Ok(PathBuf::from(path).join("modebi/modebid.sock"));
+        return Ok(PathBuf::from(path).join("gnomad/gnomadd.sock"));
     }
     env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .map(|path| path.join("modebi/runtime/modebid.sock"))
+        .map(|path| path.join("gnomad/runtime/gnomadd.sock"))
         .ok_or_else(|| {
-            anyhow::anyhow!("HOME, XDG_STATE_HOME, or MODEBID_CONTROL_SOCKET is required")
+            anyhow::anyhow!("HOME, XDG_STATE_HOME, or GNOMAD_CONTROL_SOCKET is required")
         })
 }
 
@@ -215,10 +215,9 @@ fn print_help() {
 
 #[cfg(unix)]
 fn print_help() {
-    println!("GNOMAD host CLI (modebi is a compatibility alias)");
+    println!("GNOMAD host CLI");
     println!("usage:");
     println!("  gnomad pair    create a five-minute pairing code from the running daemon");
-    println!("  modebi pair    legacy alias for gnomad pair");
     println!(
         "  gnomad dock-placement enable|disable|status  opt-in GNOME Phone Display dock placement"
     );
