@@ -3,9 +3,7 @@ use serde::Deserialize;
 use std::{
     env,
     io::{Read, Write},
-    net::Shutdown,
-    os::unix::net::UnixStream,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -24,18 +22,8 @@ fn main() -> Result<()> {
 
 fn pair() -> Result<()> {
     let socket_path = control_socket_path()?;
-    let mut stream = UnixStream::connect(&socket_path).with_context(|| {
-        format!(
-            "connect to modebid at {}; make sure the daemon is running",
-            socket_path.display()
-        )
-    })?;
-    stream.write_all(b"CREATE_PAIRING_CODE\n")?;
-    stream.shutdown(Shutdown::Write)?;
-
-    let mut body = Vec::new();
-    stream.read_to_end(&mut body)?;
-    match serde_json::from_slice::<ControlResponse>(&body).context("parse modebid response")? {
+    let body = send_control_request(&socket_path)?;
+    match serde_json::from_slice::<ControlResponse>(&body).context("parse GNOMAD host response")? {
         ControlResponse::Ok {
             code,
             host_url,
@@ -103,6 +91,88 @@ fn dock_placement(action: Option<&str>, extra: Option<String>) -> Result<()> {
     Ok(())
 }
 
+const CONTROL_REQUEST: &[u8] = b"CREATE_PAIRING_CODE\n";
+
+#[cfg(unix)]
+fn send_control_request(socket_path: &Path) -> Result<Vec<u8>> {
+    use std::{net::Shutdown, os::unix::net::UnixStream};
+
+    let mut stream = UnixStream::connect(socket_path).with_context(|| {
+        format!(
+            "connect to GNOMAD at {}; make sure the GNOMAD host is running",
+            socket_path.display()
+        )
+    })?;
+    stream.write_all(CONTROL_REQUEST)?;
+    stream.shutdown(Shutdown::Write)?;
+
+    let mut body = Vec::new();
+    stream.read_to_end(&mut body)?;
+    Ok(body)
+}
+
+/// Named pipes can't half-close: the newline ends the request, and the
+/// daemon's one-line JSON reply ends the response.
+#[cfg(windows)]
+fn send_control_request(pipe_path: &Path) -> Result<Vec<u8>> {
+    use std::{fs::OpenOptions, io::ErrorKind, thread, time::Duration};
+
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut attempts = 0;
+    let mut pipe = loop {
+        match OpenOptions::new().read(true).write(true).open(pipe_path) {
+            Ok(pipe) => break pipe,
+            // Every instance is mid-handoff; the daemon creates a new one immediately.
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 50 => {
+                attempts += 1;
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!(
+                        "connect to GNOMAD at {}; make sure the GNOMAD host is running",
+                        pipe_path.display()
+                    )
+                })
+            }
+        }
+    };
+    pipe.write_all(CONTROL_REQUEST)?;
+
+    let mut body = Vec::new();
+    let mut byte = [0u8; 1];
+    while !body.ends_with(b"\n") {
+        match pipe.read(&mut byte) {
+            Ok(0) => break,
+            Ok(_) => body.push(byte[0]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error).context("read GNOMAD host response"),
+        }
+    }
+    Ok(body)
+}
+
+#[cfg(windows)]
+fn control_socket_path() -> Result<PathBuf> {
+    if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
+        return Ok(PathBuf::from(path));
+    }
+    // Must match modebid's control_socket_path.
+    let user: String = env::var("USERNAME")
+        .context("USERNAME or MODEBID_CONTROL_SOCKET is required")?
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Ok(PathBuf::from(format!(r"\\.\pipe\gnomad-{user}")))
+}
+
+#[cfg(unix)]
 fn control_socket_path() -> Result<PathBuf> {
     if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
         return Ok(PathBuf::from(path));

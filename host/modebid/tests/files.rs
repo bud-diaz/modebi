@@ -8,7 +8,9 @@ use modebid::{
     pairing::{PairingManager, SystemClock},
     router, AppState,
 };
-use std::{os::unix::fs::symlink, path::Path, sync::Arc};
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+use std::{path::Path, sync::Arc};
 use tower::ServiceExt;
 
 #[tokio::test]
@@ -57,6 +59,7 @@ async fn lists_visible_entries_and_reads_bounded_text() {
     assert_eq!(json["size"], 13);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn rejects_traversal_hidden_paths_and_symlink_escape() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -94,6 +97,49 @@ async fn rejects_traversal_hidden_paths_and_symlink_escape() {
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn skips_windows_hidden_and_system_entries() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let hidden = temp.path().join("hidden.txt");
+    let system = temp.path().join("system.txt");
+    let visible = temp.path().join("visible.txt");
+    std::fs::write(&hidden, "hidden").expect("hidden fixture");
+    std::fs::write(&system, "system").expect("system fixture");
+    std::fs::write(&visible, "visible").expect("visible fixture");
+    assert!(std::process::Command::new("attrib.exe")
+        .arg("+H")
+        .arg(&hidden)
+        .status()
+        .expect("mark hidden")
+        .success());
+    assert!(std::process::Command::new("attrib.exe")
+        .arg("+S")
+        .arg(&system)
+        .status()
+        .expect("mark system")
+        .success());
+    let (app, token) = authenticated_app(temp.path()).await;
+
+    let response = app
+        .oneshot(authenticated_get("/v1/files", &token))
+        .await
+        .expect("listing response");
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("listing body");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("listing JSON");
+    let names: Vec<&str> = json["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .filter_map(|entry| entry["name"].as_str())
+        .collect();
+
+    assert!(names.contains(&"visible.txt"));
+    assert!(!names.contains(&"hidden.txt"));
+    assert!(!names.contains(&"system.txt"));
+}
 #[tokio::test]
 async fn rejects_oversized_binary_and_wrong_kind_paths() {
     let temp = tempfile::tempdir().expect("tempdir");

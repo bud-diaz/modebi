@@ -5,6 +5,7 @@ use axum::{
     Router,
 };
 use modebid::{
+    apps::DesktopApp,
     launch::{LaunchBackend, LaunchBackendError, LaunchService, LaunchSupport},
     pairing::{PairingManager, SystemClock},
     router, AppState,
@@ -14,6 +15,19 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tower::ServiceExt;
+
+#[cfg(unix)]
+const APP_ID: &str = "org.gnome.Nautilus.desktop";
+#[cfg(windows)]
+const APP_ID: &str = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+#[cfg(unix)]
+const OTHER_APP_ID: &str = "org.gnome.Terminal.desktop";
+#[cfg(windows)]
+const OTHER_APP_ID: &str = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App";
+#[cfg(unix)]
+const NON_LAUNCHABLE_ID: &str = "missing-exec.desktop";
+#[cfg(windows)]
+const NON_LAUNCHABLE_ID: &str = "Contoso.MissingExec_123!App";
 
 struct FakeBackend {
     support: LaunchSupport,
@@ -69,13 +83,17 @@ impl LaunchBackend for FakeBackend {
 #[tokio::test]
 async fn launches_only_an_exact_discovered_desktop_id() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_desktop_entry(temp.path(), "org.gnome.Nautilus.desktop", true);
     let backend = Arc::new(FakeBackend::supported());
-    let (app, token) = authenticated_app(temp.path(), backend.clone()).await;
+    let (app, token) = authenticated_app(
+        temp.path(),
+        backend.clone(),
+        vec![desktop_app(APP_ID, true)],
+    )
+    .await;
 
     let response = app
         .clone()
-        .oneshot(launch_request("org.gnome.Nautilus.desktop", &token))
+        .oneshot(launch_request(APP_ID, &token))
         .await
         .expect("launch response");
     assert_eq!(response.status(), StatusCode::OK);
@@ -84,15 +102,15 @@ async fn launches_only_an_exact_discovered_desktop_id() {
         .expect("launch body");
     let json: serde_json::Value = serde_json::from_slice(&body).expect("launch JSON");
     assert_eq!(json["status"], "launched");
-    assert_eq!(json["appId"], "org.gnome.Nautilus.desktop");
+    assert_eq!(json["appId"], APP_ID);
     assert_eq!(
         *backend.launched.lock().expect("launch calls"),
-        vec!["org.gnome.Nautilus.desktop"]
+        vec![APP_ID]
     );
 
     let unknown = app
         .clone()
-        .oneshot(launch_request("org.gnome.Terminal.desktop", &token))
+        .oneshot(launch_request(OTHER_APP_ID, &token))
         .await
         .expect("unknown response");
     assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
@@ -102,7 +120,7 @@ async fn launches_only_an_exact_discovered_desktop_id() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/v1/apps/org.gnome.Nautilus.desktop/launch")
+                .uri(format!("/v1/apps/{APP_ID}/launch"))
                 .body(Body::empty())
                 .expect("unauthorized request"),
         )
@@ -114,10 +132,12 @@ async fn launches_only_an_exact_discovered_desktop_id() {
 #[tokio::test]
 async fn rejects_unsafe_and_non_launchable_discovered_entries() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_desktop_entry(temp.path(), "--help.desktop", true);
-    write_desktop_entry(temp.path(), "missing-exec.desktop", false);
     let backend = Arc::new(FakeBackend::supported());
-    let (app, token) = authenticated_app(temp.path(), backend.clone()).await;
+    let apps = vec![
+        desktop_app("--help.desktop", true),
+        desktop_app(NON_LAUNCHABLE_ID, false),
+    ];
+    let (app, token) = authenticated_app(temp.path(), backend.clone(), apps).await;
 
     let unsafe_response = app
         .clone()
@@ -127,7 +147,7 @@ async fn rejects_unsafe_and_non_launchable_discovered_entries() {
     assert_eq!(unsafe_response.status(), StatusCode::NOT_FOUND);
 
     let non_launchable = app
-        .oneshot(launch_request("missing-exec.desktop", &token))
+        .oneshot(launch_request(NON_LAUNCHABLE_ID, &token))
         .await
         .expect("non-launchable response");
     assert_eq!(non_launchable.status(), StatusCode::CONFLICT);
@@ -137,11 +157,11 @@ async fn rejects_unsafe_and_non_launchable_discovered_entries() {
 #[tokio::test]
 async fn reports_runtime_support_and_backend_failures() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_desktop_entry(temp.path(), "example.desktop", true);
+    let apps = vec![desktop_app(APP_ID, true)];
 
     let unsupported_backend = Arc::new(FakeBackend::unsupported());
     let (unsupported_app, unsupported_token) =
-        authenticated_app(temp.path(), unsupported_backend).await;
+        authenticated_app(temp.path(), unsupported_backend, apps.clone()).await;
     let capabilities = unsupported_app
         .clone()
         .oneshot(authenticated_get("/v1/capabilities", &unsupported_token))
@@ -155,24 +175,28 @@ async fn reports_runtime_support_and_backend_failures() {
     assert_eq!(json["appLaunch"], "unsupported");
 
     let unsupported_launch = unsupported_app
-        .oneshot(launch_request("example.desktop", &unsupported_token))
+        .oneshot(launch_request(APP_ID, &unsupported_token))
         .await
         .expect("unsupported launch response");
     assert_eq!(unsupported_launch.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     let failing_backend = Arc::new(FakeBackend::failing());
-    let (failing_app, failing_token) = authenticated_app(temp.path(), failing_backend).await;
+    let (failing_app, failing_token) = authenticated_app(temp.path(), failing_backend, apps).await;
     let failed_launch = failing_app
-        .oneshot(launch_request("example.desktop", &failing_token))
+        .oneshot(launch_request(APP_ID, &failing_token))
         .await
         .expect("failed launch response");
     assert_eq!(failed_launch.status(), StatusCode::INTERNAL_SERVER_ERROR);
 }
 
-async fn authenticated_app(app_dir: &Path, backend: Arc<FakeBackend>) -> (Router, String) {
+async fn authenticated_app(
+    root: &Path,
+    backend: Arc<FakeBackend>,
+    apps: Vec<DesktopApp>,
+) -> (Router, String) {
     let pairing = Arc::new(
         PairingManager::new(
-            app_dir.join("token.json"),
+            root.join("token.json"),
             Some("http://127.0.0.1:8765".to_string()),
             Arc::new(SystemClock),
         )
@@ -183,24 +207,25 @@ async fn authenticated_app(app_dir: &Path, backend: Arc<FakeBackend>) -> (Router
         .exchange_code(&code.code)
         .await
         .expect("paired token");
-    let app_dirs = vec![app_dir.to_path_buf()];
-    let launch = Arc::new(LaunchService::new(app_dirs.clone(), backend));
+    let launch = Arc::new(LaunchService::with_apps(apps, backend));
     (
         router(Arc::new(
-            AppState::with_launch_service(pairing, app_dirs, launch, app_dir.to_path_buf())
+            AppState::with_launch_service(pairing, vec![], launch, root.to_path_buf())
                 .expect("app state"),
         )),
         token,
     )
 }
 
-fn write_desktop_entry(directory: &Path, id: &str, has_exec: bool) {
-    let exec = if has_exec { "Exec=example\n" } else { "" };
-    std::fs::write(
-        directory.join(id),
-        format!("[Desktop Entry]\nType=Application\nName=Example\n{exec}"),
-    )
-    .expect("desktop fixture");
+fn desktop_app(id: &str, launchable: bool) -> DesktopApp {
+    DesktopApp {
+        id: id.to_string(),
+        name: "Example".to_string(),
+        generic_name: None,
+        icon: None,
+        categories: Vec::new(),
+        launchable,
+    }
 }
 
 fn launch_request(id: &str, token: &str) -> Request<Body> {

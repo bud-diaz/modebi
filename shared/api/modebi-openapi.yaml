@@ -18,6 +18,10 @@ paths:
       responses:
         '200':
           description: modebid is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
   /v1/pair:
     post:
       security: []
@@ -243,6 +247,16 @@ components:
       type: http
       scheme: bearer
   schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version, authRequired]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string, enum: [modebid] }
+        version: { type: string }
+        authRequired: { type: boolean }
+        platform: { type: string, enum: [linux, windows] }
+        desktopServer: { type: string, enum: [supported, unsupported] }
     DisplayModeRequest:
       type: object
       additionalProperties: false
@@ -261,6 +275,8 @@ components:
       type: object
       required: [appDiscovery, appLaunch, files, terminal, sessionControl, displayMode]
       properties:
+        platform: { type: string, enum: [linux, windows] }
+        desktopServer: { type: string, enum: [supported, unsupported] }
         appDiscovery: { type: boolean }
         appLaunch: { type: string }
         files: { type: string }

@@ -1,11 +1,21 @@
 pub mod apps;
 pub mod auth;
+#[cfg(unix)]
 pub mod display;
+#[cfg(windows)]
+#[path = "display_windows.rs"]
+pub mod display;
+#[cfg(unix)]
 pub mod dock_placement;
 pub mod files;
+#[cfg(unix)]
+pub mod geometry;
+#[cfg(windows)]
+#[path = "geometry_windows.rs"]
 pub mod geometry;
 pub mod launch;
 pub mod pairing;
+pub mod platform;
 pub mod session;
 pub mod terminal;
 
@@ -22,7 +32,11 @@ use axum::{
 use display::{DisplayError, DisplayService, DisplayStatus};
 use files::{FileError, FileService};
 use geometry::GeometryService;
-use launch::{GtkLaunchBackend, LaunchError, LaunchService};
+#[cfg(unix)]
+use launch::GtkLaunchBackend;
+#[cfg(windows)]
+use launch::ShellLaunchBackend;
+use launch::{LaunchBackend, LaunchError, LaunchService};
 use pairing::{PairingExchangeError, PairingManager};
 use serde::{Deserialize, Serialize};
 use session::SessionControlSupport;
@@ -50,7 +64,7 @@ impl AppState {
     ) -> Result<Self, FileError> {
         let launch = Arc::new(LaunchService::new(
             app_dirs.clone(),
-            Arc::new(GtkLaunchBackend::detect()),
+            detected_launch_backend(),
         ));
         let terminal = Arc::new(TerminalManager::new(file_root.clone()));
         Ok(Self {
@@ -133,6 +147,28 @@ impl AppState {
     }
 }
 
+fn detected_launch_backend() -> Arc<dyn LaunchBackend> {
+    #[cfg(unix)]
+    {
+        Arc::new(GtkLaunchBackend::detect())
+    }
+    #[cfg(windows)]
+    {
+        Arc::new(ShellLaunchBackend::detect())
+    }
+}
+
+fn host_platform() -> &'static str {
+    #[cfg(unix)]
+    {
+        "linux"
+    }
+    #[cfg(windows)]
+    {
+        "windows"
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct HealthResponse {
@@ -140,11 +176,15 @@ struct HealthResponse {
     service: &'static str,
     version: &'static str,
     auth_required: bool,
+    platform: &'static str,
+    desktop_server: &'static str,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CapabilitiesResponse {
+    platform: &'static str,
+    desktop_server: &'static str,
     app_discovery: bool,
     app_launch: &'static str,
     files: &'static str,
@@ -221,6 +261,8 @@ async fn health() -> Json<HealthResponse> {
         service: "modebid",
         version: env!("CARGO_PKG_VERSION"),
         auth_required: true,
+        platform: host_platform(),
+        desktop_server: "unsupported",
     })
 }
 
@@ -241,6 +283,8 @@ async fn capabilities(
 ) -> Result<Json<CapabilitiesResponse>, auth::AuthError> {
     require_bearer(&headers, &state.pairing).await?;
     Ok(Json(CapabilitiesResponse {
+        platform: host_platform(),
+        desktop_server: "unsupported",
         app_discovery: true,
         app_launch: state.launch.support().status(),
         files: "read_only",

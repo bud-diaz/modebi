@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use async_trait::async_trait;
 use modebid::dock_placement::{
     DockPlacementBackend, DockPlacementDefaultOutcome, DockPlacementDefaultService,

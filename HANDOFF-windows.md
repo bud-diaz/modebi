@@ -10,9 +10,9 @@ Read `README.md`, `docs/architecture.md` and `docs/host-compatibility-matrix.md`
 
 ## Status at handoff
 
-- **Planning is done. No Windows code has been written or run yet.** Nothing in this file has been tested on Windows. Treat the API and crate details below as a starting point to confirm against current docs, not as known facts.
+- **Step 1 passed the gate (usable)** on 2026-10-23: NLA, the certificate gate, typing, rotation and reconnect work from the unmodified phone app. The one gap is one-finger touch scrolling, which needs RDPEI on the host (see the log).
 - Bud approved the direction. Bud explicitly asked that **Windows Home is not left out**, which is why GNOMAD will ship its own desktop server (see "Key decisions").
-- Next step: **Step 1, the Windows Home desktop spike** below. Everything else depends on its result.
+- An RDPEI touch prototype is now in the spike and works on this PC (see the log). Next step: **Bud's phone touch test**, then Step 2.
 
 ## Why this is feasible
 
@@ -171,6 +171,113 @@ Windows-only dependencies go under `[target.'cfg(windows)'.dependencies]` in `ho
 - Don't push to `main` or open a PR unless Bud asks.
 
 ## Log
+
+### 2026-10-23: Step 2 parts A and B (state paths, private files, named-pipe control), verified on Windows; Linux not re-run
+
+Codex has parts C, D and E on `codex/windows-step2-cde` (`docs/codex-brief-windows-step2-cde.md`). Part F (the desktop_server module) waits on the RDPEI phone test.
+
+**Part A**
+- New `host/modebid/src/platform.rs` with:
+  - `create_private_dir`, `private_open_options` and `set_private_file`: 0700/0600 on Unix, no-ops on Windows, where `%LOCALAPPDATA%`'s inherited ACL already restricts access
+  - `secure_write`: atomic temp file + fsync + rename
+  - `is_executable` and `find_executable`, which use `PATHEXT` on Windows
+- `pairing.rs` now saves the token through `secure_write`.
+- `display.rs`, `geometry.rs`, `launch.rs` and `terminal.rs` lost their `os::unix` imports. Only the permission and `is_executable` lines changed, to keep merges with Codex small.
+- `main.rs` on Windows:
+  - home is `USERPROFILE`
+  - state is `%LOCALAPPDATA%\GNOMAD`
+  - the control channel is `\\.\pipe\gnomad-<USERNAME>`
+  - `MODEBID_CONTROL_SOCKET` still overrides the control channel
+  - no socket-file cleanup on exit
+
+**Part B**
+- `pairing.rs`: Unix keeps its socket. Windows uses a `tokio` named pipe:
+  - `first_pipe_instance`, so a second daemon fails with AddrInUse
+  - `reject_remote_clients`
+  - a protected DACL with one allow ACE for the current user's SID, so the default pipe DACL's Everyone/Anonymous read is gone
+  - the next pipe instance is created before a connected one is handed off
+- The handler works with any stream type. It reads a request up to a newline, EOF or 256 bytes, and replies with one line of JSON ending in a newline. Named pipes can't half-close, so the newline frames both directions. The Unix client is unaffected.
+- `modebi-cli`: a Windows pipe client that retries on `ERROR_PIPE_BUSY` and uses the same pipe name. Its user-facing messages now say "GNOMAD" rather than "modebid".
+- At Bud's request the pipe stays per-user (`gnomad-<user>`, since pipe names are machine-wide) and the message text says GNOMAD.
+
+**Verified on Windows 11 Home:**
+- `cargo build --workspace` is clean (no warnings).
+- 17 tests pass, including:
+  - the new `tests/control.rs` round trip: code issued, the code really pairs, unknown command and oversized requests are rejected, a second bind gets AddrInUse
+  - `pairing::pipe::tests`, which reads the pipe's real DACL back from the kernel: protected, one ACE, current user only, no WD/AN
+  - the `platform` tests
+- Real binaries: `modebid.exe` plus `modebi.exe pair` printed a code over `\\.\pipe\gnomad-13125`, and a second `modebid` was refused.
+
+**Not done or not verified:**
+- `tests/files.rs` doesn't compile on Windows (`os::unix::fs::symlink`); that's part D.
+- The other modebid test targets (apps, launch, terminal and so on) weren't run on Windows this session.
+- **Linux `cargo test --workspace` must be re-run on potna or in CI.** The Unix paths were edited but not compiled here.
+
+### 2026-10-23: RDPEI touch prototype in the spike; verified on this PC, phone test pending
+
+Bud chose to prototype RDPEI before Step 2.
+- **Patched `ironrdp-server`:** `host/gnomad-desktop-spike/vendor/ironrdp-server` is 0.13.0 plus a `DvcChannelFactory` hook (`RdpServer::add_dvc_factory`), wired in through `[patch.crates-io]`. `vendor/GNOMAD-PATCH.md` describes the patch; offer it upstream before shipping.
+- **`src/rdpei.rs`:** the MS-RDPEI server side of `Microsoft::Windows::RDS::Input`.
+  - Sends SC_READY at V200 (no pen and no multipen are advertised).
+  - Decodes CS_READY, TOUCH (with the variable-length integer encodings and the optional rect/orientation/pressure fields) and DISMISS_HOVERING.
+  - A malformed PDU is logged and dropped; it doesn't end the session.
+- **`src/touch.rs`:** turns RDPEI frames into Windows `InjectTouchInput` on one dedicated thread.
+  - Each injection lists every contact that's still down, as Windows requires.
+  - A contact that goes up isn't freed until its frame is done, so pointer ids never repeat within one injection.
+  - A finger held still is re-injected every 100 ms.
+  - The channel closing cancels all contacts.
+  - If an injection fails, everything is reset.
+- `GNOMAD_SPIKE_TOUCH=off` or `run-spike.ps1 -Touch off` turns it off for A/B comparison.
+
+Verified on this PC:
+- 12 unit tests pass: decoding uses hand-assembled byte vectors from the spec, and the contact state machine covers multi-finger, simultaneous up+down, cancel, and the 10-contact limit.
+- End to end over loopback, with an IronRDP test client given a minimal RDPEI client channel:
+  - the channel negotiated through the patched hook
+  - SC_READY → CS_READY (V200, 10 contacts)
+  - three touch frames decoded
+  - Windows accepted all three `InjectTouchInput` calls (down, move, cancelled up) with no error.
+
+Not verified: that the phone's Direct Touch reports "native" against this server, and that a one-finger drag scrolls, a tap clicks, a long press right-clicks and a pinch zooms in real Windows apps. Also unverified: whether 100 ms refreshes are enough for a long hold. Those all need the iPhone test.
+
+### 2026-10-23: Step 1 iPhone test, usable for click and type; touch scroll needs RDPEI
+
+Bud ran the spike against the unmodified installed phone app. Full account: the 2026-10-23 Windows entry in `docs/host-compatibility-matrix.md`.
+
+- **Worked:** the certificate prompt, NLA, a fast first frame, typing, rotation scale-to-fit, and background → foreground reconnect.
+- **Didn't work:**
+  - one-finger touch scrolling (it selects text)
+  - clicks and keys on the lock screen, which is expected for a user process
+- **Not measured:** CPU, fps while dragging, UAC.
+
+**Gate: usable** for clicking and typing, so Steps 2 and 3 can go ahead.
+
+Touch-scroll root cause: Direct Touch on the phone needs the MS-RDPEI touch channel, which GNOME Remote Desktop serves on Ubuntu. Without it the app drops to its absolute-mouse fallback, where a one-finger pan is a left-button drag. To fix it on Windows:
+1. Get a hook for a custom dynamic channel into `ironrdp-server`, either a vendored patch or an upstream PR. 0.13 hard-codes its DVC list in `server.rs`.
+2. Write an RDPEI server PDU codec. IronRDP has none.
+3. Inject touch with the Win32 API (`InitializeTouchInjection`/`InjectTouchInput`, or a synthetic pointer device), which works on Home.
+
+Until then, the phone's Mouse Compatibility mode should give wheel scrolling through the spike's `VerticalScroll` → `SendInput` path; that's untested. Whether RDPEI is in Windows v1 is Bud's call.
+
+### 2026-10-23: Step 1 spike built; NLA and capture verified on loopback, iPhone test not yet run
+
+Machine: Windows 11 Home, build 26200 (x64), Rust 1.94.1 `stable-x86_64-pc-windows-msvc`, VS Build Tools 2022. LAN IP `10.0.0.55` (Wi-Fi), Tailscale `100.117.28.55`. Primary monitor 1920×1080.
+
+Built `host/gnomad-desktop-spike` (own `[workspace]`, not in `host/Cargo.toml`): `ironrdp-server` 0.13 + DXGI Desktop Duplication + `SendInput`. `run-spike.ps1` starts it with a throwaway generated login.
+
+Answers from the crate source (ironrdp-server 0.13.0):
+- **NLA is supported.** `with_hybrid(acceptor, pub_key)` advertises HYBRID + HYBRID_EX and runs CredSSP/NTLM against credentials set with `set_credentials`. TLS-only (`with_tls` + a `CredentialValidator`) also exists. The spike defaults to hybrid; `-Security tls` switches.
+- Bitmap updates are diffed by the server against its own framebuffer, which a full-desktop bitmap initialises, so the spike sends one full frame per connection and then DXGI dirty and move rects.
+- Default codecs: RemoteFX, QOI and QOIZ are advertised, and the client's capabilities pick one. `-Codecs "remotefx:off,qoi:off,qoiz:off"` forces plain bitmaps.
+
+Verified on this PC over loopback, using IronRDP's own `screenshot` example as the client (not FreeRDP, and not the phone):
+- An NLA (CredSSP) connection with the right password completes and produces a correct 1920×1080 frame with correct colours.
+- A wrong password is rejected during CredSSP (`NSTATUS 0xc007030c`).
+- The first full frame reached the encoder 216 ms after the session started.
+- With the debug build and an active desktop, capture ran at 10–20 fps.
+
+Not verified yet: anything from the iPhone/FreeRDP, input (`SendInput` mapping is written but untested), release-build CPU and fps, UAC and lock-screen behaviour, reconnect. Known spike gap: the cursor shape isn't sent (DXGI frames exclude it); the client is told to use its default pointer.
+
+Next: Bud runs the iPhone test in "Test from the iPhone". Inbound TCP 3390 needs a temporary Private-profile firewall rule from an admin shell, removed afterwards.
 
 ### 2026-10-23: plan written, nothing run on Windows yet
 

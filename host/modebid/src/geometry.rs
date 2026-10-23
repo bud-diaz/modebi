@@ -9,9 +9,8 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use std::{
     collections::HashSet,
-    env, fs,
+    env,
     io::{self, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     process::Stdio,
     sync::Arc,
@@ -484,13 +483,11 @@ impl GeometryService {
 
     fn append_log(&self, line: &str) -> io::Result<()> {
         if let Some(parent) = self.log_path.parent() {
-            fs::create_dir_all(parent)?;
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+            crate::platform::create_private_dir(parent)?;
         }
-        let mut file = fs::OpenOptions::new()
+        let mut file = crate::platform::private_open_options()
             .create(true)
             .append(true)
-            .mode(0o600)
             .open(&self.log_path)?;
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)

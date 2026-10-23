@@ -1,13 +1,7 @@
 //! GNOME Remote Desktop's virtual-display mode. Never changes a physical monitor.
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::{
-    env, fs, io,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::PathBuf,
-    process::Stdio,
-    sync::Arc,
-};
+use std::{env, fs, io, path::PathBuf, process::Stdio, sync::Arc};
 use tokio::{process::Command, sync::Mutex};
 
 const SCHEMA: &str = "org.gnome.desktop.remote-desktop.rdp";
@@ -352,16 +346,14 @@ impl DisplayService {
             .restore_path
             .parent()
             .ok_or(DisplayError::InvalidSavedValue)?;
-        fs::create_dir_all(parent)?;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        crate::platform::create_private_dir(parent)?;
         let tmp = self
             .restore_path
             .with_extension(format!("json.tmp.{}", std::process::id()));
         let result = (|| -> Result<(), DisplayError> {
-            let mut file = fs::OpenOptions::new()
+            let mut file = crate::platform::private_open_options()
                 .write(true)
                 .create_new(true)
-                .mode(0o600)
                 .open(&tmp)?;
             serde_json::to_writer(
                 &mut file,
