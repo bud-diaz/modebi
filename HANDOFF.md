@@ -1,5 +1,11 @@
 # Modebi Handoff
 
+## 2026-10-23 — Windows host, Step 2 Part F done: desktop_server module promoted from the spike into modebid
+
+The Windows-host thread lives entirely in **`HANDOFF-windows.md`**, not here; this is just a pointer so it isn't missed. Full account, including two real bugs found and fixed (a `tokio::spawn`/`Send` issue with IronRDP's display-update trait object, and a Unix control-socket close-with-unread-data bug that predates this session but was only now caught by actually running `cargo test --workspace` on Linux) and an environment finding (DXGI Desktop Duplication needs an interactive desktop session, which an SSH-driven process doesn't have), is in that file's Log section, newest entry first.
+
+Short version: `host/modebid/src/desktop_server/` now exists, `desktopServer` reports real status instead of a hardcoded `unsupported`, `/v1/pair` returns real per-device RDP credentials that rotate on re-pair, and `cargo test --workspace` is green on both potna (Linux) and Bud's Windows laptop (verified directly over SSH this session, not by asking Bud to run commands). **Not yet verified:** `desktopServer: supported` and a real iPhone connection against the new listener, both of which need Bud at his own interactive Windows desktop (SSH can't reach DXGI). Step 3 (iOS app awareness) and Step 4 (packaging/CI/docs) remain out of scope for this pass per Bud's decision.
+
 ## 2026-10-22 (continued) — Settings screen polish after live feedback: Appearance/Help & diagnostics made genuinely collapsible, section order changed
 
 Bud confirmed the theme system looks good live, then asked for two Settings

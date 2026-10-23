@@ -42,6 +42,9 @@ async fn main() -> anyhow::Result<()> {
         default_application_dirs(Some(&home)),
         home,
     )?);
+    // Real port bind + DXGI probe happen here, not inside `AppState::new`,
+    // so every test (which also goes through `AppState::new`) stays cheap.
+    state.enable_desktop_server();
     let app = router(state);
     let listener = TcpListener::bind(addr).await?;
     let control_listener = bind_control_socket(&control_path).await?;

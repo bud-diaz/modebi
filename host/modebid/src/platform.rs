@@ -15,6 +15,20 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+/// `%LOCALAPPDATA%\GNOMAD`: per-user, not roamed, and its inherited ACL
+/// already limits it to the user. `None` if neither `LOCALAPPDATA` nor
+/// `USERPROFILE` is set. `main.rs` has its own copy of this lookup (taking
+/// an already-resolved home directory as a parameter); this one exists for
+/// callers like `desktop_server` that have no such parameter to thread
+/// through and read the environment directly instead.
+#[cfg(windows)]
+pub fn state_dir() -> Option<PathBuf> {
+    if let Some(path) = env::var_os("LOCALAPPDATA") {
+        return Some(PathBuf::from(path).join("GNOMAD"));
+    }
+    env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(r"AppData\Local\GNOMAD"))
+}
+
 /// `create_dir_all`, then restricts the final directory to the user.
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)?;
