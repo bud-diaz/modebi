@@ -29,6 +29,7 @@ __pycache__/
 
 # Rust
 /host/target/
+/host/gnomad-desktop-spike/target/
 
 # Packaging artifacts
 *.deb

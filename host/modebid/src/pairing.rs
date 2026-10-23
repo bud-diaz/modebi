@@ -4,18 +4,17 @@ use rand::{rngs::OsRng, Rng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, OpenOptions},
-    io::{self, Write},
-    os::unix::fs::PermissionsExt,
+    fs, io,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{UnixListener, UnixStream},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     sync::{Mutex, RwLock},
 };
+
+const MAX_CONTROL_REQUEST: usize = 256;
 
 const CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const CODE_LENGTH: usize = 10;
@@ -149,7 +148,15 @@ enum ControlResponse {
     },
 }
 
-pub async fn bind_control_socket(path: &Path) -> io::Result<UnixListener> {
+/// The local control channel: a 0600 Unix socket on Linux, a current-user-only
+/// named pipe on Windows. Either way only this user can ask for a pairing code.
+#[cfg(unix)]
+pub type ControlListener = tokio::net::UnixListener;
+
+#[cfg(unix)]
+pub async fn bind_control_socket(path: &Path) -> io::Result<ControlListener> {
+    use tokio::net::{UnixListener, UnixStream};
+
     let parent = path.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "control socket has no parent")
     })?;
@@ -169,33 +176,289 @@ pub async fn bind_control_socket(path: &Path) -> io::Result<UnixListener> {
     }
 
     let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    crate::platform::set_private_file(path)?;
     Ok(listener)
 }
 
-pub async fn serve_control(listener: UnixListener, pairing: Arc<PairingManager>) -> io::Result<()> {
+#[cfg(unix)]
+pub async fn serve_control(
+    listener: ControlListener,
+    pairing: Arc<PairingManager>,
+) -> io::Result<()> {
     loop {
-        let (stream, _) = listener.accept().await?;
+        let (mut stream, _) = listener.accept().await?;
         let pairing = Arc::clone(&pairing);
         tokio::spawn(async move {
-            if let Err(error) = handle_control_connection(stream, pairing).await {
+            if let Err(error) = handle_control_connection(&mut stream, pairing).await {
                 tracing::warn!(%error, "modebid control request failed");
             }
         });
     }
 }
 
-async fn handle_control_connection(
-    mut stream: UnixStream,
-    pairing: Arc<PairingManager>,
-) -> io::Result<()> {
-    let mut request = Vec::new();
-    {
-        let mut limited = (&mut stream).take(257);
-        limited.read_to_end(&mut request).await?;
+#[cfg(windows)]
+pub use self::pipe::{bind_control_socket, serve_control, ControlListener};
+
+#[cfg(windows)]
+mod pipe {
+    use super::{handle_control_connection, PairingManager};
+    use std::{ffi::OsString, io, path::Path, sync::Arc, time::Duration};
+    use tokio::{
+        io::AsyncReadExt,
+        net::windows::named_pipe::{NamedPipeServer, ServerOptions},
+    };
+
+    /// ERROR_ACCESS_DENIED: what `first_pipe_instance` reports when the pipe already exists.
+    const ERROR_ACCESS_DENIED: i32 = 5;
+
+    pub struct ControlListener {
+        name: OsString,
+        /// The instance waiting for the next client. A fresh one is created
+        /// before a connected instance is handed off, so the name never lapses.
+        next: NamedPipeServer,
     }
 
-    let response = if request.len() > 256 {
+    pub async fn bind_control_socket(path: &Path) -> io::Result<ControlListener> {
+        let name = path.as_os_str().to_owned();
+        let next = create_instance(&name, true).map_err(|error| {
+            if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
+                io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    format!(
+                        "GNOMAD is already running for this user (control pipe {} is in use)",
+                        path.display()
+                    ),
+                )
+            } else {
+                error
+            }
+        })?;
+        Ok(ControlListener { name, next })
+    }
+
+    pub async fn serve_control(
+        mut listener: ControlListener,
+        pairing: Arc<PairingManager>,
+    ) -> io::Result<()> {
+        loop {
+            listener.next.connect().await?;
+            let replacement = create_instance(&listener.name, false)?;
+            let mut pipe = std::mem::replace(&mut listener.next, replacement);
+            let pairing = Arc::clone(&pairing);
+            tokio::spawn(async move {
+                if let Err(error) = handle_control_connection(&mut pipe, pairing).await {
+                    tracing::warn!(%error, "modebid control request failed");
+                }
+                // Hold our end open until the client has read the response
+                // and closed, so it is never discarded with the instance.
+                let mut byte = [0u8; 1];
+                let _ = tokio::time::timeout(Duration::from_secs(5), pipe.read(&mut byte)).await;
+            });
+        }
+    }
+
+    fn create_instance(name: &OsString, first: bool) -> io::Result<NamedPipeServer> {
+        let descriptor = security::CurrentUserOnly::new()?;
+        let mut attributes = descriptor.attributes();
+        // SAFETY: `attributes` points at a security descriptor that `descriptor`
+        // keeps alive for the duration of this call, which is all CreateNamedPipe needs.
+        unsafe {
+            ServerOptions::new()
+                .first_pipe_instance(first)
+                .reject_remote_clients(true)
+                .create_with_security_attributes_raw(
+                    name,
+                    std::ptr::addr_of_mut!(attributes).cast(),
+                )
+        }
+    }
+
+    mod security {
+        use std::{io, ptr};
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, LocalFree, HANDLE},
+            Security::{
+                Authorization::{
+                    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+                    SDDL_REVISION_1,
+                },
+                GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+                TOKEN_QUERY, TOKEN_USER,
+            },
+            System::Threading::{GetCurrentProcess, OpenProcessToken},
+        };
+
+        /// A security descriptor whose DACL grants full access to the current
+        /// user's SID and nobody else (no Everyone/anonymous read, unlike the
+        /// default named-pipe DACL). Protected, so nothing is inherited.
+        pub struct CurrentUserOnly(PSECURITY_DESCRIPTOR);
+
+        impl CurrentUserOnly {
+            pub fn new() -> io::Result<Self> {
+                let sddl = format!("D:P(A;;GA;;;{})", current_user_sid()?);
+                let wide: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+                let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+                // SAFETY: `wide` is NUL-terminated; the out-pointer is valid.
+                let ok = unsafe {
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                        wide.as_ptr(),
+                        SDDL_REVISION_1,
+                        &mut descriptor,
+                        ptr::null_mut(),
+                    )
+                };
+                if ok == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(Self(descriptor))
+            }
+
+            pub fn attributes(&self) -> SECURITY_ATTRIBUTES {
+                SECURITY_ATTRIBUTES {
+                    nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: self.0,
+                    bInheritHandle: 0,
+                }
+            }
+        }
+
+        impl Drop for CurrentUserOnly {
+            fn drop(&mut self) {
+                // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
+                unsafe { LocalFree(self.0) };
+            }
+        }
+
+        fn current_user_sid() -> io::Result<String> {
+            // SAFETY: standard token query; every handle and buffer is released below.
+            unsafe {
+                let mut token: HANDLE = ptr::null_mut();
+                if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let result = (|| {
+                    let mut needed = 0u32;
+                    GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut needed);
+                    // u64 storage keeps the TOKEN_USER (pointer-aligned) correctly aligned.
+                    let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+                    if GetTokenInformation(
+                        token,
+                        TokenUser,
+                        buffer.as_mut_ptr().cast(),
+                        needed,
+                        &mut needed,
+                    ) == 0
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let user = &*(buffer.as_ptr() as *const TOKEN_USER);
+                    let mut text = ptr::null_mut();
+                    if ConvertSidToStringSidW(user.User.Sid, &mut text) == 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+                    let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+                    LocalFree(text.cast());
+                    Ok(sid)
+                })();
+                CloseHandle(token);
+                result
+            }
+        }
+
+        #[cfg(test)]
+        pub fn current_user_sid_for_tests() -> io::Result<String> {
+            current_user_sid()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{create_instance, security};
+        use std::{ffi::OsString, os::windows::io::AsRawHandle, ptr};
+        use windows_sys::Win32::{
+            Foundation::LocalFree,
+            Security::{
+                Authorization::{
+                    ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo,
+                    SDDL_REVISION_1, SE_KERNEL_OBJECT,
+                },
+                DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+            },
+        };
+
+        /// The pipe's real DACL, read back from the kernel object, admits only
+        /// the current user: no Everyone (WD) or Anonymous (AN) read access,
+        /// which the default named-pipe DACL would grant.
+        #[tokio::test]
+        async fn control_pipe_dacl_admits_only_the_current_user() {
+            let name = OsString::from(format!(r"\\.\pipe\gnomad-dacl-test-{}", std::process::id()));
+            let pipe = create_instance(&name, true).expect("create pipe");
+            let sid = security::current_user_sid_for_tests().expect("user SID");
+
+            // SAFETY: the handle is live for the call; outputs are freed below.
+            let sddl = unsafe {
+                let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+                let status = GetSecurityInfo(
+                    pipe.as_raw_handle(),
+                    SE_KERNEL_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut descriptor,
+                );
+                assert_eq!(status, 0, "GetSecurityInfo");
+                let mut text = ptr::null_mut();
+                let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    ptr::null_mut(),
+                );
+                assert_ne!(
+                    ok, 0,
+                    "ConvertSecurityDescriptorToStringSecurityDescriptorW"
+                );
+                let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+                let sddl = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+                LocalFree(text.cast());
+                LocalFree(descriptor);
+                sddl
+            };
+
+            assert!(sddl.starts_with("D:P"), "DACL must be protected: {sddl}");
+            assert!(sddl.contains(&sid), "current user missing: {sddl}");
+            let aces = sddl.matches("(A;").count();
+            assert_eq!(aces, 1, "exactly one allow ACE expected: {sddl}");
+            assert!(!sddl.contains(";WD)") && !sddl.contains(";AN)"), "{sddl}");
+        }
+    }
+}
+
+/// Reads one request (up to a newline, EOF, or the size limit), answers it
+/// with one JSON line, and shuts down the write side where the transport can.
+/// Named pipes can't half-close, so the newline is what ends a request there.
+async fn handle_control_connection<S>(
+    stream: &mut S,
+    pairing: Arc<PairingManager>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut request = Vec::new();
+    let mut chunk = [0u8; 64];
+    while request.len() <= MAX_CONTROL_REQUEST && !request.contains(&b'\n') {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            break;
+        }
+        request.extend_from_slice(&chunk[..read]);
+    }
+
+    let response = if request.len() > MAX_CONTROL_REQUEST {
         ControlResponse::Error {
             error: "request_too_large",
             message: "The local control request was too large.".to_string(),
@@ -219,7 +482,8 @@ async fn handle_control_connection(
         }
     };
 
-    let body = serde_json::to_vec(&response).map_err(io::Error::other)?;
+    let mut body = serde_json::to_vec(&response).map_err(io::Error::other)?;
+    body.push(b'\n');
     stream.write_all(&body).await?;
     stream.shutdown().await
 }
@@ -255,38 +519,13 @@ fn load_token_hash(path: &Path) -> Result<Option<[u8; 32]>> {
 }
 
 fn persist_token_hash(path: &Path, token_hash: [u8; 32]) -> Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| anyhow!("token path has no parent"))?;
-    fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-
-    let temp_path = path.with_extension(format!(
-        "tmp-{}-{}",
-        std::process::id(),
-        rand::random::<u64>()
-    ));
-    let result = (|| -> Result<()> {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temp_path)
-            .with_context(|| format!("create {}", temp_path.display()))?;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        let record = TokenRecord {
-            version: 1,
-            token_hash: URL_SAFE_NO_PAD.encode(token_hash),
-        };
-        serde_json::to_writer(&mut file, &record)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temp_path, path).with_context(|| format!("replace {}", path.display()))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp_path);
-    }
-    result
+    let record = TokenRecord {
+        version: 1,
+        token_hash: URL_SAFE_NO_PAD.encode(token_hash),
+    };
+    let mut body = serde_json::to_vec(&record)?;
+    body.push(b'\n');
+    crate::platform::secure_write(path, &body).with_context(|| format!("write {}", path.display()))
 }
 
 fn random_code() -> String {

@@ -1,12 +1,6 @@
-use crate::apps::{discover_apps, is_safe_desktop_id};
+use crate::apps::{discover_apps, is_safe_desktop_id, DesktopApp};
 use async_trait::async_trait;
-use std::{
-    env, fmt, fs, io,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::Arc,
-};
+use std::{env, fmt, io, path::PathBuf, process::Stdio, sync::Arc};
 use tokio::process::Command;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,9 +27,13 @@ pub enum LaunchBackendError {
 impl fmt::Display for LaunchBackendError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Spawn(error) => write!(formatter, "could not start gtk-launch: {error}"),
-            Self::Exited(Some(code)) => write!(formatter, "gtk-launch exited with status {code}"),
-            Self::Exited(None) => write!(formatter, "gtk-launch was terminated by a signal"),
+            Self::Spawn(error) => {
+                write!(formatter, "could not start application launcher: {error}")
+            }
+            Self::Exited(Some(code)) => {
+                write!(formatter, "application launcher exited with status {code}")
+            }
+            Self::Exited(None) => write!(formatter, "application launcher was terminated"),
         }
     }
 }
@@ -46,14 +44,16 @@ pub trait LaunchBackend: Send + Sync {
     async fn launch(&self, desktop_id: &str) -> Result<(), LaunchBackendError>;
 }
 
+#[cfg(unix)]
 pub struct GtkLaunchBackend {
     executable: Option<PathBuf>,
     support: LaunchSupport,
 }
 
+#[cfg(unix)]
 impl GtkLaunchBackend {
     pub fn detect() -> Self {
-        let executable = find_executable("gtk-launch");
+        let executable = crate::platform::find_executable("gtk-launch");
         let has_display =
             env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some();
         let has_session_bus = env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some();
@@ -77,6 +77,7 @@ impl GtkLaunchBackend {
     }
 }
 
+#[cfg(unix)]
 #[async_trait]
 impl LaunchBackend for GtkLaunchBackend {
     fn support(&self) -> LaunchSupport {
@@ -107,14 +108,85 @@ impl LaunchBackend for GtkLaunchBackend {
     }
 }
 
+#[cfg(windows)]
+pub struct ShellLaunchBackend {
+    executable: Option<PathBuf>,
+    support: LaunchSupport,
+}
+
+#[cfg(windows)]
+impl ShellLaunchBackend {
+    pub fn detect() -> Self {
+        let executable = env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .map(|windows| windows.join("explorer.exe"))
+            .filter(|path| crate::platform::is_executable(path))
+            .or_else(|| crate::platform::find_executable("explorer"));
+        let support = if executable.is_some() {
+            LaunchSupport::Supported
+        } else {
+            LaunchSupport::Unsupported("explorer.exe was not found".to_string())
+        };
+        Self {
+            executable,
+            support,
+        }
+    }
+}
+
+#[cfg(windows)]
+#[async_trait]
+impl LaunchBackend for ShellLaunchBackend {
+    fn support(&self) -> LaunchSupport {
+        self.support.clone()
+    }
+
+    async fn launch(&self, desktop_id: &str) -> Result<(), LaunchBackendError> {
+        let executable = self.executable.as_ref().ok_or_else(|| {
+            LaunchBackendError::Spawn(io::Error::new(
+                io::ErrorKind::NotFound,
+                "explorer.exe is unavailable",
+            ))
+        })?;
+        let status = Command::new(executable)
+            .arg(format!(r"shell:AppsFolder\{desktop_id}"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await
+            .map_err(LaunchBackendError::Spawn)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(LaunchBackendError::Exited(status.code()))
+        }
+    }
+}
+
+enum AppCatalog {
+    Directories(Vec<PathBuf>),
+    Static(Vec<DesktopApp>),
+}
+
 pub struct LaunchService {
-    app_dirs: Vec<PathBuf>,
+    catalog: AppCatalog,
     backend: Arc<dyn LaunchBackend>,
 }
 
 impl LaunchService {
     pub fn new(app_dirs: Vec<PathBuf>, backend: Arc<dyn LaunchBackend>) -> Self {
-        Self { app_dirs, backend }
+        Self {
+            catalog: AppCatalog::Directories(app_dirs),
+            backend,
+        }
+    }
+
+    pub fn with_apps(apps: Vec<DesktopApp>, backend: Arc<dyn LaunchBackend>) -> Self {
+        Self {
+            catalog: AppCatalog::Static(apps),
+            backend,
+        }
     }
 
     pub fn support(&self) -> LaunchSupport {
@@ -125,10 +197,11 @@ impl LaunchService {
         if !is_safe_desktop_id(desktop_id) {
             return Err(LaunchError::NotFound);
         }
-        let Some(app) = discover_apps(&self.app_dirs)
-            .into_iter()
-            .find(|app| app.id == desktop_id)
-        else {
+        let apps = match &self.catalog {
+            AppCatalog::Directories(dirs) => discover_apps(dirs),
+            AppCatalog::Static(apps) => apps.clone(),
+        };
+        let Some(app) = apps.into_iter().find(|app| app.id == desktop_id) else {
             return Err(LaunchError::NotFound);
         };
         if !app.launchable {
@@ -152,17 +225,4 @@ pub enum LaunchError {
     NotLaunchable,
     Unsupported(String),
     Backend(LaunchBackendError),
-}
-
-fn find_executable(name: &str) -> Option<PathBuf> {
-    let path = env::var_os("PATH")?;
-    env::split_paths(&path)
-        .map(|directory| directory.join(name))
-        .find(|candidate| is_executable(candidate))
-}
-
-fn is_executable(path: &Path) -> bool {
-    fs::metadata(path)
-        .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
 }

@@ -4,6 +4,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
+
 pub const MAX_TEXT_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone)]
@@ -44,7 +47,7 @@ impl FileService {
         for entry in fs::read_dir(&path).map_err(map_io_error)? {
             let entry = entry.map_err(map_io_error)?;
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
+            if should_skip_entry(&entry, &name)? {
                 continue;
             }
             let file_type = entry.file_type().map_err(map_io_error)?;
@@ -174,6 +177,12 @@ impl fmt::Display for FileError {
 impl std::error::Error for FileError {}
 
 fn validate_relative_path(requested: &str) -> Result<PathBuf, FileError> {
+    let bytes = requested.as_bytes();
+    let has_drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if requested.contains('\\') || requested.contains(':') || has_drive_prefix {
+        return Err(FileError::Forbidden);
+    }
+
     let mut relative = PathBuf::new();
     for component in Path::new(requested).components() {
         match component {
@@ -191,6 +200,24 @@ fn validate_relative_path(requested: &str) -> Result<PathBuf, FileError> {
         }
     }
     Ok(relative)
+}
+
+fn should_skip_entry(entry: &fs::DirEntry, name: &str) -> Result<bool, FileError> {
+    if name.starts_with('.') {
+        return Ok(true);
+    }
+    #[cfg(windows)]
+    {
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+        const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+        let attributes = entry.metadata().map_err(map_io_error)?.file_attributes();
+        return Ok(attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = entry;
+        Ok(false)
+    }
 }
 
 fn reject_hidden_components(path: &Path) -> Result<(), FileError> {
@@ -221,5 +248,38 @@ fn map_io_error(error: io::Error) -> FileError {
         io::ErrorKind::NotFound => FileError::NotFound,
         io::ErrorKind::InvalidInput => FileError::InvalidPath,
         _ => FileError::Io(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_windows_and_unix_absolute_or_traversing_paths() {
+        for path in [
+            "../escape",
+            "/etc/passwd",
+            r"\Windows\System32",
+            r"C:\Windows\System32",
+            r"C:relative",
+            r"\\server\share\file.txt",
+            r"\\?\C:\Windows\System32",
+            "file.txt:alternate-stream",
+        ] {
+            assert!(
+                matches!(validate_relative_path(path), Err(FileError::Forbidden)),
+                "path={path}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_api_style_relative_paths() {
+        assert_eq!(
+            validate_relative_path("Documents/notes/today.txt").unwrap(),
+            PathBuf::from("Documents").join("notes").join("today.txt")
+        );
+        assert_eq!(validate_relative_path("").unwrap(), PathBuf::new());
     }
 }

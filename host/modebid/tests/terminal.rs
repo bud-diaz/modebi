@@ -3,6 +3,7 @@ use axum::{
     http::{Request, StatusCode},
     Router,
 };
+#[cfg(unix)]
 use futures_util::{SinkExt, StreamExt};
 use modebid::{
     pairing::{PairingManager, SystemClock},
@@ -10,8 +11,12 @@ use modebid::{
     terminal::{TerminalError, TerminalManager},
     AppState,
 };
-use std::{path::Path, sync::Arc, time::Duration};
+#[cfg(unix)]
+use std::time::Duration;
+use std::{path::Path, sync::Arc};
+#[cfg(unix)]
 use tokio::net::TcpListener;
+#[cfg(unix)]
 use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, Message},
@@ -113,6 +118,7 @@ async fn capabilities_report_terminal_support() {
     assert_eq!(json["terminal"], "supported");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn websocket_runs_commands_and_releases_session_after_exit() {
     let temp = tempfile::tempdir().expect("tempdir");

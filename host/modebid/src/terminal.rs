@@ -3,12 +3,14 @@ use futures_util::{SinkExt, StreamExt};
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde::Serialize;
 use std::{
-    env, fmt, fs, io,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    fmt, io,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::env;
 use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
@@ -49,13 +51,7 @@ pub struct TerminalManager {
 
 impl TerminalManager {
     pub fn new(home: PathBuf) -> Self {
-        let shell = env::var_os("SHELL")
-            .map(PathBuf::from)
-            .filter(|path| is_executable(path))
-            .or_else(|| {
-                let fallback = PathBuf::from("/bin/sh");
-                is_executable(&fallback).then_some(fallback)
-            });
+        let shell = detect_shell();
         match shell {
             Some(shell) => Self {
                 slot: Mutex::new(None),
@@ -65,9 +61,7 @@ impl TerminalManager {
             None => Self {
                 slot: Mutex::new(None),
                 config: None,
-                support: TerminalSupport::Unsupported(
-                    "Neither SHELL nor /bin/sh is executable".to_string(),
-                ),
+                support: TerminalSupport::Unsupported(shell_unavailable_reason().to_string()),
             },
         }
     }
@@ -243,8 +237,29 @@ async fn run_pty(socket: WebSocket, config: TerminalConfig) -> anyhow::Result<()
     Ok(())
 }
 
-fn is_executable(path: &Path) -> bool {
-    fs::metadata(path)
-        .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+#[cfg(unix)]
+fn detect_shell() -> Option<PathBuf> {
+    env::var_os("SHELL")
+        .map(PathBuf::from)
+        .filter(|path| crate::platform::is_executable(path))
+        .or_else(|| {
+            let fallback = PathBuf::from("/bin/sh");
+            crate::platform::is_executable(&fallback).then_some(fallback)
+        })
+}
+
+#[cfg(windows)]
+fn detect_shell() -> Option<PathBuf> {
+    crate::platform::find_executable("pwsh")
+        .or_else(|| crate::platform::find_executable("powershell"))
+}
+
+#[cfg(unix)]
+fn shell_unavailable_reason() -> &'static str {
+    "Neither SHELL nor /bin/sh is executable"
+}
+
+#[cfg(windows)]
+fn shell_unavailable_reason() -> &'static str {
+    "Neither pwsh.exe nor powershell.exe was found in PATH"
 }

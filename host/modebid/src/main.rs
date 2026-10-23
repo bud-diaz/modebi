@@ -1,6 +1,7 @@
+#[cfg(unix)]
+use modebid::dock_placement::{DockPlacementDefaultOutcome, DockPlacementDefaultService};
 use modebid::{
     apps::default_application_dirs,
-    dock_placement::{DockPlacementDefaultOutcome, DockPlacementDefaultService},
     pairing::{bind_control_socket, serve_control, PairingManager, SystemClock},
     router, AppState,
 };
@@ -23,9 +24,7 @@ async fn main() -> anyhow::Result<()> {
 
     let bind = env::var("MODEBID_BIND").unwrap_or_else(|_| "127.0.0.1:8765".to_string());
     let addr: SocketAddr = bind.parse()?;
-    let home = env::var_os("HOME")
-        .map(PathBuf::from)
-        .ok_or_else(|| anyhow::anyhow!("HOME is required"))?;
+    let home = home_dir().ok_or_else(|| anyhow::anyhow!("{HOME_VAR} is required"))?;
     let state_dir = state_dir(Some(&home))?;
     let token_path = env::var_os("MODEBID_TOKEN_PATH")
         .map(PathBuf::from)
@@ -50,6 +49,7 @@ async fn main() -> anyhow::Result<()> {
     // Best-effort, one-time-ever flip of dock placement to enabled-by-default
     // -- see dock_placement's module docs. Spawned so a slow/unavailable
     // `gnome-extensions` can never delay the server starting to listen.
+    #[cfg(unix)]
     tokio::spawn(async move {
         match DockPlacementDefaultService::detect()
             .ensure_default_enabled()
@@ -74,16 +74,39 @@ async fn main() -> anyhow::Result<()> {
         result = async { axum::serve(listener, app).await } => result.map_err(Into::into),
         result = serve_control(control_listener, pairing) => result.map_err(Into::into),
     };
+    // A named pipe disappears with its last handle; only a Unix socket leaves a file.
+    #[cfg(unix)]
     let _ = std::fs::remove_file(control_path);
     result
 }
 
+#[cfg(unix)]
+const HOME_VAR: &str = "HOME";
+#[cfg(windows)]
+const HOME_VAR: &str = "USERPROFILE";
+
+fn home_dir() -> Option<PathBuf> {
+    env::var_os(HOME_VAR).map(PathBuf::from)
+}
+
+#[cfg(unix)]
 fn state_dir(home: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
     if let Some(path) = env::var_os("XDG_STATE_HOME") {
         return Ok(PathBuf::from(path).join("modebi"));
     }
     home.map(|path| path.join(".local/state/modebi"))
         .ok_or_else(|| anyhow::anyhow!("HOME or XDG_STATE_HOME is required"))
+}
+
+/// `%LOCALAPPDATA%\GNOMAD`: per-user, not roamed, and its inherited ACL
+/// already limits it to the user (plus SYSTEM and Administrators).
+#[cfg(windows)]
+fn state_dir(home: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
+    if let Some(path) = env::var_os("LOCALAPPDATA") {
+        return Ok(PathBuf::from(path).join("GNOMAD"));
+    }
+    home.map(|path| path.join(r"AppData\Local\GNOMAD"))
+        .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA or USERPROFILE is required"))
 }
 
 /// Resolves the URL handed to the phone for pairing: an explicit override
@@ -156,6 +179,7 @@ mod tests {
     }
 }
 
+#[cfg(unix)]
 fn control_socket_path(state_dir: &std::path::Path) -> PathBuf {
     if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
         return PathBuf::from(path);
@@ -164,4 +188,24 @@ fn control_socket_path(state_dir: &std::path::Path) -> PathBuf {
         return PathBuf::from(path).join("modebi/modebid.sock");
     }
     state_dir.join("runtime/modebid.sock")
+}
+
+/// `\\.\pipe\gnomad-<user>`. Must match `modebi-cli`'s `control_socket_path`.
+#[cfg(windows)]
+fn control_socket_path(_state_dir: &std::path::Path) -> PathBuf {
+    if let Some(path) = env::var_os("MODEBID_CONTROL_SOCKET") {
+        return PathBuf::from(path);
+    }
+    let user: String = env::var("USERNAME")
+        .unwrap_or_default()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    PathBuf::from(format!(r"\\.\pipe\gnomad-{user}"))
 }
