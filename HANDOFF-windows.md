@@ -137,7 +137,7 @@ Windows-only dependencies go under `[target.'cfg(windows)'.dependencies]` in `ho
 ## Step 4: Packaging, CI, docs
 
 - **Installer:**
-  - A WiX MSI (`cargo wix`) into `%ProgramFiles%\GNOMAD\`, shipping `modebid.exe` plus the CLI as both `gnomad.exe` and `modebi.exe`.
+  - A WiX MSI (`cargo wix`) into `%ProgramFiles%\GNOMAD\`, shipping `modebid.exe` plus the CLI as `gnomad.exe` only. Windows has no legacy installs, so there's no `modebi.exe` alias.
   - It registers the per-user logon Scheduled Task and adds the firewall rule, subject to Bud's decision.
   - Sources go under `host/packaging/windows/`.
 - **One-liner:** `install.ps1`, mirroring `install.sh`: download the MSI, verify `.sha256`, install, start, then `gnomad pair`. It is hosted next to the `.deb` in the `bud-diaz/paper-packs` `gnomad` release: `irm https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.ps1 | iex`.
@@ -171,11 +171,21 @@ Windows-only dependencies go under `[target.'cfg(windows)'.dependencies]` in `ho
 ## Conventions carried over from this repo
 
 - Never claim support without a tested row in `docs/host-compatibility-matrix.md`. Say exactly what was and wasn't observed.
-- Public name GNOMAD; internal names stay `modebid` / `modebi`, and the `gnomad` CLI is an alias for the same binary.
+- Public name GNOMAD. **Everything user-facing says "gnomad"** (Bud, 2026-10-23): CLI name, help text, messages, installer, docs for users. On Windows the CLI is `gnomad.exe` (`host/modebi-cli/src/bin/gnomad.rs`). Internal names (`modebid`, the `modebi-cli` crate, env vars) remain until the repo-wide scrub in `docs/2026-10-23-modebi-scrub-plan.md` is decided.
 - Keep raw RDP and the companion on the LAN or a user-managed VPN (Tailscale). Never expose them to the internet.
 - Don't push to `main` or open a PR unless Bud asks.
 
 ## Log
+
+### 2026-10-23: Windows-facing "modebi" references changed to "gnomad"
+
+At Bud's request, only the Windows side changed now; a repo-wide scrub is planned separately in `docs/2026-10-23-modebi-scrub-plan.md`.
+- **CLI binary:** the host CLI now also builds as `gnomad.exe` (`src/bin/gnomad.rs` reuses `src/main.rs` via `include!`). Linux packaging still installs `modebi` plus the `gnomad` wrapper, unchanged.
+- **Windows help text:** lists only `gnomad pair`.
+- **`gnomad dock-placement` on Windows:** refuses with a clear "Ubuntu hosts only" message.
+- **Expired-code message:** the API message the phone shows now says `gnomad pair`. That's correct on Linux too, where the `gnomad` wrapper exists.
+- **Verified on Windows:** clean build, `gnomad.exe --help`, `gnomad.exe pair` against a running `modebid.exe`, and `cargo test --workspace` (32 pass).
+- Earlier entries that mention `modebi.exe pair` are history from before this change.
 
 ### 2026-10-23: Step 2 A–E committed and pushed together; Linux not re-run
 

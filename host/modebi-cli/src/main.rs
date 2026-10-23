@@ -42,6 +42,9 @@ fn pair() -> Result<()> {
 const DOCK_PLACEMENT_UUID: &str = "gnomad-dock-placement@gnomad";
 
 fn dock_placement(action: Option<&str>, extra: Option<String>) -> Result<()> {
+    if cfg!(windows) {
+        bail!("dock-placement is a GNOME feature and is only available on Ubuntu hosts");
+    }
     if extra.is_some() {
         bail!("usage: gnomad dock-placement enable|disable|status");
     }
@@ -203,6 +206,14 @@ enum ControlResponse {
     },
 }
 
+#[cfg(windows)]
+fn print_help() {
+    println!("GNOMAD host CLI");
+    println!("usage:");
+    println!("  gnomad pair    create a five-minute pairing code from the running GNOMAD host");
+}
+
+#[cfg(unix)]
 fn print_help() {
     println!("GNOMAD host CLI (modebi is a compatibility alias)");
     println!("usage:");

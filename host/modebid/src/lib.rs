@@ -546,7 +546,7 @@ impl IntoResponse for PairHttpError {
                 StatusCode::GONE,
                 ErrorResponse {
                     error: "expired_pairing_code",
-                    message: "The pairing code has expired. Run `modebi pair` again.",
+                    message: "The pairing code has expired. Run `gnomad pair` again.",
                 },
             ),
             PairingExchangeError::Storage(error) => {
