@@ -4,6 +4,8 @@ This file covers the work to make a Windows PC, **including Windows Home**, a GN
 
 Branch: `claude/gnomad-windows-support-7a0obw`. Keep Windows work on this branch until Bud says otherwise.
 
+The original plan is `docs/2026-10-23-gnomad-windows-host-plan.md`; this file supersedes it where they differ.
+
 Read `README.md`, `docs/architecture.md` and `docs/host-compatibility-matrix.md` first. The main `HANDOFF.md` is the history of the Ubuntu/iOS work; it's large, so search it rather than reading all of it.
 
 ## Status at handoff
