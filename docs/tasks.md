@@ -13,5 +13,7 @@ A living list of rules learned while working in this repo. Read it at the start 
 - `ironrdp-server` 0.13 has no hook for custom DVCs; the spike vendors a patched copy (`vendor/GNOMAD-PATCH.md`). To exercise a custom DVC end to end, attach `DrdynvcClient::new().with_dynamic_channel(..)` to the scratch screenshot client's `ClientConnector` (build with the `dvc,core` features).
 - Windows `InjectTouchInput` must list every contact that's still down in every call, may list each pointer id only once, and refuses DOWN on an id that's already down. RDPEI frames only carry the contacts that changed, so keep a full contact table and expand each frame (see `touch.rs`).
 - For local touch tests on Bud's live desktop, inject a cancelled gesture (down, move, then up with the canceled flag) so nothing gets clicked.
+- In Windows PowerShell 5.1, a `git commit -m` message containing double quotes is split into extra arguments (git then reports "pathspec did not match"). Write the message to a scratchpad file and use `git commit -F <file>`.
+- User-facing names are always "gnomad", never "modebi" (Bud, 2026-10-23). Internal renames follow `docs/2026-10-23-modebi-scrub-plan.md` only once Bud decides.
 - Give Bud each shell command in its own code block on a single line. Commands pasted back to back run together (`-Action AllowNew-NetFirewallRule`).
 - Creating firewall rules needs admin rights and changes security settings, so it's Bud's step. Give the exact command; don't run it.
