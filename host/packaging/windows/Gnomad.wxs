@@ -8,18 +8,27 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="GNOMAD" />
     </StandardDirectory>
-    <Component Id="HostBinaries" Directory="INSTALLFOLDER" Guid="*">
+    <Component Id="GnomadDaemon" Directory="INSTALLFOLDER" Guid="*">
       <File Id="GnomaddExe" Source="$(var.HostBinDir)\gnomadd.exe" KeyPath="yes" />
-      <File Id="GnomadExe" Source="$(var.HostBinDir)\gnomad.exe" />
-      <File Id="RegisterTaskScript" Source="host/packaging/windows/register-task.ps1" />
-      <File Id="UnregisterTaskScript" Source="host/packaging/windows/unregister-task.ps1" />
+    </Component>
+    <Component Id="GnomadCli" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="GnomadExe" Source="$(var.HostBinDir)\gnomad.exe" KeyPath="yes" />
+    </Component>
+    <Component Id="RegisterTaskScript" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="RegisterTaskScriptFile" Source="host/packaging/windows/register-task.ps1" KeyPath="yes" />
+    </Component>
+    <Component Id="UnregisterTaskScript" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="UnregisterTaskScriptFile" Source="host/packaging/windows/unregister-task.ps1" KeyPath="yes" />
     </Component>
     <Component Id="GnomadFirewall" Directory="INSTALLFOLDER" Guid="*">
       <firewall:FirewallException Id="GnomadFirewallRule" Name="GNOMAD" Scope="localSubnet" Protocol="tcp" Port="8765,3390" Profile="private" />
       <RegistryValue Root="HKLM" Key="Software\Paperweight\GNOMAD" Name="FirewallInstalled" Type="integer" Value="1" KeyPath="yes" />
     </Component>
     <Feature Id="Main" Title="GNOMAD Host" Level="1">
-      <ComponentRef Id="HostBinaries" />
+      <ComponentRef Id="GnomadDaemon" />
+      <ComponentRef Id="GnomadCli" />
+      <ComponentRef Id="RegisterTaskScript" />
+      <ComponentRef Id="UnregisterTaskScript" />
       <ComponentRef Id="GnomadFirewall" />
     </Feature>
     <CustomAction Id="RegisterGnomadTask" Directory="INSTALLFOLDER"
