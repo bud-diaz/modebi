@@ -49,6 +49,17 @@ struct TerminalCoordinatorTests {
     #expect(coordinator.output == "hello\nworld\n")
   }
 
+  @Test func cursorPositionQueryIsHiddenAndReceivesAReply() async {
+    let (coordinator, transport) = makeCoordinator()
+    await coordinator.start(host: profile, acknowledgeHostControl: true)
+
+    transport.simulateReceive(Data("\u{1B}[6nPS prompt> ".utf8))
+    await Task.yield()
+
+    #expect(coordinator.output == "PS prompt> ")
+    #expect(transport.sentData == [Data("\u{1B}[1;1R".utf8)])
+  }
+
   @Test func sendOnlyWorksWhileConnected() async {
     let (coordinator, transport) = makeCoordinator()
 

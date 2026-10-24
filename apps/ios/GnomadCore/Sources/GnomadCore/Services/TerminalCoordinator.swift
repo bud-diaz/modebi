@@ -24,13 +24,17 @@ public final class TerminalCoordinator {
   @ObservationIgnored private let client: GnomadBridgeClient
   @ObservationIgnored private let transport: TerminalTransport
   @ObservationIgnored private let tokenStore: CompanionTokenStore
+  @ObservationIgnored private var pendingControlSequence = ""
+
+  private static let cursorPositionQuery = "\u{1B}[6n"
+  private static let cursorPositionReply = "\u{1B}[1;1R"
 
   public init(client: GnomadBridgeClient, transport: TerminalTransport, tokenStore: CompanionTokenStore) {
     self.client = client
     self.transport = transport
     self.tokenStore = tokenStore
     transport.onReceive = { [weak self] data in
-      self?.output += String(decoding: data, as: UTF8.self)
+      self?.receiveTerminalData(data)
     }
     transport.onClose = { [weak self] error in
       guard let self else { return }
@@ -61,6 +65,7 @@ public final class TerminalCoordinator {
     }
     state = .connecting
     output = ""
+    pendingControlSequence = ""
     do {
       let session = try await client.createTerminalSession(
         baseURL: baseURL, token: token, acknowledgeHostControl: true
@@ -85,5 +90,34 @@ public final class TerminalCoordinator {
     await transport.disconnect()
     state = .idle
     output = ""
+    pendingControlSequence = ""
+  }
+
+  private func receiveTerminalData(_ data: Data) {
+    var text = pendingControlSequence + String(decoding: data, as: UTF8.self)
+    pendingControlSequence = ""
+
+    while let range = text.range(of: Self.cursorPositionQuery) {
+      output += String(text[..<range.lowerBound])
+      text.removeSubrange(..<range.upperBound)
+      Task { [weak self] in
+        guard let self else { return }
+        try? await self.transport.send(Data(Self.cursorPositionReply.utf8))
+      }
+    }
+
+    var retainedPrefix = ""
+    for length in 1..<Self.cursorPositionQuery.count {
+      let prefix = String(Self.cursorPositionQuery.prefix(length))
+      if text.hasSuffix(prefix) {
+        retainedPrefix = prefix
+      }
+    }
+    if retainedPrefix.isEmpty {
+      output += text
+    } else {
+      output += String(text.dropLast(retainedPrefix.count))
+      pendingControlSequence = String(retainedPrefix)
+    }
   }
 }

@@ -1,0 +1,179 @@
+# GNOMAD finish-plan verification tracker
+
+**Source plan:** [`docs/gnomad-finish-plan.md`](gnomad-finish-plan.md)  
+**Purpose:** Turn the remaining work into evidence-backed acceptance checks. A checked box means the named proof is recorded, not merely that code or a workflow exists.
+
+## Status key
+
+- `[x]` — completed with evidence already available in this checkout.
+- `[~]` — implementation/evidence exists, but the final acceptance proof is still missing.
+- `[ ]` — not yet verified or still requires implementation/decision.
+- `N/A` — explicitly out of this beta's scope; record why.
+
+## Current baseline (reconciled 2026-10-24)
+
+- [x] GNOMAD host/CLI and iOS rename commits are on the current branch (`4091f1d` through `5664ad1`).
+- [x] Windows host CI built and uploaded an MSI; Linux CI passed after the release-prebuild fix (`9ed2d3b`).
+- [x] Windows pairing/profile persistence and setup-picker unit coverage landed (`3dcad75`); `HANDOFF.md` records 133 `GnomadCore` tests passing.
+- [x] Windows packaging/docs/CI files are present: `host/packaging/windows/`, `.github/workflows/host-windows.yml`, `.github/workflows/host-linux.yml`, and `docs/windows-host.md`.
+- [x] A legacy-name guard already exists as `scripts/tests/test_gnomad_no_legacy.py` and is invoked by `scripts/validate_structure.py`. It is the implemented equivalent of the plan's proposed `test_no_modebi.py`.
+- [~] The Windows 11 Home MSI has now passed a first interactive install/pair/desktop smoke test. Installed files, task identity, firewall scope, companion health, and a live iPhone desktop connection have evidence below. Reboot, uninstall/reinstall, broader input/app/files/terminal checks, and certificate-pin enforcement remain unaccepted.
+- [~] Phase D remains only partially accepted: persisted generated credentials and certificate fingerprints exist, but pin enforcement, secure-desktop reporting, shared platform copy, and physical-device acceptance remain open.
+
+---
+
+## 0. Before any live-host change
+
+- [ ] Commit or intentionally stash the current `HANDOFF.md` edit before beginning a separate verification branch/session.
+- [ ] Record the exact Git commit tested: `git rev-parse HEAD`.
+- [ ] Record test environment: Windows edition/build, Windows account name, iPhone model/iOS version, and host IP/network.
+- [ ] Confirm the Windows test is an **interactive signed-in user session**; a Scheduled Task cannot capture the intended desktop from a non-interactive/Session 0 context.
+- [ ] Before touching potna, preserve copies of `/etc/modebi/` and `~/.config/systemd/user/modebid.service.d/`, per the migration-risk note in the finish plan.
+
+**Evidence location/date:** ________________________________________________
+
+---
+
+## 1. Phase E — Windows MSI acceptance (highest-priority blocking gate)
+
+### 1.1 Installed-artifact identity and least-privilege setup
+
+- [x] On the Windows 11 Home PC, recorded the MSI filename and SHA-256: `gnomad-host-windows-x64.msi`, `aef824e20618f8432bad6ece093f333f96912ee119d038b92a107a2cbf996fb6`; the transferred copy matched.
+- [x] Confirmed installed binaries exist under `%ProgramFiles%\\GNOMAD\\`: `gnomadd.exe` and `gnomad.exe`.
+- [x] Confirmed the installed product directory contains only `gnomad.exe`, `gnomadd.exe`, `register-task.ps1`, and `unregister-task.ps1`; no `modebid.exe` or `modebi.exe` was present.
+- [x] Confirmed exactly one `GNOMAD` Scheduled Task is running as `bud`, has an interactive/logon trigger, Limited run level, and executes `C:\\Program Files\\GNOMAD\\gnomadd.exe`.
+- [x] Confirmed the host is a per-user interactive Scheduled Task, not a Windows service or SYSTEM/elevated desktop-capture process.
+- [x] Confirmed exactly one enabled inbound firewall rule named `GNOMAD`: TCP **8765 and 3390**, Private profile, remote scope **LocalSubnet**.
+- [x] Confirmed no Public-profile rule or unrestricted remote-address rule was created by the MSI.
+
+**Evidence (2026-10-24):** remote MSI SHA-256 matched the source artifact; Windows inspection listed the four installed files above, one running interactive `GNOMAD` task, and one enabled Private/LocalSubnet firewall rule.
+
+### 1.2 Host process and companion API
+
+- [x] Started/logged on with the `GNOMAD` task; `gnomadd.exe` is running from `C:\\Program Files\\GNOMAD\\gnomadd.exe` (PID is intentionally not recorded because it changes on task restart).
+- [x] Ran `& "$env:ProgramFiles\\GNOMAD\\gnomad.exe" pair` from the installed location; it printed a one-time, five-minute code. Do not put pairing codes in this tracker. Bare `gnomad pair` is not yet on `PATH` on Windows.
+- [x] Paired once from the iPhone over the trusted Tailnet and completed a live desktop connection. The first attempt exposed a loopback-only companion bind; setting the current user's `GNOMAD_BIND=0.0.0.0:8765` and restarting only the `GNOMAD` task made the companion reachable.
+- [ ] Confirm the capability values are observed, not assumed:
+  - [x] `platform: windows` (observed from `/v1/health`)
+  - [x] `desktopServer: supported` (observed from `/v1/health`)
+  - [ ] `appLaunch: supported`
+  - [ ] `terminal: supported`
+  - [ ] `files: read_only`
+  - [ ] phone/display-mode capability remains unsupported on Windows
+- [~] The companion now listens on `0.0.0.0:8765` so the paired phone can reach it; `/v1/health` was verified from potna over Tailscale at `100.117.28.55`. The installed firewall rule remains Private/LocalSubnet and no public-internet exposure was configured. Reconfirm the final intended LAN/Tailnet scope before release.
+
+**Observed health payload / date (2026-10-24):** `{"status":"ok","service":"gnomadd","version":"0.1.0","authRequired":true,"platform":"windows","desktopServer":"supported"}`. Authenticated `/v1/capabilities` values beyond these fields still need recording.
+
+### 1.3 iPhone → installed Windows host product journey
+
+Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old spike or a debug server.
+
+- [x] Paired with a generated code and reached the Windows desktop without entering the Windows-account password. This is the first live confirmation of the generated GNOMAD RDP credential path; inspect the saved profile fields separately before claiming certificate-pin enforcement.
+- [x] Confirmed the Desktop tab connects and renders the current Windows desktop from the installed MSI host.
+- [x] Verified first frame, typing (including modifiers), click, right-click, wheel/scroll, rotation, and background → foreground behavior. Qualitative result: all passed in the first Windows 11 Home/iPhone smoke test; latency and CPU were not measured.
+- [ ] Launch Notepad from the Home grid; confirm it becomes visible in the Desktop tab.
+- [ ] Launch Calculator from the Home grid; confirm it becomes visible in the Desktop tab.
+- [~] Terminal did **not** reach a usable prompt on the tested build. It displayed the PowerShell cursor-position query as `[6n`, so `whoami` could not be run. Diagnosis: the plain-text client did not answer the ANSI `ESC[6n` terminal query. A source fix now hides that query and replies `ESC[1;1R`; it passed the new regression test plus all 134 `GnomadCore` tests, but still requires an iPhone build/install and live retest.
+- [x] In Files, browsed `Documents`; normal navigation worked and write actions remained unavailable.
+- [ ] Lock the PC and trigger a UAC consent prompt separately; record the actual secure-desktop result. Expected limitation: normal-user capture/input is unavailable. Do not claim support if it is frozen, black, or non-interactive.
+- [x] No touch limitation was observed in this smoke test; touch checked out separately from the other input paths.
+
+**Device/app evidence (2026-10-24):** Bud completed the first live iPhone → Windows 11 Home desktop session over Tailscale. Input, rotation, backgrounding, touch, and Files all checked out. Terminal is the known failing path on the tested build; Home-grid launch, secure desktop, reboot, and uninstall/reinstall remain untested.
+
+### 1.4 Persistence, uninstall, and reinstall
+
+- [ ] Reboot the Windows PC, log in, and confirm the `GNOMAD` task restarts `gnomadd`.
+- [ ] Re-pair or confirm the intended pairing persistence behavior after reboot.
+- [ ] Uninstall the MSI in a controlled test window.
+- [ ] Confirm uninstall removes the `GNOMAD` task, `GNOMAD` firewall rule/component, and installed binaries.
+- [ ] Confirm no unintended firewall rule or scheduled task survives uninstall.
+- [ ] Reinstall and repeat a minimal pairing/desktop smoke test, or document why this destructive step is deferred.
+
+**Evidence / exceptions:** ___________________________________________________
+
+---
+
+## 2. Phase D — iPhone Windows-support completion
+
+### 2.1 Finish the missing behavior before claiming it
+
+- [ ] Route remaining hard-coded Ubuntu-specific UI copy through one platform-aware helper; review `HostSetupView`, `PairHostView`, `SetupScreen`, `MachinesScreen`, and `TerminalView` at minimum.
+- [ ] Add a truthful secure-desktop state only after the host API can actually report it. Otherwise retain the documented limitation; do not synthesize a status.
+- [ ] Implement and test **certificate-pin enforcement** in the linked FreeRDP path. Persisting the fingerprint alone is not acceptance.
+- [ ] Add/confirm tests for: legacy host without `platform`, host without `desktopServer`, Windows pair auto-fill, generated credential storage, and a mismatched/replaced certificate fingerprint.
+
+### 2.2 Physical app acceptance
+
+- [ ] Build the renamed bundle and install it with `xtool` on Bud's iPhone as a separate `systems.paperweight.gnomad` app.
+- [ ] Complete the Windows journey in §1.3 on that build.
+- [ ] Re-add and test a potna/Ubuntu host on the same new app: Desktop, Home grid/app launch, Terminal, Files, and theme persistence across relaunch.
+- [ ] Confirm Phone Display controls are hidden when the capability is unsupported (Windows) and shown only when supported (Linux).
+- [ ] After all comparison/recovery needs are complete, delete the old modebi app from the phone.
+
+**Build/device evidence:** ___________________________________________________
+
+---
+
+## 3. Phase B/C migration acceptance on potna
+
+Run this in a planned maintenance window; it changes host-side state and the `modebi-phone` account.
+
+- [ ] Start from an installed old `modebi-host` package or a controlled equivalent; document the starting package/service/config state.
+- [ ] Install `gnomad-host` over it using the built Debian package.
+- [ ] Verify `modebi-host` is removed and `gnomad-host` is installed.
+- [ ] Verify `modebid.service` is absent/disabled and `gnomad.service` is active from `/usr/bin/gnomadd`.
+- [ ] Verify the migrated systemd override preserves the intended LAN bind and rewrites `MODEBID_*` to `GNOMAD_*`.
+- [ ] Verify `/etc/modebi/modebid.env` migration to `/etc/gnomad/gnomad.env`; record any manual cleanup safely.
+- [ ] Verify the one-time state migration: old state only → new `gnomad` state exists; both dirs → new state remains untouched and old state is retained with a warning.
+- [ ] Confirm the prior phone token still authenticates after state migration.
+- [ ] Confirm `gnomad pair` works and `/v1/health` reports `service: "gnomadd"`.
+- [ ] Rename `modebi-phone` to `gnomad-phone` only while its GNOME session is logged out; verify home/group/session behavior afterward.
+- [ ] Run the full Linux package/device smoke checks: `cargo test --workspace`, `pytest scripts/tests`, `python3 scripts/validate_structure.py`, package contents inspection, and the iPhone journey above.
+
+**Migration date, backup location, and observed output:** _____________________
+
+---
+
+## 4. Phase F — living documentation and rename guard
+
+- [ ] Update current-state documentation only: `docs/architecture.md`, current portions of `HANDOFF.md`, and current compatibility-matrix table rows.
+- [ ] Keep historical material unchanged: dated plans/logs, `.hermes/plans/**`, and history sections of handoff/matrix documents.
+- [ ] Confirm `Gnomad_Product_ Concept.md` is the current product-concept filename and its current text uses GNOMAD names.
+- [ ] Run the existing guard directly: `python3 scripts/tests/test_gnomad_no_legacy.py`.
+- [ ] Run structural validation: `python3 scripts/validate_structure.py`.
+- [ ] Confirm the guard has an automated negative test for a non-allowlisted legacy string (already represented by `test_guard_flags_retired_modebi_name`).
+- [ ] Review every remaining non-history `modebi` reference. It must be either a checkout/repository path allowance or temporary migration code with a removal note.
+- [ ] After every known host has upgraded, create a separate cleanup task to delete the migration compatibility code and shrink/remove the corresponding allowlist entries.
+
+**Guard output / review owner:** _____________________________________________
+
+---
+
+## 5. Release decisions and publication gates
+
+- [ ] Confirm the App ID `systems.paperweight.gnomad` and test ID are registered in Apple Developer.
+- [ ] Resolve whether an App Store Connect record under `systems.paperweight.modebi` exists; record the intentional abandon/transition decision before submission.
+- [ ] Run the App Store workflow/archive path and confirm it produces `Gnomad.app`.
+- [ ] Publish one coherent `paper-packs` `gnomad` release containing the Linux `.deb` + SHA-256, Windows MSI + SHA-256, and Windows `install.ps1`.
+- [ ] Verify `install.sh` and `install.ps1` download the published asset names and reject a deliberately wrong checksum in a safe test.
+- [ ] Confirm beta signing posture: unsigned SmartScreen instructions are present and accurate, or record the chosen signing method.
+- [ ] Do not delete old release assets until the clean-break/release decision is executed and recovery implications are understood.
+
+**Release URL/version/signing decision:** ____________________________________
+
+---
+
+## Final exit criteria
+
+Do not call the finish plan complete until all required boxes below have evidence:
+
+- [ ] Windows MSI is accepted on Bud's Windows 11 Home PC, including post-reboot behavior and uninstall cleanup.
+- [ ] The new iPhone app is accepted against both the installed Windows host and potna/Ubuntu host.
+- [ ] Certificate fingerprint pinning is enforced or explicitly removed from product claims and scope.
+- [ ] Linux package/state/service migration is accepted on potna.
+- [ ] Linux and Windows CI are green on the release commit.
+- [ ] GNOMAD-only guard and structural validation are green.
+- [ ] `docs/host-compatibility-matrix.md` contains only observed, dated claims for the final tested configurations.
+- [ ] Release assets, App ID/App Store decision, and beta signing/SmartScreen posture are recorded.
+
+**Final verifier / date / release commit:** ___________________________________
