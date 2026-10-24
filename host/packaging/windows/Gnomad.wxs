@@ -11,8 +11,8 @@
     <Component Id="HostBinaries" Directory="INSTALLFOLDER" Guid="*">
       <File Id="GnomaddExe" Source="$(var.HostBinDir)\gnomadd.exe" KeyPath="yes" />
       <File Id="GnomadExe" Source="$(var.HostBinDir)\gnomad.exe" />
-      <File Id="RegisterTaskScript" Source="register-task.ps1" />
-      <File Id="UnregisterTaskScript" Source="unregister-task.ps1" />
+      <File Id="RegisterTaskScript" Source="host/packaging/windows/register-task.ps1" />
+      <File Id="UnregisterTaskScript" Source="host/packaging/windows/unregister-task.ps1" />
     </Component>
     <Component Id="GnomadFirewall" Directory="INSTALLFOLDER" Guid="*">
       <firewall:FirewallException Id="GnomadFirewallRule" Name="GNOMAD" Scope="localSubnet" Protocol="tcp" Port="8765,3390" Profile="private" />
