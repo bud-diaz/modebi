@@ -380,12 +380,53 @@ mod pipe {
             Foundation::LocalFree,
             Security::{
                 Authorization::{
-                    ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo,
+                    ConvertSecurityDescriptorToStringSecurityDescriptorW,
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
                     SDDL_REVISION_1, SE_KERNEL_OBJECT,
                 },
                 DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
             },
         };
+
+        /// Windows shortens well-known SIDs (for example the built-in
+        /// Administrator SID) to SDDL aliases such as `LA`. Round-trip the
+        /// expected descriptor through the same Windows conversion so this
+        /// assertion checks the effective identity, not its printed spelling.
+        fn canonicalize_sddl(sddl: &str) -> String {
+            let wide: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+            // SAFETY: `wide` is NUL-terminated and both output pointers are valid.
+            unsafe {
+                let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+                let ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    wide.as_ptr(),
+                    SDDL_REVISION_1,
+                    &mut descriptor,
+                    ptr::null_mut(),
+                );
+                assert_ne!(
+                    ok, 0,
+                    "ConvertStringSecurityDescriptorToSecurityDescriptorW"
+                );
+
+                let mut text = ptr::null_mut();
+                let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    descriptor,
+                    SDDL_REVISION_1,
+                    DACL_SECURITY_INFORMATION,
+                    &mut text,
+                    ptr::null_mut(),
+                );
+                assert_ne!(
+                    ok, 0,
+                    "ConvertSecurityDescriptorToStringSecurityDescriptorW"
+                );
+                let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+                let canonical = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+                LocalFree(text.cast());
+                LocalFree(descriptor);
+                canonical
+            }
+        }
 
         /// The pipe's real DACL, read back from the kernel object, admits only
         /// the current user: no Everyone (WD) or Anonymous (AN) read access,
@@ -430,7 +471,14 @@ mod pipe {
             };
 
             assert!(sddl.starts_with("D:P"), "DACL must be protected: {sddl}");
-            assert!(sddl.contains(&sid), "current user missing: {sddl}");
+            // CreateNamedPipe maps GENERIC_ALL to FILE_ALL_ACCESS before the
+            // kernel stores the ACE; Windows also prints well-known SIDs as
+            // aliases. Compare against the same canonical representation.
+            let expected = canonicalize_sddl(&format!("D:P(A;;FA;;;{sid})"));
+            assert_eq!(
+                sddl, expected,
+                "pipe DACL must grant access only to the current user"
+            );
             let aces = sddl.matches("(A;").count();
             assert_eq!(aces, 1, "exactly one allow ACE expected: {sddl}");
             assert!(!sddl.contains(";WD)") && !sddl.contains(";AN)"), "{sddl}");
