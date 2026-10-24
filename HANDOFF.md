@@ -1,5 +1,11 @@
 # Modebi Handoff
 
+### 2026-10-24 — Windows MSI build passes; Linux Python packaging-test failure under investigation
+
+Windows Host CI run `40102865142` passed the targeted Windows desktop-server pairing regression, `cargo test --workspace`, release binary build, WiX v5 install, MSI build, and artifact upload. The `gnomad-host-windows-x64-msi` artifact has been downloaded locally; it has not yet been transferred or installed.
+
+The separate Host Linux run `40102865098` failed at **Python tests** after the Rust workspace tests passed: `scripts/tests/test_gnomad_host_cli.py::test_stage_only_deb_contains_gnomad_executable_without_installing` timed out at its 300-second subprocess limit. The test invokes `setup-test-host.sh --stage-only`, which runs a clean `cargo build --release -p gnomadd -p gnomad-cli`; CI had built only the debug/test profile beforehand, so the cold optimized build was performed inside the test's 300-second budget. The captured output stopped while compiling dependencies. The exact test passes locally in 16.62 seconds when release artifacts already exist. Root cause is the cold release build occurring inside the bounded Python test, not a packaging assertion or install attempt. Add an explicit release prebuild CI step before Python tests so the test reuses completed artifacts; pending fresh-run verification.
+
 ### 2026-10-23 — Phase D started: backward-compatible host and pairing wire models; remaining iPhone integration open
 
 Implemented the initial Phase D model boundary in `GnomadCore`: `HostPlatform` (`linux`/`windows`), optional `HostProfile.hostPlatform` (legacy profile decoding remains supported), optional `PairResponse.desktopServer`, and decoding of `platform`/`desktopServer` in capabilities with conservative defaults (`linux`/`unsupported`) for older hosts. Host profile edits preserve the platform value. Added tests for optional Windows pairing fields, old capability payloads, and Windows capability decoding.

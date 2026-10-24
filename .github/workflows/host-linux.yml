@@ -19,6 +19,9 @@ jobs:
       - name: Rust workspace tests
         working-directory: host
         run: cargo test --workspace
+      - name: Release host binaries for packaging smoke test
+        working-directory: host
+        run: cargo build --release -p gnomadd -p gnomad-cli
       - name: Python tests
         run: python -m pytest scripts/tests
       - name: Structural validation
