@@ -224,8 +224,9 @@ mod windows_impl {
         /// Starts the real background listener. Idempotent: a second call is
         /// a no-op. Only `main.rs` calls this; tests that want to exercise
         /// the real listener call it explicitly and should pick a unique
-        /// `GNOMAD_DESKTOP_BIND` (e.g. port 0) to avoid colliding with a real
-        /// `gnomadd.exe` or other tests.
+        /// `GNOMAD_DESKTOP_BIND` (e.g. a port briefly reserved from the OS and
+        /// then released) to avoid colliding with a real `gnomadd.exe` or
+        /// other tests.
         ///
         /// Runs on its own OS thread with its own single-threaded Tokio
         /// runtime via `block_on`, not `tokio::spawn` on gnomadd's main

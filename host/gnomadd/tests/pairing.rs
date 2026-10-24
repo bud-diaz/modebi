@@ -328,9 +328,9 @@ async fn windows_display_status_has_an_honest_unsupported_reason() {
 
 /// Unlike every other test in this file, this one calls
 /// `enable_desktop_server()`, which does real work (binds a port, probes
-/// DXGI, generates/loads a TLS cert). `GNOMAD_DESKTOP_BIND=127.0.0.1:0` picks
-/// an OS-assigned ephemeral port so this can never collide with a real
-/// `gnomadd.exe` or another test run.
+/// DXGI, generates/loads a TLS cert). It briefly reserves an OS-assigned port,
+/// releases it, then configures the server to bind that concrete port so the
+/// API reports the same reachable port the server is listening on.
 ///
 /// DXGI Desktop Duplication needs an interactive desktop session. A process
 /// started over SSH (or on a headless CI runner) typically doesn't have one,
@@ -349,7 +349,16 @@ async fn windows_desktop_server_pair_response_reflects_real_listener_status() {
         .with_test_writer()
         .with_env_filter("gnomadd=debug")
         .try_init();
-    std::env::set_var("GNOMAD_DESKTOP_BIND", "127.0.0.1:0");
+    // Bind to an OS-selected free port, then pass that concrete port to the
+    // server. The server reports its configured port in pairing info, so `:0`
+    // would bind successfully but return an unusable port zero to the client.
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve ephemeral port");
+    let port = probe
+        .local_addr()
+        .expect("reserved listener address")
+        .port();
+    drop(probe);
+    std::env::set_var("GNOMAD_DESKTOP_BIND", format!("127.0.0.1:{port}"));
 
     let temp = tempfile::tempdir().expect("tempdir");
     let pairing = Arc::new(
