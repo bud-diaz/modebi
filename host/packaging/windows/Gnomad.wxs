@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+     xmlns:firewall="http://wixtoolset.org/schemas/v4/wxs/firewall">
   <Package Name="GNOMAD Host" Manufacturer="Paperweight Systems" Version="0.1.0" UpgradeCode="8AAB49EC-849A-4FEA-8A0A-239D4A4D8001" Scope="perMachine">
     <SummaryInformation Description="GNOMAD Windows host companion" />
     <MediaTemplate EmbedCab="yes" />
@@ -15,7 +15,7 @@
       <File Id="UnregisterTaskScript" Source="unregister-task.ps1" />
     </Component>
     <Component Id="GnomadFirewall" Directory="INSTALLFOLDER" Guid="*">
-      <util:FirewallException Id="GnomadFirewallRule" Name="GNOMAD" Scope="localSubnet" Protocol="tcp" Port="8765,3390" Profile="private" />
+      <firewall:FirewallException Id="GnomadFirewallRule" Name="GNOMAD" Scope="localSubnet" Protocol="tcp" Port="8765,3390" Profile="private" />
       <RegistryValue Root="HKLM" Key="Software\Paperweight\GNOMAD" Name="FirewallInstalled" Type="integer" Value="1" KeyPath="yes" />
     </Component>
     <Feature Id="Main" Title="GNOMAD Host" Level="1">
