@@ -144,6 +144,63 @@ struct GnomadBridgeClientTests {
     #expect(sent.first?.value(forHTTPHeaderField: "Authorization") == "Bearer tok-123")
   }
 
+  @Test func desktopSessionModelsUseTheDocumentedWireShape() throws {
+    let request = DesktopSessionRequest(mode: .primaryMirror, width: 720, height: 1560)
+    let encoded = try JSONEncoder().encode(request)
+    let json = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    #expect(json["mode"] as? String == "primary_mirror")
+    #expect(json["width"] as? Int == 720)
+    #expect(json["height"] as? Int == 1560)
+
+    let response = try JSONDecoder().decode(
+      DesktopSessionResponse.self,
+      from: Data(#"{"status":"ready","mode":"primary_mirror","sourceWidth":1920,"sourceHeight":1080,"streamWidth":720,"streamHeight":1560,"expiresAt":"2026-10-24T12:34:56Z"}"#.utf8)
+    )
+    #expect(response.mode == .primaryMirror)
+    #expect(response.sourceWidth == 1920)
+    #expect(response.streamHeight == 1560)
+    #expect(response.expiresAt == "2026-10-24T12:34:56Z")
+  }
+
+  @Test func fakeDesktopSessionCapturesRequestAndReturnsConfiguredResult() async throws {
+    let fake = FakeGnomadBridgeClient()
+    let expected = DesktopSessionResponse(
+      status: "ready", mode: .primaryMirror,
+      sourceWidth: 2560, sourceHeight: 1440,
+      streamWidth: 720, streamHeight: 1560,
+      expiresAt: "2026-10-24T12:34:56Z"
+    )
+    fake.desktopSessionResult = .success(expected)
+
+    let response = try await fake.prepareDesktopSession(
+      baseURL: URL(string: "http://fake.invalid")!, token: "fake-token", width: 720, height: 1560
+    )
+
+    #expect(response == expected)
+    #expect(fake.capturedTokens == ["fake-token"])
+    #expect(fake.requestedDesktopSessions == [
+      DesktopSessionRequest(mode: .primaryMirror, width: 720, height: 1560)
+    ])
+  }
+
+  @Test func prepareDesktopSessionSendsAuthenticatedPost() async throws {
+    let baseURL = URL(string: "http://desktop-session.invalid")!
+    let url = URL(string: "http://desktop-session.invalid/v1/desktop/session")!
+    StubURLProtocol.stub(
+      "POST", url, status: 200,
+      body: Data(#"{"status":"ready","mode":"primary_mirror","sourceWidth":1920,"sourceHeight":1080,"streamWidth":720,"streamHeight":1560,"expiresAt":"2026-10-24T12:34:56Z"}"#.utf8)
+    )
+
+    let response = try await makeClient().prepareDesktopSession(
+      baseURL: baseURL, token: "secret", width: 720, height: 1560
+    )
+
+    #expect(response.status == "ready")
+    let request = try #require(StubURLProtocol.requestsMade("POST", url).first)
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+    #expect(try JSONDecoder().decode(DesktopSessionRequest.self, from: request.httpBody ?? Data()) == DesktopSessionRequest(mode: .primaryMirror, width: 720, height: 1560))
+  }
+
   @Test func displayModeUsesAuthenticatedGetAndPost() async throws {
     let base = URL(string: "http://display-mode.invalid")!
     let url = URL(string: "http://display-mode.invalid/v1/display/mode")!

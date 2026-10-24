@@ -5,6 +5,7 @@
 //! those against its own framebuffer, so over-reporting damage only costs CPU.
 
 use std::num::{NonZeroU16, NonZeroUsize};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context as _};
@@ -29,6 +30,8 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+
+use super::mirror_geometry::{MirrorFrameTransformer, MirrorGeometry, MirrorSize};
 
 #[derive(Clone, Debug)]
 pub struct OutputInfo {
@@ -175,12 +178,47 @@ enum Exit {
     AccessLost,
 }
 
-pub fn spawn(initial: OutputInfo, tx: mpsc::Sender<DisplayUpdate>, session_start: Instant) {
+/// Builds the initial scaled-mirror transformer, if the connection requested
+/// one. A construction failure (only possible if a native monitor somehow
+/// reports an odd pixel dimension) degrades to dropping frames rather than
+/// sending native-size rectangles into a logical framebuffer IronRDP was
+/// already told was a different, fixed size.
+fn build_transformer(
+    target: Option<MirrorSize>,
+    width: u16,
+    height: u16,
+) -> Option<MirrorFrameTransformer> {
+    let target = target?;
+    let source = match MirrorSize::new(u32::from(width), u32::from(height)) {
+        Ok(source) => source,
+        Err(error) => {
+            warn!(%error, width, height, "primary monitor size invalid for mirror geometry");
+            return None;
+        }
+    };
+    match MirrorGeometry::aspect_fit(source, target) {
+        Ok(geometry) => Some(MirrorFrameTransformer::new(geometry)),
+        Err(error) => {
+            warn!(%error, "primary-mirror aspect-fit geometry invalid");
+            None
+        }
+    }
+}
+
+pub fn spawn(
+    initial: OutputInfo,
+    tx: mpsc::Sender<DisplayUpdate>,
+    session_start: Instant,
+    mirror_target: Option<MirrorSize>,
+    mirror_geometry: Arc<super::mirror_geometry::MirrorGeometryCell>,
+) {
     std::thread::Builder::new()
         .name("dxgi-capture".to_owned())
         .spawn(move || {
             let mut size = (initial.width, initial.height);
             let mut first_frame_logged = false;
+            let mut transformer = build_transformer(mirror_target, initial.width, initial.height);
+            mirror_geometry.set(transformer.as_ref().map(MirrorFrameTransformer::geometry));
             // DXGI images exclude the cursor; the client draws its own default arrow.
             if tx.blocking_send(DisplayUpdate::DefaultPointer).is_err() {
                 return;
@@ -199,18 +237,49 @@ pub fn spawn(initial: OutputInfo, tx: mpsc::Sender<DisplayUpdate>, session_start
                     }
                 };
                 let new_size = (dup.info.width, dup.info.height);
-                if new_size != size {
-                    info!(?size, ?new_size, "desktop size changed");
-                    size = new_size;
-                    let resize = DisplayUpdate::Resize(DesktopSize {
-                        width: new_size.0,
-                        height: new_size.1,
-                    });
-                    if tx.blocking_send(resize).is_err() {
-                        break;
+                if mirror_target.is_some() && transformer.is_none() {
+                    transformer = build_transformer(mirror_target, new_size.0, new_size.1);
+                }
+                match transformer.as_mut() {
+                    Some(t) => {
+                        match MirrorSize::new(u32::from(new_size.0), u32::from(new_size.1)) {
+                            Ok(source) => match t.resize_source(source) {
+                                Ok(changed) => {
+                                    if changed {
+                                        info!(?new_size, content = ?t.geometry().content, "primary-mirror source resized; recomputed letterbox geometry");
+                                    }
+                                }
+                                Err(error) => warn!(%error, "primary-mirror resize rejected; keeping previous geometry"),
+                            },
+                            Err(error) => warn!(%error, ?new_size, "primary monitor resized to an invalid mirror source size"),
+                        }
+                        mirror_geometry.set(Some(t.geometry()));
+                    }
+                    None if mirror_target.is_none() => {
+                        if new_size != size {
+                            info!(?size, ?new_size, "desktop size changed");
+                            size = new_size;
+                            let resize = DisplayUpdate::Resize(DesktopSize {
+                                width: new_size.0,
+                                height: new_size.1,
+                            });
+                            if tx.blocking_send(resize).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    None => {
+                        warn!(?new_size, "primary-mirror geometry unavailable; dropping frames until a valid size appears");
                     }
                 }
-                match run(dup, &tx, session_start, &mut first_frame_logged) {
+                match run(
+                    dup,
+                    &tx,
+                    session_start,
+                    &mut first_frame_logged,
+                    mirror_target,
+                    &mut transformer,
+                ) {
                     Ok(Exit::ClientGone) => break,
                     Ok(Exit::AccessLost) => {
                         info!("duplication access lost (desktop switch or mode change); recreating")
@@ -221,6 +290,7 @@ pub fn spawn(initial: OutputInfo, tx: mpsc::Sender<DisplayUpdate>, session_start
                     }
                 }
             }
+            mirror_geometry.clear();
             info!("capture thread exiting (client disconnected)");
         })
         .expect("spawning capture thread");
@@ -231,6 +301,8 @@ fn run(
     tx: &mpsc::Sender<DisplayUpdate>,
     session_start: Instant,
     first_frame_logged: &mut bool,
+    mirror_target: Option<MirrorSize>,
+    transformer: &mut Option<MirrorFrameTransformer>,
 ) -> anyhow::Result<Exit> {
     // Every new duplication starts with a full frame: the server's framebuffer
     // (and so its diffing) is only initialised by a full-desktop bitmap.
@@ -261,10 +333,56 @@ fn run(
             if info.LastPresentTime == 0 && !need_full {
                 return Ok(Vec::new());
             }
+            // A mirror session was requested but geometry isn't ready yet
+            // (see `build_transformer`'s doc comment): drop frames rather
+            // than send native-size rectangles into a logical framebuffer of
+            // a different, fixed size.
+            if mirror_target.is_some() && transformer.is_none() {
+                return Ok(Vec::new());
+            }
             let resource = resource
                 .as_ref()
                 .ok_or_else(|| anyhow!("frame without resource"))?;
             let texture: ID3D11Texture2D = resource.cast()?;
+
+            if let Some(t) = transformer.as_mut() {
+                // Scaled sessions always send the whole logical frame:
+                // correctness before dirty-rectangle optimization.
+                let staging = d.staging_for(&texture)?;
+                // SAFETY: same device, same size/format.
+                unsafe { d.context.CopyResource(&staging, &texture) };
+                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                // SAFETY: staging texture was created with CPU read access.
+                unsafe {
+                    d.context
+                        .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?
+                };
+                let pitch = mapped.RowPitch as usize;
+                // SAFETY: Map returned a pointer valid for RowPitch * height bytes until Unmap.
+                let frame = unsafe {
+                    std::slice::from_raw_parts(
+                        mapped.pData as *const u8,
+                        pitch * usize::from(d.info.height),
+                    )
+                };
+                let target = t.target();
+                let out = t.transform(frame, pitch);
+                let update = BitmapUpdate {
+                    x: 0,
+                    y: 0,
+                    width: NonZeroU16::new(target.width())
+                        .ok_or_else(|| anyhow!("zero mirror target width"))?,
+                    height: NonZeroU16::new(target.height())
+                        .ok_or_else(|| anyhow!("zero mirror target height"))?,
+                    format: PixelFormat::BgrX32,
+                    data: Bytes::copy_from_slice(out),
+                    stride: NonZeroUsize::new(usize::from(target.width()) * 4)
+                        .ok_or_else(|| anyhow!("zero mirror target stride"))?,
+                };
+                // SAFETY: matches the Map above.
+                unsafe { d.context.Unmap(&staging, 0) };
+                return Ok(vec![update]);
+            }
 
             let rects = if need_full {
                 vec![full_rect(&d.info)]

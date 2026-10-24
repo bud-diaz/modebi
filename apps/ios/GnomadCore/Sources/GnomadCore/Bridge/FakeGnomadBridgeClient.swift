@@ -21,6 +21,17 @@ public final class FakeGnomadBridgeClient: GnomadBridgeClient {
       sessionControl: "unsupported"
     )
   )
+  public var desktopSessionResult: Result<DesktopSessionResponse, Error> = .success(
+    DesktopSessionResponse(
+      status: "ready",
+      mode: .primaryMirror,
+      sourceWidth: 1920,
+      sourceHeight: 1080,
+      streamWidth: 720,
+      streamHeight: 1560,
+      expiresAt: "2026-01-01T00:00:30Z"
+    )
+  )
   public var listAppsResult: Result<[HostApp], Error> = .success([])
   public var launchAppResult: Result<LaunchResponse, Error> = .success(
     LaunchResponse(status: "launched", appId: "fake.app")
@@ -65,6 +76,7 @@ public final class FakeGnomadBridgeClient: GnomadBridgeClient {
     DisplayModeResponse(status: "ready", mode: .phone)
   )
   public private(set) var requestedDisplayModes: [DisplayMode] = []
+  public private(set) var requestedDesktopSessions: [DesktopSessionRequest] = []
   public private(set) var displayModePollCount = 0
   public var displayModePollResults: [DisplayModeResponse] = []
 
@@ -79,6 +91,16 @@ public final class FakeGnomadBridgeClient: GnomadBridgeClient {
     capturedTokens.append(token)
     requestedDisplayModes.append(mode)
     return try setDisplayModeResult.get()
+  }
+
+  public func prepareDesktopSession(
+    baseURL: URL, token: String, width: Int, height: Int
+  ) async throws -> DesktopSessionResponse {
+    capturedTokens.append(token)
+    requestedDesktopSessions.append(
+      DesktopSessionRequest(mode: .primaryMirror, width: width, height: height)
+    )
+    return try desktopSessionResult.get()
   }
 
   public func listApps(baseURL: URL, token: String) async throws -> [HostApp] {

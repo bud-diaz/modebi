@@ -12,6 +12,9 @@ public protocol GnomadBridgeClient: AnyObject {
   func capabilities(baseURL: URL, token: String) async throws -> CapabilitiesResponse
   func displayMode(baseURL: URL, token: String) async throws -> DisplayModeResponse
   func setDisplayMode(baseURL: URL, token: String, mode: DisplayMode) async throws -> DisplayModeResponse
+  func prepareDesktopSession(
+    baseURL: URL, token: String, width: Int, height: Int
+  ) async throws -> DesktopSessionResponse
   func listApps(baseURL: URL, token: String) async throws -> [HostApp]
   func launchApp(baseURL: URL, token: String, id: String) async throws -> LaunchResponse
   func listFiles(baseURL: URL, token: String, path: String?) async throws -> DirectoryListing

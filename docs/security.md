@@ -92,6 +92,26 @@ the same checked-in certificate-callback source, enforced by
 `scripts/test_certificate_bridge.py`, but has not been separately proven) —
 that remains blocked on the same t640 reproduction issue tracked elsewhere.
 
+## Windows desktop-session (Not-Desk primary mirror) safety
+
+- `POST /v1/desktop/session` requires the same companion bearer token as
+  every other post-pairing endpoint; it opens no second port and changes no
+  firewall rule, bind address, or TLS pinning.
+- Exactly one reservation may exist at a time, memory-only (never persisted
+  to disk), and it expires after 30 seconds from an injected/monotonic clock
+  independent of wall-clock changes.
+- It is consumed at most once, by the next successfully authenticated RDP
+  connection only -- a raw TCP connection that never completes authentication
+  cannot consume it, and a credential rotation mid-handshake cannot retract a
+  size already reported to the RDP acceptor before authentication completed.
+- Listener restart, RDP disconnect, process restart, or pairing-credential
+  rotation all clear any pending or in-flight reservation; none can survive
+  to a later connection.
+- The endpoint never changes a Windows display mode, resolution, scaling, or
+  orientation. It only selects the logical size of the next RDP connection's
+  encoded stream; DXGI continues to capture the real primary monitor at its
+  native resolution.
+
 ## Open security questions
 
 - Whether `gnomadd` should run as a user service or system service for the MVP.

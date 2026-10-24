@@ -43,12 +43,23 @@ public final class GnomadAppState {
   @ObservationIgnored private var currentHistoryEntry: SessionHistoryEntry?
 
   public var phoneDisplayAvailable: Bool {
-    nativePhoneDisplaySupported && companionCoordinator.isPaired && companionCoordinator.capabilities?.displayMode == "supported"
+    guard nativePhoneDisplaySupported, companionCoordinator.isPaired else { return false }
+    switch hostProfile?.hostPlatform ?? .linux {
+    case .linux: return companionCoordinator.capabilities?.displayMode == "supported"
+    case .windows: return companionCoordinator.capabilities?.desktopServer == "supported"
+    }
   }
 
   public var phoneDisplayEnabled: Bool {
     phoneDisplayAvailable && hostProfile?.phoneDisplayEnabled == true
   }
+
+  /// Disclosure-only snapshot of what the most recent Not-Desk preparation
+  /// actually achieved -- `.native` once no session is in flight or the host
+  /// turned out unsupported. Never a saved monitor configuration; it exists
+  /// purely for Setup/the active-session view to show the real negotiated
+  /// size truthfully (see `docs/*windows-not-desk*` copy requirements).
+  public private(set) var notDeskPreparation: CompanionCoordinator.NotDeskPreparation = .native
 
   public func setPhoneDisplayEnabled(_ enabled: Bool) throws {
     guard phoneDisplayAvailable, var profile = hostProfile else { return }
@@ -96,37 +107,65 @@ public final class GnomadAppState {
   }
 
   /// Finishes the host display restart before RDP launches. A missing
-  /// companion leaves the existing mirrored connection unchanged.
-  private func prepareDisplay(for profile: RDPConnectionProfile) async -> Bool {
+  /// companion leaves the existing mirrored connection unchanged. Returns
+  /// `.native` whenever Not-Desk isn't in play, so `launchSession` never has
+  /// to re-derive whether the host actually prepared something.
+  private func prepareDisplay(for profile: RDPConnectionProfile) async -> CompanionCoordinator.NotDeskPreparation {
     // `profile.host` may be the saved host's Tailscale fallback address
     // (see `resolvedHost` in `RDPConnectionProfile.init(savedHost:...)`),
     // not `hostProfile.host` itself -- match against either so the
     // staleness guard doesn't misfire for a legitimate Tailscale connect.
-    guard let hostProfile else { return false }
+    guard let hostProfile else {
+      notDeskPreparation = .native
+      return .native
+    }
     let matchingHost = profile.host.caseInsensitiveCompare(hostProfile.host) == .orderedSame
       || (hostProfile.tailscaleHost.map { profile.host.caseInsensitiveCompare($0) == .orderedSame } ?? false)
-    guard matchingHost else { return false }
-    if phoneDisplayEnabled {
-      return await companionCoordinator.prepareDisplay(for: hostProfile, phone: true)
+    guard matchingHost else {
+      notDeskPreparation = .native
+      return .native
     }
-    _ = await companionCoordinator.prepareDisplay(for: hostProfile, phone: false)
-    return false
+    guard phoneDisplayEnabled else {
+      // A Windows host's `prepareDisplay(for:phone:)` call below is always a
+      // same-method no-op (it only ever acts on `displayMode`, Linux-only),
+      // matching the ordinary mirrored-Desktop fallback for every platform.
+      _ = await companionCoordinator.prepareDisplay(for: hostProfile, phone: false)
+      notDeskPreparation = .native
+      return .native
+    }
+    // Guards against a stale/different host's saved preset leaking in if
+    // `hostProfile` and `profile` ever disagree (see
+    // `NotDeskPortraitPreset.notDeskRequestSize`'s own host match).
+    let size = NotDeskPortraitPreset.notDeskRequestSize(
+      for: hostProfile, connectingHost: profile.host,
+      liveViewerPixelSize: GnomadViewportMetrics.currentViewerPixelSize()
+    )
+    let result = await companionCoordinator.prepareNotDesk(for: hostProfile, requestedSize: size)
+    notDeskPreparation = result
+    return result
   }
 
-  private func launchSession(_ profile: RDPConnectionProfile, password: String, phone: Bool) async {
+  private func launchSession(
+    _ profile: RDPConnectionProfile, password: String, phone: CompanionCoordinator.NotDeskPreparation
+  ) async {
     var target = profile
-    if phone {
-      // Guards against a stale/different host's saved preset leaking in if
-      // `hostProfile` and `profile` ever disagree (see
-      // `NotDeskPortraitPreset.notDeskRequestSize`'s own host match).
+    switch phone {
+    case .native:
+      break
+    case .linuxPhoneDisplay:
       let size = NotDeskPortraitPreset.notDeskRequestSize(
         for: hostProfile, connectingHost: profile.host,
         liveViewerPixelSize: GnomadViewportMetrics.currentViewerPixelSize()
       )
       target.preferredWidth = size.width
       target.preferredHeight = size.height
+    case .windowsPrimaryMirror(_, _, let streamWidth, let streamHeight):
+      // Only the host's own accepted stream size, never the local request --
+      // the host is authoritative over what it actually negotiated.
+      target.preferredWidth = streamWidth
+      target.preferredHeight = streamHeight
     }
-    (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(phone)
+    (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(phone != .native)
     await connectionCoordinator.connect(target, password: password)
   }
 
@@ -216,7 +255,7 @@ public final class GnomadAppState {
     let phone = await prepareDisplay(for: rdpProfile)
     guard isCurrent(generation) else {
       // Cancelled mid-adapt: put the host display back the way it was.
-      if phone { await companionCoordinator.endDisplay(for: profile) }
+      if phone != .native { await companionCoordinator.endDisplay(for: profile) }
       return
     }
 
@@ -317,6 +356,9 @@ public final class GnomadAppState {
       stampHistoryEnd()
 
     case .disconnected:
+      // Ephemeral disclosure state only -- the host's own expiry/disconnect
+      // handling is authoritative over the actual Windows mirror session.
+      notDeskPreparation = .native
       if currentHistoryEntry?.outcome == .connected {
         stampHistoryEnd()
       }

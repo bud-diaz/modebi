@@ -206,6 +206,90 @@ struct CompanionCoordinatorTests {
     #expect(client.requestedDisplayModes == [.phone, .mirror])
   }
 
+  private let windowsProfile = HostProfile(
+    displayName: "Gaming PC", host: "pc.local", hostPlatform: .windows, username: "gnomad-device"
+  )
+
+  @Test func windowsHostWithSupportedDesktopServerPostsOnePrimaryMirrorRequest() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: windowsProfile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(
+      appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported",
+      sessionControl: "unsupported", desktopServer: "supported", platform: .windows
+    ))
+    await coordinator.refreshApps(for: windowsProfile)
+    client.desktopSessionResult = .success(DesktopSessionResponse(
+      status: "ready", mode: .primaryMirror,
+      sourceWidth: 2560, sourceHeight: 1440, streamWidth: 720, streamHeight: 1560,
+      expiresAt: "2026-10-24T00:00:30Z"
+    ))
+
+    let result = await coordinator.prepareNotDesk(for: windowsProfile, requestedSize: (720, 1560))
+
+    #expect(result == .windowsPrimaryMirror(sourceWidth: 2560, sourceHeight: 1440, streamWidth: 720, streamHeight: 1560))
+    #expect(client.requestedDesktopSessions == [DesktopSessionRequest(mode: .primaryMirror, width: 720, height: 1560)])
+  }
+
+  @Test func linuxHostStillUsesDisplayModeThroughPrepareNotDesk() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported", sessionControl: "unsupported", displayMode: "supported"))
+    await coordinator.refreshApps(for: profile)
+    client.displayModePollResults = [DisplayModeResponse(status: "supported", mode: .phone)]
+
+    let result = await coordinator.prepareNotDesk(for: profile, requestedSize: (720, 1560))
+
+    #expect(result == .linuxPhoneDisplay)
+    #expect(client.requestedDesktopSessions.isEmpty)
+    #expect(client.requestedDisplayModes == [.phone])
+  }
+
+  @Test func windowsHostWithoutDesktopServerSupportFallsBackToNativeWithoutPosting() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: windowsProfile)
+    // Old/unsupported host: capabilities default desktopServer to "unsupported".
+
+    let result = await coordinator.prepareNotDesk(for: windowsProfile, requestedSize: (720, 1560))
+
+    #expect(result == .native)
+    #expect(client.requestedDesktopSessions.isEmpty)
+  }
+
+  @Test func windowsPrimaryMirrorFailureFallsBackToNativeRatherThanFailingTheConnection() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: windowsProfile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(
+      appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported",
+      sessionControl: "unsupported", desktopServer: "supported", platform: .windows
+    ))
+    await coordinator.refreshApps(for: windowsProfile)
+    client.desktopSessionResult = .failure(GnomadBridgeError.network("busy"))
+
+    let result = await coordinator.prepareNotDesk(for: windowsProfile, requestedSize: (720, 1560))
+
+    #expect(result == .native)
+  }
+
+  @Test func endDisplayAfterWindowsPrimaryMirrorOnlyClearsLocalStateWithoutPostingDisplayMode() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: windowsProfile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(
+      appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported",
+      sessionControl: "unsupported", desktopServer: "supported", platform: .windows
+    ))
+    await coordinator.refreshApps(for: windowsProfile)
+    _ = await coordinator.prepareNotDesk(for: windowsProfile, requestedSize: (720, 1560))
+
+    await coordinator.endDisplay(for: windowsProfile)
+
+    #expect(client.requestedDisplayModes.isEmpty, "Windows has no displayMode endpoint to call")
+  }
+
   @Test func unpairClearsStoredTokenAndDiscoveredState() async {
     let client = FakeGnomadBridgeClient()
     client.listAppsResult = .success([HostApp(id: "org.gnome.Nautilus.desktop", name: "Files")])

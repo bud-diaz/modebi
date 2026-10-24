@@ -198,6 +198,7 @@ mod win {
 
     use super::{Injection, Phase, TouchState, MAX_CONTACTS};
     use crate::desktop_server::capture::OutputInfo;
+    use crate::desktop_server::mirror_geometry::{MirrorGeometry, MirrorGeometryCell};
     use crate::desktop_server::rdpei::{Contact, TouchSink};
 
     /// With a finger held still, re-inject it this often.
@@ -215,11 +216,11 @@ mod win {
     }
 
     impl Injector {
-        pub fn spawn(output: OutputInfo) -> Arc<Self> {
+        pub fn spawn(output: OutputInfo, mirror_geometry: Arc<MirrorGeometryCell>) -> Arc<Self> {
             let (tx, rx) = mpsc::channel();
             std::thread::Builder::new()
                 .name("touch-inject".to_owned())
-                .spawn(move || run(output, rx))
+                .spawn(move || run(output, rx, mirror_geometry))
                 .expect("spawning touch injection thread");
             Arc::new(Self { tx })
         }
@@ -235,7 +236,7 @@ mod win {
         }
     }
 
-    fn run(output: OutputInfo, rx: mpsc::Receiver<Msg>) {
+    fn run(output: OutputInfo, rx: mpsc::Receiver<Msg>, mirror_geometry: Arc<MirrorGeometryCell>) {
         // SAFETY: plain Win32 call.
         match unsafe { InitializeTouchInjection(MAX_CONTACTS as u32, TOUCH_FEEDBACK_DEFAULT) } {
             Ok(()) => info!(max = MAX_CONTACTS, "touch injection initialised"),
@@ -254,13 +255,25 @@ mod win {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             };
             if !injections.is_empty() {
-                inject(&output, &injections, &mut state);
+                inject(&output, &injections, &mut state, &mirror_geometry);
             }
         }
     }
 
-    fn inject(output: &OutputInfo, injections: &[Injection], state: &mut TouchState) {
-        let infos: Vec<POINTER_TOUCH_INFO> = injections.iter().map(|i| to_win(output, i)).collect();
+    fn inject(
+        output: &OutputInfo,
+        injections: &[Injection],
+        state: &mut TouchState,
+        mirror_geometry: &MirrorGeometryCell,
+    ) {
+        let geometry = mirror_geometry.get();
+        let infos: Vec<POINTER_TOUCH_INFO> = injections
+            .iter()
+            .filter_map(|i| to_win(output, i, geometry))
+            .collect();
+        if infos.is_empty() {
+            return;
+        }
         // SAFETY: a valid slice of initialised structs.
         let result = unsafe { InjectTouchInput(&infos) };
         if result.is_ok() {
@@ -272,23 +285,44 @@ mod win {
             warn!(%e, ?injections, "InjectTouchInput failed; resetting contacts");
             let cancels = state.cancel_all();
             if !cancels.is_empty() {
-                let infos: Vec<_> = cancels.iter().map(|i| to_win(output, i)).collect();
+                let infos: Vec<_> = cancels
+                    .iter()
+                    .filter_map(|i| to_win(output, i, geometry))
+                    .collect();
                 // SAFETY: as above. Best effort; Windows may already have dropped them.
                 let _ = unsafe { InjectTouchInput(&infos) };
             }
         }
     }
 
-    fn to_win(output: &OutputInfo, i: &Injection) -> POINTER_TOUCH_INFO {
-        let x = output.left + i.x.clamp(0, i32::from(output.width) - 1);
-        let y = output.top + i.y.clamp(0, i32::from(output.height) - 1);
+    /// `None` means "do nothing": a tap or move landing on a letterbox bar
+    /// must not be injected at all. Lift/cancel never return `None` -- they
+    /// clamp into the content rectangle instead -- so Windows always gets a
+    /// coordinate to release a contact at and never keeps a phantom touch
+    /// down.
+    fn to_win(
+        output: &OutputInfo,
+        i: &Injection,
+        geometry: Option<MirrorGeometry>,
+    ) -> Option<POINTER_TOUCH_INFO> {
+        let session_x = i.x.clamp(0, i32::from(output.width) - 1) as u16;
+        let session_y = i.y.clamp(0, i32::from(output.height) - 1) as u16;
+        let (native_x, native_y) = match geometry {
+            Some(g) => match i.phase {
+                Phase::Up | Phase::Cancel => g.map_input_clamped(session_x, session_y),
+                Phase::Down | Phase::Move => g.map_input(session_x, session_y)?,
+            },
+            None => (session_x, session_y),
+        };
+        let x = output.left + i32::from(native_x);
+        let y = output.top + i32::from(native_y);
         let flags: POINTER_FLAGS = match i.phase {
             Phase::Down => POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
             Phase::Move => POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
             Phase::Up => POINTER_FLAG_UP,
             Phase::Cancel => POINTER_FLAG_UP | POINTER_FLAG_CANCELED,
         };
-        POINTER_TOUCH_INFO {
+        Some(POINTER_TOUCH_INFO {
             pointerInfo: POINTER_INFO {
                 pointerType: PT_TOUCH,
                 pointerId: i.pointer_id,
@@ -307,7 +341,7 @@ mod win {
             orientation: 90,
             pressure: 512,
             ..Default::default()
-        }
+        })
     }
 }
 

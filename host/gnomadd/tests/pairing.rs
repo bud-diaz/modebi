@@ -112,6 +112,94 @@ async fn pairing_code_is_single_use_and_token_authenticates() {
 }
 
 #[tokio::test]
+async fn desktop_session_requires_auth_and_rejects_invalid_primary_mirror_dimensions() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let pairing = Arc::new(
+        PairingManager::new(
+            temp.path().join("token.json"),
+            Some("http://127.0.0.1:8765".to_string()),
+            Arc::new(TestClock::new(SystemTime::UNIX_EPOCH)),
+        )
+        .expect("pairing manager"),
+    );
+    let code = pairing.issue_code().await.expect("pairing code");
+    let token = pairing
+        .exchange_code(&code.code)
+        .await
+        .expect("paired token");
+    let app = router(Arc::new(
+        AppState::new(pairing, vec![], temp.path().to_path_buf()).expect("app state"),
+    ));
+
+    let missing_auth = app
+        .clone()
+        .oneshot(desktop_session_request(
+            None,
+            r#"{"mode":"primary_mirror","width":720,"height":1560}"#,
+        ))
+        .await
+        .expect("missing auth response");
+    assert_eq!(missing_auth.status(), StatusCode::UNAUTHORIZED);
+
+    let bad_auth = app
+        .clone()
+        .oneshot(desktop_session_request(
+            Some("not-the-paired-token"),
+            r#"{"mode":"primary_mirror","width":720,"height":1560}"#,
+        ))
+        .await
+        .expect("bad auth response");
+    assert_eq!(bad_auth.status(), StatusCode::UNAUTHORIZED);
+
+    let malformed_auth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/desktop/session")
+                .header("content-type", "application/json")
+                .header("authorization", "Basic malformed")
+                .body(Body::from(
+                    r#"{"mode":"primary_mirror","width":720,"height":1560}"#,
+                ))
+                .expect("malformed auth request"),
+        )
+        .await
+        .expect("malformed auth response");
+    assert_eq!(malformed_auth.status(), StatusCode::UNAUTHORIZED);
+
+    for body in [
+        r#"{"mode":"primary_mirror","width":721,"height":1560}"#,
+        r#"{"mode":"primary_mirror","width":1560,"height":720}"#,
+        r#"{"mode":"primary_mirror","width":198,"height":1560}"#,
+        r#"{"mode":"other","width":720,"height":1560}"#,
+        r#"{"mode":"primary_mirror","width":720}"#,
+    ] {
+        let response = app
+            .clone()
+            .oneshot(desktop_session_request(Some(&token), body))
+            .await
+            .expect("invalid desktop-session response");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "body: {body}");
+    }
+
+    let response = app
+        .oneshot(desktop_session_request(
+            Some(&token),
+            r#"{"mode":"primary_mirror","width":720,"height":1560}"#,
+        ))
+        .await
+        .expect("desktop-session response");
+    #[cfg(not(windows))]
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    #[cfg(windows)]
+    assert!(matches!(
+        response.status(),
+        StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
+    ));
+}
+
+#[tokio::test]
 async fn expired_pairing_code_is_rejected() {
     let temp = tempfile::tempdir().expect("tempdir");
     let clock = Arc::new(TestClock::new(SystemTime::UNIX_EPOCH));
@@ -228,6 +316,19 @@ async fn configured_token_path_does_not_change_parent_permissions() {
             & 0o777,
         0o755
     );
+}
+
+fn desktop_session_request(token: Option<&str>, body: &'static str) -> Request<Body> {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri("/v1/desktop/session")
+        .header("content-type", "application/json");
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    request
+        .body(Body::from(body))
+        .expect("desktop session request")
 }
 
 fn pair_request(code: &str) -> Request<Body> {

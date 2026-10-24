@@ -3,6 +3,8 @@
 //! `SendInput` is refused (UIPI) for elevated windows and the secure desktop,
 //! so input to UAC prompts and the lock screen is expected to do nothing.
 
+use std::sync::Arc;
+
 use ironrdp_pdu::input::fast_path::SynchronizeFlags;
 use ironrdp_server::{KeyboardEvent, MouseEvent, RdpServerInputHandler};
 use tracing::{debug, warn};
@@ -20,22 +22,46 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::capture::OutputInfo;
+use super::mirror_geometry::MirrorGeometryCell;
 
 const XBUTTON1: i32 = 1;
 const XBUTTON2: i32 = 2;
 
 pub struct SendInputHandler {
     output: OutputInfo,
+    mirror_geometry: Arc<MirrorGeometryCell>,
 }
 
 impl SendInputHandler {
-    pub fn new(output: OutputInfo) -> Self {
-        Self { output }
+    pub fn new(output: OutputInfo, mirror_geometry: Arc<MirrorGeometryCell>) -> Self {
+        Self {
+            output,
+            mirror_geometry,
+        }
     }
 
-    /// Session pixel (x, y) -> SendInput absolute coordinates, which span the
-    /// whole virtual desktop as 0..=65535 when MOUSEEVENTF_VIRTUALDESK is set.
-    fn normalise(&self, x: u16, y: u16) -> (i32, i32) {
+    /// RDP session pixel (x, y) -> native primary-monitor pixel. When a
+    /// primary-mirror session is active, this is the shared geometry's
+    /// content-rectangle mapping (`None` for a letterbox bar); otherwise it's
+    /// the direct 1:1 mapping an ordinary native-size Desktop session has
+    /// always used.
+    fn map_session_pixel(&self, x: u16, y: u16) -> Option<(u16, u16)> {
+        match self.mirror_geometry.get() {
+            Some(geometry) => geometry.map_input(x, y),
+            None => Some((
+                x.min(self.output.width.saturating_sub(1)),
+                y.min(self.output.height.saturating_sub(1)),
+            )),
+        }
+    }
+
+    /// Native primary-monitor pixel -> SendInput absolute coordinates, which
+    /// span the whole virtual desktop as 0..=65535 when
+    /// MOUSEEVENTF_VIRTUALDESK is set. Returns `None` for a letterbox bar
+    /// coordinate: callers must no-op rather than clamp to an edge, which
+    /// would cause accidental clicks.
+    fn normalise(&self, x: u16, y: u16) -> Option<(i32, i32)> {
+        let (x, y) = self.map_session_pixel(x, y)?;
         // SAFETY: GetSystemMetrics has no preconditions.
         let (vx, vy, vw, vh) = unsafe {
             (
@@ -45,13 +71,11 @@ impl SendInputHandler {
                 GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2),
             )
         };
-        let px =
-            i64::from(self.output.left) + i64::from(x.min(self.output.width.saturating_sub(1)));
-        let py =
-            i64::from(self.output.top) + i64::from(y.min(self.output.height.saturating_sub(1)));
+        let px = i64::from(self.output.left) + i64::from(x);
+        let py = i64::from(self.output.top) + i64::from(y);
         let nx = (px - i64::from(vx)) * 65535 / i64::from(vw - 1);
         let ny = (py - i64::from(vy)) * 65535 / i64::from(vh - 1);
-        (nx as i32, ny as i32)
+        Some((nx as i32, ny as i32))
     }
 }
 
@@ -139,13 +163,16 @@ impl RdpServerInputHandler for SendInputHandler {
     fn mouse(&mut self, event: MouseEvent) {
         match event {
             MouseEvent::Move { x, y } => {
-                let (nx, ny) = self.normalise(x, y);
-                send(&[mouse(
-                    nx,
-                    ny,
-                    0,
-                    MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-                )]);
+                // A bar coordinate is a true no-op: the cursor simply stays
+                // at its last in-content position.
+                if let Some((nx, ny)) = self.normalise(x, y) {
+                    send(&[mouse(
+                        nx,
+                        ny,
+                        0,
+                        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                    )]);
+                }
             }
             MouseEvent::RelMove { x, y } => send(&[mouse(x, y, 0, MOUSEEVENTF_MOVE)]),
             MouseEvent::LeftPressed => send(&[mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN)]),

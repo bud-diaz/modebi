@@ -28,6 +28,12 @@ struct ConnectingScreen: View {
           Spacer().frame(height: max(geometry.size.height * 0.12, GnomadSpacing.s8))
           ConnectionTimeline(flow: flow)
             .frame(maxWidth: .infinity)
+          if let disclosure = windowsPrimaryMirrorDisclosure {
+            Text(disclosure)
+              .font(GnomadTypography.caption)
+              .foregroundStyle(GnomadPalette.textMuted)
+              .padding(.top, GnomadSpacing.s2)
+          }
           Spacer()
         }
         actions
@@ -40,6 +46,16 @@ struct ConnectingScreen: View {
     .onChange(of: flow.stage, initial: true) { _, _ in
       AccessibilityNotification.Announcement(ConnectionStageCopy.announcement(for: flow)).post()
     }
+  }
+
+  /// "Primary 1920×1080 → phone stream 720×1560" -- the host's own accepted
+  /// response, not the locally requested size, truthfully labeled as a
+  /// mirror of the real PC screen rather than a separate Windows desktop.
+  private var windowsPrimaryMirrorDisclosure: String? {
+    guard case .windowsPrimaryMirror(let sourceWidth, let sourceHeight, let streamWidth, let streamHeight) =
+      appState.notDeskPreparation
+    else { return nil }
+    return "Primary \(sourceWidth)×\(sourceHeight) → phone stream \(streamWidth)×\(streamHeight)"
   }
 
   @ViewBuilder

@@ -161,10 +161,8 @@ struct SetupScreen: View {
       )) {
         GnomadRow(
           systemImage: "iphone",
-          title: "Not-Desk",
-          subtitle: appState.phoneDisplayAvailable
-            ? "Creates a dedicated Ubuntu display for this iPhone. Ending the session restores your original display setup."
-            : "Requires a paired GNOMAD Host with display support. Ordinary mirrored RDP remains available."
+          title: appState.hostProfile?.hostPlatform == .windows ? "Not-Desk · Primary Mirror" : "Not-Desk",
+          subtitle: notDeskToggleSubtitle
         )
       }
       .tint(GnomadPalette.primary)
@@ -178,7 +176,7 @@ struct SetupScreen: View {
           }
           .pickerStyle(.segmented)
           let requested = appState.notDeskRequestedPixelSize
-          Text("Requests \(requested.width)×\(requested.height) from the host. Takes effect next session. Rotating your iPhone scales this fixed portrait desktop to fit -- it doesn't rotate the Ubuntu display.")
+          Text(notDeskPickerCaption(requested: requested))
             .font(GnomadTypography.caption)
             .foregroundStyle(GnomadPalette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
@@ -317,6 +315,26 @@ struct SetupScreen: View {
       get: { appState.inputMode },
       set: { newMode in Task { await appState.setInputMode(newMode) } }
     )
+  }
+
+  /// Truthful per-platform copy for the toggle row (spec: never call this a
+  /// virtual/extended/resized display -- Windows only ever mirrors the real
+  /// primary monitor into a phone-sized RDP stream).
+  private var notDeskToggleSubtitle: String {
+    guard appState.phoneDisplayAvailable else {
+      return "Requires a paired GNOMAD Host with display support. Ordinary mirrored RDP remains available."
+    }
+    if appState.hostProfile?.hostPlatform == .windows {
+      return "Mirrors your PC's primary screen at a phone-sized stream. Your monitor stays unchanged; this is not a separate Windows desktop."
+    }
+    return "Creates a dedicated Ubuntu display for this iPhone. Ending the session restores your original display setup."
+  }
+
+  private func notDeskPickerCaption(requested: (width: Int, height: Int)) -> String {
+    if appState.hostProfile?.hostPlatform == .windows {
+      return "Requests a \(requested.width)×\(requested.height) stream from the host. Takes effect next session. A landscape PC screen is letterboxed to fit, not rotated or resized."
+    }
+    return "Requests \(requested.width)×\(requested.height) from the host. Takes effect next session. Rotating your iPhone scales this fixed portrait desktop to fit -- it doesn't rotate the Ubuntu display."
   }
 
   private var notDeskPortraitPresetBinding: Binding<NotDeskPortraitPreset> {

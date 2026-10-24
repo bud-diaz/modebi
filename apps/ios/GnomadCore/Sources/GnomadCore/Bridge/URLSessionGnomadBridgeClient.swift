@@ -37,6 +37,16 @@ public final class URLSessionGnomadBridgeClient: GnomadBridgeClient {
     return try await decode(request)
   }
 
+  public func prepareDesktopSession(
+    baseURL: URL, token: String, width: Int, height: Int
+  ) async throws -> DesktopSessionResponse {
+    var request = makeRequest(baseURL: baseURL, path: "/v1/desktop/session", method: "POST", token: token)
+    request.httpBody = try JSONEncoder().encode(
+      DesktopSessionRequest(mode: .primaryMirror, width: width, height: height)
+    )
+    return try await decode(request)
+  }
+
   public func listApps(baseURL: URL, token: String) async throws -> [HostApp] {
     try await decode(makeRequest(baseURL: baseURL, path: "/v1/apps", method: "GET", token: token))
   }

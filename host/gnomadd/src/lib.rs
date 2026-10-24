@@ -30,7 +30,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use desktop_server::DesktopServerService;
+use desktop_server::{DesktopServerService, DesktopSessionError};
 use display::{DisplayError, DisplayService, DisplayStatus};
 use files::{FileError, FileService};
 use geometry::GeometryService;
@@ -281,6 +281,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/v1/display/mode",
             get(get_display_mode).post(set_display_mode),
         )
+        .route("/v1/desktop/session", post(prepare_desktop_session))
         .route("/v1/apps", get(apps))
         .route("/v1/apps/:id/launch", post(launch_app))
         .route("/v1/files", get(list_files))
@@ -349,6 +350,40 @@ async fn capabilities(
     }))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DesktopSessionRequest {
+    mode: DesktopSessionMode,
+    width: u16,
+    height: u16,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum DesktopSessionMode {
+    PrimaryMirror,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopSessionResponse {
+    status: &'static str,
+    mode: DesktopSessionMode,
+    source_width: u16,
+    source_height: u16,
+    stream_width: u16,
+    stream_height: u16,
+    expires_at: String,
+}
+
+fn valid_desktop_session_dimensions(width: u16, height: u16) -> bool {
+    (200..=4096).contains(&width)
+        && (200..=4096).contains(&height)
+        && width < height
+        && width.is_multiple_of(2)
+        && height.is_multiple_of(2)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DisplayModeRequest {
@@ -360,6 +395,84 @@ struct DisplayModeRequest {
 enum RequestedDisplayMode {
     Phone,
     Mirror,
+}
+
+async fn prepare_desktop_session(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<DesktopSessionResponse>, DesktopSessionHttpError> {
+    require_bearer(&headers, &state.pairing)
+        .await
+        .map_err(|_| DesktopSessionHttpError::Auth)?;
+    let request: DesktopSessionRequest =
+        serde_json::from_slice(&body).map_err(|_| DesktopSessionHttpError::InvalidRequest)?;
+    if !valid_desktop_session_dimensions(request.width, request.height) {
+        return Err(DesktopSessionHttpError::InvalidRequest);
+    }
+    let ready = state
+        .desktop_server
+        .prepare_primary_mirror(request.width, request.height)
+        .await
+        .map_err(DesktopSessionHttpError::DesktopServer)?;
+    Ok(Json(DesktopSessionResponse {
+        status: "ready",
+        mode: request.mode,
+        source_width: ready.source_width,
+        source_height: ready.source_height,
+        stream_width: ready.stream_width,
+        stream_height: ready.stream_height,
+        expires_at: ready.expires_at,
+    }))
+}
+
+enum DesktopSessionHttpError {
+    Auth,
+    InvalidRequest,
+    DesktopServer(DesktopSessionError),
+}
+
+impl IntoResponse for DesktopSessionHttpError {
+    fn into_response(self) -> Response {
+        match self {
+            // This endpoint's public contract intentionally treats malformed
+            // and invalid bearer credentials like a missing credential. Other
+            // endpoints retain their historical auth mapping.
+            Self::Auth => (
+                StatusCode::UNAUTHORIZED,
+                Json(ErrorResponse {
+                    error: "invalid_token",
+                    message: "A valid GNOMAD Host bearer token is required for this endpoint.",
+                }),
+            )
+                .into_response(),
+            Self::InvalidRequest => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse {
+                    error: "invalid_desktop_session",
+                    message: "Expected primary_mirror with even portrait width and height from 200 through 4096.",
+                }),
+            )
+                .into_response(),
+            Self::DesktopServer(error) if error.is_conflict() => (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse {
+                    error: "desktop_session_unavailable",
+                    message: "A desktop connection or unconsumed session request is active.",
+                }),
+            )
+                .into_response(),
+            Self::DesktopServer(DesktopSessionError::CaptureUnavailable) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(ErrorResponse {
+                    error: "desktop_capture_unavailable",
+                    message: "Primary desktop capture is unavailable on this host session.",
+                }),
+            )
+                .into_response(),
+            Self::DesktopServer(DesktopSessionError::ActiveConnection | DesktopSessionError::PendingRequest) => unreachable!(),
+        }
+    }
 }
 
 async fn get_display_mode(

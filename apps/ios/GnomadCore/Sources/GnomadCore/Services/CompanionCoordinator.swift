@@ -62,12 +62,72 @@ public final class CompanionCoordinator {
   }
 
   /// Only explicit End restores; background suspension intentionally leaves the mode intact.
+  /// A Windows primary-mirror session has nothing to restore here: the host's
+  /// own 30-second expiry and RDP-disconnect handling are authoritative, and
+  /// this never changed any Windows display setting to begin with.
   public func endDisplay(for profile: HostProfile) async {
     guard activePhoneHost == profile.id else { return }
     activePhoneHost = nil
+    guard profile.hostPlatform != .windows else { return }
     guard let baseURL = profile.companionBaseURL,
           let token = try? tokenStore.readToken(for: profile.id) else { return }
     _ = try? await client.setDisplayMode(baseURL: baseURL, token: token, mode: .mirror)
+  }
+
+  /// What `prepareNotDesk(for:requestedSize:)` actually achieved for the host
+  /// about to be connected. `windowsPrimaryMirror`'s sizes are the host's own
+  /// response -- the only values that may become the outgoing FreeRDP
+  /// target size; `linuxPhoneDisplay` carries no size because GNOME Remote
+  /// Desktop confirms only the mode, never a negotiated framebuffer size.
+  public enum NotDeskPreparation: Equatable, Sendable {
+    case native
+    case linuxPhoneDisplay
+    case windowsPrimaryMirror(sourceWidth: Int, sourceHeight: Int, streamWidth: Int, streamHeight: Int)
+  }
+
+  /// Platform-aware replacement for `prepareDisplay(for:phone:)` when the
+  /// caller wants Not-Desk specifically: a Linux host keeps using GNOME
+  /// Remote Desktop's `/v1/display/mode`; a Windows host with a supported
+  /// desktop server instead posts one short-lived `/v1/desktop/session`
+  /// primary-mirror request. Any failure, an unpaired/old/unsupported
+  /// companion, or a host that doesn't advertise `desktopServer == "supported"`
+  /// all fall back to `.native` -- Not-Desk is always an enhancement to a
+  /// connection, never a precondition for one.
+  @discardableResult
+  public func prepareNotDesk(
+    for profile: HostProfile, requestedSize: (width: Int, height: Int)
+  ) async -> NotDeskPreparation {
+    switch profile.hostPlatform ?? .linux {
+    case .windows:
+      return await prepareWindowsPrimaryMirror(for: profile, requestedSize: requestedSize)
+    case .linux:
+      let ready = await prepareDisplay(for: profile, phone: true)
+      return ready ? .linuxPhoneDisplay : .native
+    }
+  }
+
+  private func prepareWindowsPrimaryMirror(
+    for profile: HostProfile, requestedSize: (width: Int, height: Int)
+  ) async -> NotDeskPreparation {
+    guard capabilities?.desktopServer == "supported",
+          let baseURL = profile.companionBaseURL,
+          let token = try? tokenStore.readToken(for: profile.id)
+    else { return .native }
+    do {
+      let response = try await client.prepareDesktopSession(
+        baseURL: baseURL, token: token, width: requestedSize.width, height: requestedSize.height
+      )
+      activePhoneHost = profile.id
+      return .windowsPrimaryMirror(
+        sourceWidth: response.sourceWidth, sourceHeight: response.sourceHeight,
+        streamWidth: response.streamWidth, streamHeight: response.streamHeight
+      )
+    } catch {
+      // An old/temporarily-unavailable/busy companion must not block RDP;
+      // the caller falls back to an ordinary native-size Desktop connection.
+      if GnomadBridgeError.wrapping(error) == .unauthorized { clearPairing(for: profile) }
+      return .native
+    }
   }
 
   public init(

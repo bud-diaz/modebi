@@ -20,6 +20,27 @@ GNOMAD serves a mirror of the currently logged-in desktop; the PC monitor shows 
 
 Windows Pro users may separately enable Microsoft's built-in Remote Desktop (RDP, normally port 3389) instead of GNOMAD's mirrored server. That is a distinct option: Windows Home cannot host Microsoft's built-in RDP server, built-in RDP takes over/locks the console session, and Microsoft-account sign-in requires the account password rather than a Windows Hello PIN. Do not expose either protocol directly to the public internet; use a trusted LAN or user-managed VPN.
 
+### Not-Desk primary mirror (phone-sized stream, not a virtual display)
+
+Before a Not-Desk RDP connection, the iPhone posts one authenticated,
+short-lived `POST /v1/desktop/session` request naming the portrait stream
+size it wants. If accepted, that single next RDP connection serves a
+phone-sized **stream** of the same primary desktop, letterboxed to preserve
+aspect ratio, instead of the native monitor resolution. This never creates,
+extends, or promotes a Windows display: the physical monitor's resolution,
+scaling, orientation, and primary flag are unchanged before, during, and
+after the session, and ordinary Desktop connections keep using the native
+mirror unchanged. A landscape monitor shown in a portrait stream is
+letterboxed, not rotated; GNOMAD never claims otherwise.
+
+The request expires after 30 seconds, is consumed by at most one RDP
+connection, and is cleared on disconnect, listener restart, or pairing
+rotation -- a stale or unconsumed request can never attach itself to a later
+connection. Secure-desktop limits (UAC, lock screen) apply exactly as they do
+to the native mirror. This is a tested fallback for remote control, not a
+claim of a usable portrait Windows workspace; see
+`docs/host-compatibility-matrix.md` for the real-device verdict.
+
 ## Unsigned beta / SmartScreen
 
 Beta MSI files may be unsigned. Windows SmartScreen can display an unrecognized-app warning. Only proceed if the MSI was obtained from the project release and its SHA-256 sidecar matches. On the warning choose **More info**, verify the publisher is reported as unknown (expected for an unsigned build), then **Run anyway** only if you trust the source. Code signing is a release-readiness gate, not implied by checksum verification.

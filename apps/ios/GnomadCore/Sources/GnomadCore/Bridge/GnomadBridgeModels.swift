@@ -83,6 +83,54 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   }
 }
 
+public enum DesktopSessionMode: String, Codable, Equatable, Sendable {
+  case primaryMirror = "primary_mirror"
+}
+
+/// Mirrors `DesktopSessionRequest` in `shared/api/gnomad-openapi.yaml`.
+public struct DesktopSessionRequest: Codable, Equatable, Sendable {
+  public var mode: DesktopSessionMode
+  public var width: Int
+  public var height: Int
+
+  public init(mode: DesktopSessionMode, width: Int, height: Int) {
+    self.mode = mode
+    self.width = width
+    self.height = height
+  }
+}
+
+/// Mirrors `DesktopSessionResponse`.
+public struct DesktopSessionResponse: Codable, Equatable, Sendable {
+  public var status: String
+  public var mode: DesktopSessionMode
+  public var sourceWidth: Int
+  public var sourceHeight: Int
+  public var streamWidth: Int
+  public var streamHeight: Int
+  /// RFC-3339 timestamp supplied by the host; retained verbatim for display
+  /// and expiry comparisons by the session coordinator introduced later.
+  public var expiresAt: String
+
+  public init(
+    status: String,
+    mode: DesktopSessionMode,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    streamWidth: Int,
+    streamHeight: Int,
+    expiresAt: String
+  ) {
+    self.status = status
+    self.mode = mode
+    self.sourceWidth = sourceWidth
+    self.sourceHeight = sourceHeight
+    self.streamWidth = streamWidth
+    self.streamHeight = streamHeight
+    self.expiresAt = expiresAt
+  }
+}
+
 public enum DisplayMode: String, Codable, Sendable {
   case phone, mirror
 }

@@ -100,6 +100,55 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503': { description: GNOME Remote Desktop display mode unsupported }
         '500': { description: Failed to persist or apply the display mode }
+  /v1/desktop/session:
+    post:
+      summary: Prepare the next Windows desktop-server connection for a primary-display mirror stream
+      description: >-
+        Authenticates and reserves only the next GNOMAD desktop-server connection.
+        Exactly one unconsumed reservation is allowed; a subsequent request returns 409 until it
+        expires, is consumed by a successfully authenticated RDP connection, or the listener
+        restarts. The reservation expires after 30 seconds and never changes Windows display
+        settings. Task 3 consumes the configuration only after RDP authentication; primary-mirror
+        frame transformation and input mapping are implemented later.
+        The source dimensions are measured from available primary desktop capture; the host never
+        substitutes default display dimensions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DesktopSessionRequest'
+      responses:
+        '200':
+          description: The next desktop-server connection has a one-shot reserved mirror configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesktopSessionResponse'
+        '400':
+          description: Malformed JSON or invalid portrait/even stream dimensions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: An RDP connection or unconsumed desktop-session request is active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Primary desktop capture is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /v1/apps:
     get:
       summary: List launchable desktop applications discovered from .desktop files
@@ -257,6 +306,41 @@ components:
         authRequired: { type: boolean }
         platform: { type: string, enum: [linux, windows] }
         desktopServer: { type: string, enum: [supported, unsupported] }
+    DesktopSessionMode:
+      type: string
+      enum: [primary_mirror]
+    DesktopSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, width, height]
+      properties:
+        mode:
+          $ref: '#/components/schemas/DesktopSessionMode'
+        width:
+          type: integer
+          minimum: 200
+          maximum: 4096
+          multipleOf: 2
+          description: Portrait stream width; it must be less than height.
+        height:
+          type: integer
+          minimum: 200
+          maximum: 4096
+          multipleOf: 2
+          description: Portrait stream height; it must be greater than width.
+    DesktopSessionResponse:
+      type: object
+      additionalProperties: false
+      required: [status, mode, sourceWidth, sourceHeight, streamWidth, streamHeight, expiresAt]
+      properties:
+        status: { type: string, const: ready }
+        mode:
+          $ref: '#/components/schemas/DesktopSessionMode'
+        sourceWidth: { type: integer, minimum: 1 }
+        sourceHeight: { type: integer, minimum: 1 }
+        streamWidth: { type: integer, minimum: 200, maximum: 4096, multipleOf: 2 }
+        streamHeight: { type: integer, minimum: 200, maximum: 4096, multipleOf: 2 }
+        expiresAt: { type: string, format: date-time }
     DisplayModeRequest:
       type: object
       additionalProperties: false
