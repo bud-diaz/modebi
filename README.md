@@ -24,6 +24,16 @@ This downloads and installs the `gnomad-host` package, starts the `gnomadd` comp
 
 Basic RDP access works without the companion too — install it only if you also want native host apps, Files, and Terminal from the phone.
 
+### Install the host companion on Windows
+
+On a Windows 10 22H2 or Windows 11 x64 PC (including Home), open PowerShell and review the installer before running it:
+
+```powershell
+irm https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.ps1 | iex
+```
+
+The installer verifies the MSI's SHA-256 sidecar, installs GNOMAD Host, starts the per-user logon task, and prints a one-time pairing code. Keep the iPhone and PC on the same trusted LAN or a VPN you manage; do not expose the companion or RDP directly to the public internet. Windows GNOMAD mirrors the signed-in desktop and cannot interact with UAC, the lock screen, or Ctrl+Alt+Del. See [Windows host details and limitations](docs/windows-host.md) before installing.
+
 ### 3. Pair your phone with the host
 
 1. Keep the iPhone and host on the same LAN or a VPN you manage (e.g. Tailscale). **Never** expose raw RDP or the companion to the public internet.
