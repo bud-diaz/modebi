@@ -35,7 +35,13 @@ struct GnomadApp: App {
         guard let id = profile.id else { return nil }
         return try? Self.certificatePinStore.readFingerprint(for: id)
       }
-    )
+    ),
+    // Windows primary mirror connects but renders poorly (glitchy/wrong-sized)
+    // in live retest -- gated off again pending a fix, see SetupScreen's
+    // "Coming Soon" copy for the user-facing side of this flag. Linux's
+    // phone-display path is unaffected -- this build's patched FreeRDP does
+    // support the DISP channel `configurePhoneDisplay` above relies on.
+    notDeskBridgeCapabilities: .init(linuxPhoneDisplay: true, windowsPrimaryMirror: false)
   )
 
   /// Reading `.shared` here (rather than only inside `RootView`) forces the

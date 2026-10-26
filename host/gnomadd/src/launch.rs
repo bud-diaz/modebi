@@ -148,19 +148,23 @@ impl LaunchBackend for ShellLaunchBackend {
                 "explorer.exe is unavailable",
             ))
         })?;
-        let status = Command::new(executable)
+        // explorer.exe hands `shell:AppsFolder\...` off to the single
+        // already-running Explorer shell process via IPC and then exits
+        // itself -- its own exit code does not reflect whether that
+        // request actually succeeded (it is commonly non-zero even on a
+        // successful launch). A failed *spawn* (explorer.exe couldn't
+        // start at all) is the only failure this backend can actually
+        // observe; waiting on and checking its exit status produced false
+        // "could not launch" errors for app launches that visibly
+        // succeeded on the Windows session.
+        Command::new(executable)
             .arg(format!(r"shell:AppsFolder\{desktop_id}"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
-            .await
+            .spawn()
             .map_err(LaunchBackendError::Spawn)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(LaunchBackendError::Exited(status.code()))
-        }
+        Ok(())
     }
 }
 
