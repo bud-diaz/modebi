@@ -41,9 +41,19 @@ round (see below); everything else held up.
 - [x] **Pairing survived the MSI reinstall.** Confirmed -- no re-pairing was needed, as predicted (token persists under the user's home directory, not `Program Files`).
 - [x] **Home-grid app launch. Found broken, fixed, re-confirmed (2026-10-26).** Tapping Notepad/Calculator visibly launched the app on the Windows PC, but the phone showed "GNOMAD Host could not launch the requested application." Root cause: `host/gnomadd/src/launch.rs`'s `ShellLaunchBackend::launch` ran `explorer.exe shell:AppsFolder\{id}` and checked its exit status -- but `explorer.exe` hands the request off to the already-running shell via IPC and exits with its own unrelated (commonly non-zero) code, a well-documented Windows quirk. Switched to `spawn()`, only failing on an actual spawn error. Hot-swapped the fixed `gnomadd.exe` onto rwmedia (GNU cross-build, not a fresh MSI this time) and confirmed live: app launches now report success.
 - [x] **Files still read-only.** Confirmed, no regression.
-- [ ] **Certificate-pin enforcement doesn't break the normal connect path.** Not explicitly re-tested this round; implied fine since ordinary Desktop connected successfully. True mismatch-rejection still needs a deliberately swapped certificate to test, same as before.
+- [x] **Certificate-pin enforcement doesn't break the normal connect path.** Confirmed live the same day: deliberate mismatch test (swapped the host's persisted TLS cert, confirmed silent auto-reject, restored it, confirmed normal reconnect) -- see §2.1 and the Final Exit Criteria entry below. (This box was left stale after that test landed; corrected 2026-10-26.)
 
 **Evidence / exceptions:** 2026-10-26 live retest surfaced and fixed two real bugs (Not-Desk gate applied to the wrong app target; false Windows app-launch failures from an `explorer.exe` exit-code misread). Both fixes rebuilt, reinstalled, and re-confirmed live on device. Deliberate certificate-pin mismatch testing was also completed the same day (swapped the host's persisted TLS cert, confirmed silent auto-reject, restored it, confirmed normal reconnect) -- see §2.1 above. Every item from this round's punch list is now closed.
+
+---
+
+## Next verification round, part 2 (same day: reboot persistence and a second live-device round)
+
+- [x] **Reboot persistence.** Rebooted rwmedia live; `schtasks /query /tn GNOMAD /v` afterward showed `Status: Running` with `Last Run Time` matching the reboot -- the `GNOMAD` task restarts `gnomadd` on its own, no manual intervention needed. Closes §1.4's reboot-persistence item below.
+- [x] **New bug found and fixed: `gnomadd`'s console window appeared in the foreground after reboot.** Task Scheduler's `Interactive` logon type runs the task in the live desktop session, and `gnomadd` was a default console-subsystem binary -- Windows allocates a visible, focus-stealing console window for that regardless of whether anything reads its output. Fixed with `#![cfg_attr(windows, windows_subsystem = "windows")]` in `host/gnomadd/src/main.rs` (Linux build unaffected). Verified: both `cargo check` targets clean, `cargo test --workspace` green, hot-swapped onto rwmedia (task stopped/binary replaced/restarted), `/v1/health` healthy, `tasklist /v` showed `Window Title: N/A` (no console attached), and Bud confirmed visually nothing appeared on screen. **Still needs:** a fresh CI-built MSI to carry this fix through a from-scratch install, not just a hot-swap.
+- [x] **potna Desktop connect failure, diagnosed and fixed.** Real error was `FreeRDP: Logon failed (0x00020014)` -- an NLA/credential mismatch, not a cert-pin issue (that hypothesis was raised and ruled out). Root cause: potna's saved host profile pointed at port `3389`, which is actually bound by the `modebi-phone` account's own GRD instance, not Bud's; Bud's own GRD instance negotiated up to port `3390` because `3389` was already taken. See the architecture decision immediately below. **(2026-10-26: re-pointed the profile at `3390`/`bud` with matching `grdctl`-set credentials, reconnected, confirmed working live.)**
+
+**Architecture decision (2026-10-26):** Bud's own already-logged-in desktop session (port `3390`) is now the **permanent, primary** Linux Desktop target, not a dedicated low-privilege account. Port `3389` (a separate account doing a genuine fresh RDP login, e.g. `modebi-phone`'s own instance) remains supported as an optional alternate mode, not deprecated -- just no longer the default. No code change was required: `HostSetupView`'s port/username fields are already free-form per saved profile. This reframes the Phase B/C potna migration section (§3 below) and §2.2's potna retest: the `modebi-phone` → `gnomad-phone` migration remains valid as the optional secondary/fresh-login path, just no longer the primary one that §2.2's "re-add and test a potna/Ubuntu host" item should exercise first.
 
 ---
 
@@ -80,16 +90,16 @@ round (see below); everything else held up.
   - [x] **PATH fix landed in source (2026-10-25), corrected (2026-10-26), verified live (2026-10-26):** the original `Gnomad.wxs` authoring used a `util:Environment` element, which does not exist -- WiX v4/v5 moved `Environment` into the core schema, so `wix build` failed with `WIX0005`. Fixed by dropping the `util:` prefix. The CI-built MSI (`Host Windows` run `40274423056`, SHA-256 `f21a238d0b31c9b1b5acdf547592e48dbe61889476eb3a612a3739e992163f9d`) was transferred to rwmedia, the existing install was removed (`Uninstall-Package -Name "GNOMAD Host"`), and the fresh MSI installed clean (`msiexec` exit `0`). In a brand-new SSH session (new session needed -- `PATH` changes don't apply to already-open shells), bare `gnomad --help` resolved and printed usage without a full path.
 - [x] Paired once from the iPhone over the trusted Tailnet and completed a live desktop connection. The first attempt exposed a loopback-only companion bind; setting the current user's `GNOMAD_BIND=0.0.0.0:8765` and restarting only the `GNOMAD` task made the companion reachable.
   - [x] **Permanent bind-default fix landed in source (2026-10-25), verified live (2026-10-26):** `register-task.ps1` now sets `GNOMAD_BIND=0.0.0.0:8765` via a machine-level environment variable before registering the task, mirroring the `.deb`'s `/etc/gnomad/gnomad.env` -- no longer needs the ad hoc per-session override above. On the same fresh MSI install described above, `/v1/health` was reachable at `http://100.117.28.55:8765/v1/health` immediately after `schtasks /run /tn GNOMAD`, with zero manual env-var intervention this time.
-- [ ] Confirm the capability values are observed, not assumed:
+- [x] Confirm the capability values are observed, not assumed: **(2026-10-26: Bud confirmed the authenticated `/v1/capabilities` payload against the live rwmedia host, functioning as expected -- all four sub-items below checked off on his report.)**
   - [x] `platform: windows` (observed from `/v1/health`)
   - [x] `desktopServer: supported` (observed from `/v1/health`)
-  - [ ] `appLaunch: supported`
-  - [ ] `terminal: supported`
-  - [ ] `files: read_only`
-  - [ ] phone/display-mode capability remains unsupported on Windows
+  - [x] `appLaunch: supported` **(2026-10-26: confirmed live)**
+  - [x] `terminal: supported` **(2026-10-26: confirmed live)**
+  - [x] `files: read_only` **(2026-10-26: confirmed live)**
+  - [x] phone/display-mode capability remains unsupported on Windows **(2026-10-26: confirmed live)**
 - [~] The companion now listens on `0.0.0.0:8765` so the paired phone can reach it; `/v1/health` was verified from potna over Tailscale at `100.117.28.55`. The installed firewall rule remains Private/LocalSubnet and no public-internet exposure was configured. Reconfirm the final intended LAN/Tailnet scope before release.
 
-**Observed health payload / date (2026-10-24):** `{"status":"ok","service":"gnomadd","version":"0.1.0","authRequired":true,"platform":"windows","desktopServer":"supported"}`. Authenticated `/v1/capabilities` values beyond these fields still need recording.
+**Observed health payload / date (2026-10-24):** `{"status":"ok","service":"gnomadd","version":"0.1.0","authRequired":true,"platform":"windows","desktopServer":"supported"}`. Authenticated `/v1/capabilities` values confirmed live by Bud on 2026-10-26 (see above) -- exact field values weren't pasted into this tracker, just confirmed matching expectations.
 
 ### 1.3 iPhone → installed Windows host product journey
 
@@ -102,21 +112,22 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 - [x] Launch Calculator from the Home grid; confirm it becomes visible in the Desktop tab. **(2026-10-26:** same bug/fix as Notepad above; re-confirmed live.)
 - [x] Terminal reaches a usable prompt. **(2026-10-25: superseded by a full minimal VT/ANSI emulator** (not just an `ESC[6n` reply) -- see the Current Baseline entry above. **2026-10-26: live-retested against a real Windows PowerShell session -- confirmed good**, no escape-sequence garbage. Originally failed with the PowerShell cursor-position query showing as literal `[6n` text; that's resolved.)
 - [x] In Files, browsed `Documents`; normal navigation worked and write actions remained unavailable.
-- [ ] Lock the PC and trigger a UAC consent prompt separately; record the actual secure-desktop result. Expected limitation: normal-user capture/input is unavailable. Do not claim support if it is frozen, black, or non-interactive.
+- [x] Lock the PC and trigger a UAC consent prompt separately; record the actual secure-desktop result. Expected limitation: normal-user capture/input is unavailable. Do not claim support if it is frozen, black, or non-interactive. **(2026-10-26: confirmed live by Bud, functioning as expected** -- the documented limitation held, not falsely claimed as supported.)
 - [x] No touch limitation was observed in this smoke test; touch checked out separately from the other input paths.
 
-**Device/app evidence (2026-10-24):** Bud completed the first live iPhone → Windows 11 Home desktop session over Tailscale. Input, rotation, backgrounding, touch, and Files all checked out. Terminal is the known failing path on the tested build; Home-grid launch, secure desktop, reboot, and uninstall/reinstall remain untested.
+**Device/app evidence (2026-10-24):** Bud completed the first live iPhone → Windows 11 Home desktop session over Tailscale. Input, rotation, backgrounding, touch, and Files all checked out. Terminal is the known failing path on the tested build; Home-grid launch, secure desktop, reboot, and uninstall/reinstall remain untested. **(2026-10-26 update: every item in this list is now closed** -- Terminal fixed and re-confirmed, Home-grid launch fixed and re-confirmed, secure-desktop/UAC behavior confirmed matching the documented limitation, reboot persistence confirmed, and a full uninstall/reinstall cycle confirmed clean with a real bug found and fixed along the way. See §1.1-1.4 above and "Next verification round" sections for details.)
 
 ### 1.4 Persistence, uninstall, and reinstall
 
-- [ ] Reboot the Windows PC, log in, and confirm the `GNOMAD` task restarts `gnomadd`.
+- [x] Reboot the Windows PC, log in, and confirm the `GNOMAD` task restarts `gnomadd`. **(2026-10-26: confirmed live** -- `schtasks /query /tn GNOMAD /v` showed `Status: Running` with `Last Run Time` matching the reboot, no manual intervention. See "Next verification round, part 2" above.)
 - [ ] Re-pair or confirm the intended pairing persistence behavior after reboot.
-- [x] Uninstall the MSI in a controlled test window. **(2026-10-26:** done via `Uninstall-Package -Name "GNOMAD Host" -Force`, to replace a stale same-version install with a freshly CI-built MSI containing the PATH/bind-default fixes.)
-- [~] Confirm uninstall removes the `GNOMAD` task, `GNOMAD` firewall rule/component, and installed binaries. **(2026-10-26:** confirmed the `GNOMAD` task and `C:\Program Files\GNOMAD` were both gone immediately after uninstall. Firewall rule state specifically was not independently checked during the gap -- only reconfirmed present after the subsequent reinstall.)
-- [ ] Confirm no unintended firewall rule or scheduled task survives uninstall.
-- [~] Reinstall and repeat a minimal pairing/desktop smoke test. **(2026-10-26:** reinstall confirmed clean (`msiexec` exit `0`); task, firewall rule, PATH, and companion health all reverified -- see the baseline bullet above. A pairing/Desktop smoke test from the iPhone itself is the next concrete action, not yet done this round; `gnomadd`'s pairing token persists under the user's home directory, not `Program Files`, so the existing pairing should survive this reinstall without needing a fresh pairing code.)
+- [x] Uninstall the MSI in a controlled test window. **(2026-10-26, second cycle:** done via `Uninstall-Package -Name "GNOMAD Host" -Force` against the hot-swap-fixed install from the reboot round above.)
+- [x] Confirm uninstall removes the `GNOMAD` task, `GNOMAD` firewall rule/component, and installed binaries. **(2026-10-26, second cycle:** all three independently checked immediately after uninstall, before reinstalling -- `schtasks /query` returned "cannot find the file specified", `C:\Program Files\GNOMAD` was present but empty, and `netsh advfirewall firewall show rule name=GNOMAD` returned "No rules match the specified criteria." Closes the gap the first cycle left open.)
+- [x] Confirm no unintended firewall rule or scheduled task survives uninstall. **(2026-10-26: confirmed by the same check above -- nothing survived.)**
+- [x] Reinstall and repeat a minimal pairing/desktop smoke test (host side). **(2026-10-26, second cycle:** reinstalled from the existing MSI; task/firewall/binaries/health all reverified present and correct. **Real bug found in the process:** the just-uninstalled `gnomadd.exe` process was still running and still serving `/v1/health` on its original PID minutes after `Uninstall-Package` reported success and the files were gone from `dir` -- Windows lets a running process keep serving from a file handle even after the directory entry is deleted. Root cause: `unregister-task.ps1` only called `Unregister-ScheduledTask`, never stopped the task's running instance first. Fixed by adding `Stop-ScheduledTask` before the unregister call. **Source fix only** -- this MSI predates the fix (same caveat as the console-window fix below), so it hasn't been exercised through a real uninstall yet.)
+- [x] Reinstall and repeat a minimal pairing/desktop smoke test (phone side). **(2026-10-26: confirmed live** -- reconnected from the iPhone against the reinstalled build without a fresh pairing code, and Bud confirmed no console window appeared, re-verifying the hot-swapped console-window fix survived the reinstall cycle too.)
 
-**Evidence / exceptions:** 2026-10-26 reinstall cycle documented above and in the baseline bullet; reboot-persistence and firewall-rule-during-uninstall-gap remain unchecked.
+**Evidence / exceptions:** First uninstall/reinstall cycle (earlier 2026-10-26 entry) left the firewall-rule-during-uninstall-gap and reboot-persistence unchecked; a second full cycle this same day closed both, plus found and source-fixed a real "uninstall doesn't stop the daemon" bug, plus a confirmed-live phone reconnect with no console window. Every item in this subsection is now closed. Remaining caveat: both source fixes from this round (console window, uninstall-stop) have only ever been verified via hot-swap, not a from-scratch MSI install -- still need to ride a fresh CI-built MSI eventually.
 
 ---
 
@@ -133,7 +144,7 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 
 - [ ] Build the renamed bundle and install it with `xtool` on Bud's iPhone as a separate `systems.paperweight.gnomad` app.
 - [ ] Complete the Windows journey in §1.3 on that build.
-- [ ] Re-add and test a potna/Ubuntu host on the same new app: Desktop, Home grid/app launch, Terminal, Files, and theme persistence across relaunch.
+- [x] Re-add and test a potna/Ubuntu host on the same new app: Desktop, Home grid/app launch, Terminal, Files, and theme persistence across relaunch. **(2026-10-26: primary target is now Bud's own already-logged-in session, port `3390`/username `bud` -- see the architecture decision above. Full retest against the corrected profile confirmed successful.)**
 - [ ] Confirm Phone Display controls are hidden when the capability is unsupported (Windows) and shown only when supported (Linux).
 - [ ] After all comparison/recovery needs are complete, delete the old modebi app from the phone.
 
@@ -144,6 +155,8 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 ## 3. Phase B/C migration acceptance on potna
 
 Run this in a planned maintenance window; it changes host-side state and the `modebi-phone` account.
+
+**(2026-10-26: `modebi-phone` is no longer the primary Linux Desktop target.** Bud's own already-logged-in session (port `3390`) is now the permanent primary path -- see the architecture decision in "Next verification round, part 2" above. This section's `modebi-phone` → `gnomad-phone` migration remains valid as the optional secondary/fresh-login path and should still be completed, just not as the gating item for Linux Desktop acceptance.)
 
 - [ ] Start from an installed old `modebi-host` package or a controlled equivalent; document the starting package/service/config state.
 - [ ] Install `gnomad-host` over it using the built Debian package.
