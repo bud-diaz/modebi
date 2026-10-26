@@ -3,6 +3,8 @@
 **Source plan:** [`docs/gnomad-finish-plan.md`](gnomad-finish-plan.md)  
 **Purpose:** Turn the remaining work into evidence-backed acceptance checks. A checked box means the named proof is recorded, not merely that code or a workflow exists.
 
+<!-- This migration tracker intentionally names retired components. Checkout path: /home/bud/modebi. -->
+
 ## Status key
 
 - `[x]` — completed with evidence already available in this checkout.
@@ -10,8 +12,11 @@
 - `[ ]` — not yet verified or still requires implementation/decision.
 - `N/A` — explicitly out of this beta's scope; record why.
 
-## Current baseline (reconciled 2026-10-24)
+## Current baseline (reconciled 2026-10-25)
 
+- [x] **Latest rwmedia host-path evidence (2026-10-25):** iPhone pairing succeeded without a Windows-account password; GNOMAD launched Notepad into the interactive Windows session; Files remained read-only; and Windows did not offer Phone Display/Not-Desk controls. The installed `gnomadd.exe` runs as `RWMedia\\bud` in Session 3 and owns listeners on `0.0.0.0:8765` and `0.0.0.0:3390`; host-local TCP checks passed for both. This verifies the host, app-launch, and basic file-access paths—not a usable fresh iPhone Desktop session.
+- [~] **Fresh Desktop acceptance is blocked:** the phone did not render a usable Desktop session despite the healthy 3390 listener. Inspect the paired iPhone profile: `3390` plus a generated username means RDP credentials arrived and the remaining fault is the iOS RDP transport/rendering path; `3389` or a manual Windows username confirms the known silent Windows-pair-without-`desktopServer`-credentials path. Require retryable failure on the host and rejection on iOS when Windows desktop provisioning is absent.
+- [~] **Terminal acceptance is blocked:** the phone receives a real Windows PTY but displays ANSI/VT controls literally. The existing `ESC[6n` reply fix does not handle Windows Terminal startup/control sequences. Retain raw PTY relay on the host; implement a streaming VT terminal renderer (or explicitly downgrade the feature to noninteractive command output) on iOS before accepting `whoami`.
 - [x] GNOMAD host/CLI and iOS rename commits are on the current branch (`4091f1d` through `5664ad1`).
 - [x] Windows host CI built and uploaded an MSI; Linux CI passed after the release-prebuild fix (`9ed2d3b`).
 - [x] Windows pairing/profile persistence and setup-picker unit coverage landed (`3dcad75`); `HANDOFF.md` records 133 `GnomadCore` tests passing.
