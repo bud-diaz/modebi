@@ -43,7 +43,7 @@ round (see below); everything else held up.
 - [x] **Files still read-only.** Confirmed, no regression.
 - [ ] **Certificate-pin enforcement doesn't break the normal connect path.** Not explicitly re-tested this round; implied fine since ordinary Desktop connected successfully. True mismatch-rejection still needs a deliberately swapped certificate to test, same as before.
 
-**Evidence / exceptions:** 2026-10-26 live retest surfaced and fixed two real bugs (Not-Desk gate applied to the wrong app target; false Windows app-launch failures from an `explorer.exe` exit-code misread). Both fixes rebuilt, reinstalled, and re-confirmed live on device. Only still-open item from this round: deliberate certificate-mismatch testing (needs a swapped certificate to exercise properly, not attempted).
+**Evidence / exceptions:** 2026-10-26 live retest surfaced and fixed two real bugs (Not-Desk gate applied to the wrong app target; false Windows app-launch failures from an `explorer.exe` exit-code misread). Both fixes rebuilt, reinstalled, and re-confirmed live on device. Deliberate certificate-pin mismatch testing was also completed the same day (swapped the host's persisted TLS cert, confirmed silent auto-reject, restored it, confirmed normal reconnect) -- see §2.1 above. Every item from this round's punch list is now closed.
 
 ---
 
@@ -126,8 +126,8 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 
 - [ ] Route remaining hard-coded Ubuntu-specific UI copy through one platform-aware helper; review `HostSetupView`, `PairHostView`, `SetupScreen`, `MachinesScreen`, and `TerminalView` at minimum.
 - [ ] Add a truthful secure-desktop state only after the host API can actually report it. Otherwise retain the documented limitation; do not synthesize a status.
-- [~] Implement and test **certificate-pin enforcement** in the linked FreeRDP path. Persisting the fingerprint alone is not acceptance. **(2026-10-25: implemented.)** `CompanionCertificatePinStore`'s persisted fingerprint now gates `-session:verifyCertificateWithParams:` in both bridge copies (native Xcode + xtool/Linux): a match auto-accepts, a mismatch auto-refuses, no stored pin falls through to the existing TOFU prompt unchanged. Two new `RDPClientContractTests` cover the Swift-side `pinnedFingerprintLookup` resolution; the ObjC++ comparison itself has no unit-test harness in this repo and has not been exercised against a live mismatched/replaced certificate -- still needs a device test with a deliberately swapped host cert to close this out.
-- [ ] Add/confirm tests for: legacy host without `platform`, host without `desktopServer`, Windows pair auto-fill, generated credential storage, and a mismatched/replaced certificate fingerprint.
+- [x] Implement and test **certificate-pin enforcement** in the linked FreeRDP path. Persisting the fingerprint alone is not acceptance. **(2026-10-25: implemented; 2026-10-26: live mismatch test closes this out.)** `CompanionCertificatePinStore`'s persisted fingerprint gates `-session:verifyCertificateWithParams:` in both bridge copies (native Xcode + xtool/Linux): a match auto-accepts, a mismatch auto-refuses, no stored pin falls through to the existing TOFU prompt unchanged. Two `RDPClientContractTests` cover the Swift-side `pinnedFingerprintLookup` resolution. **Live device test (2026-10-26):** on rwmedia, stopped the `GNOMAD` task, renamed the persisted desktop-server `cert.der`/`key.der`/`pubkey.der` (under `%LOCALAPPDATA%\GNOMAD\desktop-server\`, the files `tls.rs` keeps stable across restarts specifically so the pinned fingerprint stays valid) aside as backups, and restarted -- `load_or_generate` detected the missing files and generated a fresh cert with a different fingerprint than the one already pinned on the iPhone from the original pairing. Without re-pairing (confirmed `restoreSavedPairing`/`selectProfile` only read the existing token, never touch the pin store -- only `pair(code:host:)` does), attempted a normal Desktop connect: it started to launch, then closed immediately with no certificate prompt -- the expected silent auto-reject. Restored the original cert/key/pubkey from backup, restarted the task, and confirmed a normal reconnect succeeded again. Both the match and mismatch paths are now confirmed live, not just unit-tested.
+- [ ] Add/confirm tests for: legacy host without `platform`, host without `desktopServer`, Windows pair auto-fill, generated credential storage, and a mismatched/replaced certificate fingerprint. Note: the mismatched-fingerprint *behavior* is now confirmed live (2026-10-26, see above) -- this item is specifically about automated test coverage, which still doesn't exist (the ObjC++ comparison has no unit-test harness in this repo).
 
 ### 2.2 Physical app acceptance
 
@@ -196,7 +196,7 @@ Do not call the finish plan complete until all required boxes below have evidenc
 
 - [ ] Windows MSI is accepted on Bud's Windows 11 Home PC, including post-reboot behavior and uninstall cleanup.
 - [ ] The new iPhone app is accepted against both the installed Windows host and potna/Ubuntu host.
-- [ ] Certificate fingerprint pinning is enforced or explicitly removed from product claims and scope.
+- [x] Certificate fingerprint pinning is enforced or explicitly removed from product claims and scope. **(2026-10-26:** enforced and confirmed live -- both the match and mismatch paths have been exercised against a real device, not just unit-tested. Automated test coverage for the mismatch case is still open, see §2.1.)
 - [ ] Linux package/state/service migration is accepted on potna.
 - [ ] Linux and Windows CI are green on the release commit.
 - [ ] GNOMAD-only guard and structural validation are green.

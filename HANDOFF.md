@@ -1,5 +1,42 @@
 # Modebi Handoff
 
+### 2026-10-26 — Certificate-pin mismatch confirmed live, closing out this phase's last open item
+
+Deliberately tested the certificate-pin mismatch path against a real device, the one
+piece of enforcement that had only ever been unit-tested (the Swift-side
+`pinnedFingerprintLookup` resolution) but never exercised against the actual ObjC++
+comparison in `-session:verifyCertificateWithParams:`, which has no unit-test harness.
+
+`host/gnomadd/src/desktop_server/tls.rs` persists the desktop-server's self-signed
+TLS cert/key specifically so the fingerprint stays stable across restarts (the comment
+there says as much -- it's what the phone pins after pairing). That made the test
+straightforward: on rwmedia, stopped the `GNOMAD` task, renamed the persisted
+`cert.der`/`key.der`/`pubkey.der` under `%LOCALAPPDATA%\GNOMAD\desktop-server\` aside as
+backups, and restarted. `load_or_generate` found the files missing and generated a fresh
+cert with a different fingerprint than the one already pinned on the iPhone from the
+original pairing.
+
+Critically, did **not** re-pair before testing -- re-pairing calls `/v1/pair` again,
+which would return the host's *current* fingerprint and overwrite the stored pin via
+`CompanionCoordinator.pair()`, silently fixing the mismatch before the test could ever
+exercise it. Confirmed `restoreSavedPairing`/`selectProfile` (what runs when selecting an
+already-paired host to connect) only reads the existing token and never touches the pin
+store, so a normal connect attempt was safe to use as the test.
+
+**Result:** attempting a normal Desktop connect with the mismatched cert in place started
+to launch, then closed immediately with no certificate prompt -- the expected silent
+auto-reject (a stored pin means neither a match nor a mismatch ever shows the TOFU UI,
+by design). Restored the original cert/key/pubkey from backup, restarted the task, and
+confirmed a normal reconnect succeeded again, round-tripping the host back to its known
+state.
+
+Both the match path (every ordinary connect to rwmedia all session, since GNOMAD's
+mirror listener is the only RDP path available on Windows 11 Home) and the mismatch path
+are now confirmed live. This closes the last open item from the 2026-10-25/26 fix round;
+see `docs/gnomad-verification-tracker.md` §2.1 and the Final Exit Criteria section for
+the updated record. Automated test coverage for the mismatch comparison itself remains
+open -- there's no unit-test harness for the ObjC++ bridge layer in this repo.
+
 ### 2026-10-26 — Fresh MSI/iOS rebuild cycle, live retest finds and fixes two real bugs
 
 Rebuilt and reinstalled both sides from HEAD for a genuine live retest, not another
