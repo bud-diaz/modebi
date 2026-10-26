@@ -1,5 +1,62 @@
 # Modebi Handoff
 
+### 2026-10-26 — Fresh MSI/iOS rebuild cycle, live retest finds and fixes two real bugs
+
+Rebuilt and reinstalled both sides from HEAD for a genuine live retest, not another
+hot-swap: downloaded the CI-built MSI (`Host Windows` run `40274423056`, SHA-256
+`f21a238d0b31c9b1b5acdf547592e48dbe61889476eb3a612a3739e992163f9d`, verified matching on
+both ends), uninstalled the stale same-version install on rwmedia (`Uninstall-Package`),
+and installed fresh (`msiexec` exit `0`). This is the first time the PATH and
+loopback-bind fixes from the entry below were exercised live rather than just in source:
+in a brand-new SSH session, bare `gnomad --help` resolved on `PATH`, and `/v1/health`
+was reachable over Tailscale with zero manual `GNOMAD_BIND` override. Separately rebuilt
+the iOS app via `xtool`/`assemble-gnomad-app.sh` from the same HEAD and reinstalled it.
+
+Live retest against these builds: Terminal rendered a real PowerShell session correctly
+(no escape-sequence garbage), ordinary mirrored Desktop still worked, the existing
+pairing survived the reinstall without needing a fresh code, and Files stayed read-only
+-- all as expected. Two things were genuinely broken, both found and fixed the same
+round:
+
+- **Not-Desk toggle wasn't actually disabled.** The `windowsPrimaryMirror: false`
+  capability override from the entry below only landed in `apps/ios/Gnomad`'s entry
+  point -- the native Xcode target, which can't even be built on this Linux box. Every
+  build installed this entire session has actually been `GnomadLinuxApp` (the xtool
+  cross-build target), whose own `GnomadApp.swift` never got the same override and so
+  defaulted `windowsPrimaryMirror` back to `true`. Mirrored the fix into
+  `apps/ios/GnomadLinuxApp/Sources/GnomadLinuxApp/GnomadApp.swift`.
+- **Home-grid app launches against Windows always reported failure.** Tapping
+  Notepad/Calculator visibly launched the app on the PC, but the phone showed "GNOMAD
+  Host could not launch the requested application." `host/gnomadd/src/launch.rs`'s
+  `ShellLaunchBackend::launch` ran `explorer.exe shell:AppsFolder\{id}` and checked its
+  exit status -- but `explorer.exe` hands the request off to the already-running shell
+  via IPC and exits with its own, unrelated (commonly non-zero) code; a well-documented
+  Windows quirk, not something any of this project's prior sessions had ever actually
+  tested against a live device. Switched to `spawn()`, only failing on an actual spawn
+  error -- a failed launch can now only mean the process genuinely couldn't start.
+
+Neither bug was caused by this session's earlier changes (`launch.rs` wasn't touched
+before today; the native-vs-xtool app-target split predates this session entirely) --
+both were just never exercised live until this round's retest.
+
+**Fix verification:** `cargo test --workspace` (20/20), `cargo check --target
+x86_64-pc-windows-gnu -p gnomadd` (confirms the Windows-only launch fix compiles), `swift
+test --package-path apps/ios/GnomadCore` (161/161, unaffected), `python3 -m pytest
+scripts/tests -q` (44/44), `python3 scripts/validate_structure.py`
+(`VALIDATION_OK warnings=0`). The `gnomadd` fix was hot-swapped onto rwmedia (GNU
+cross-build, not a fresh MSI this time) and confirmed healthy at `/v1/health`; the iOS
+fix was rebuilt via `xtool` and reinstalled. **Neither fix has been re-confirmed live on
+device yet** -- that's the next check.
+
+Also hit and resolved an unrelated local environment issue mid-session: this dev box's
+root filesystem filled to 100% (`host/target`, mostly `root`-owned leftover files from
+some earlier, unrelated session, had grown to 15G). Freed what could be freed without
+`sudo` (bud-owned files), which was enough to get back to 14G free and unblock the one
+pytest test that was timing out because of it
+(`test_stage_only_deb_contains_gnomad_executable_without_installing`) -- that test now
+passes again. The remaining `root`-owned files under `host/target` need `sudo` to clean
+up properly; flagged for Bud, not attempted without authorization.
+
 ### 2026-10-26 — CI repaired: stale structural-validator reference, broken WiX Environment authoring, and a second cold-build timeout
 
 Bud found three defects that needed fixing before trusting the 2026-10-25 installer changes or calling the branch done:

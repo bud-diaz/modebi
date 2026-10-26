@@ -31,19 +31,19 @@
 
 ## Next verification round (device testing against the 2026-10-26 builds)
 
-Both the Windows host (fresh MSI) and the iOS app have just been rebuilt from the same
-HEAD and reinstalled. The source-level fixes/features below are implemented and unit-
-or CI-tested, but none have been exercised live from the device yet. In rough priority
-order:
+Both the Windows host (fresh MSI) and the iOS app were rebuilt from the same HEAD and
+reinstalled, then live-tested on-device. Two real bugs surfaced and were fixed the same
+round (see below); everything else held up.
 
-- [ ] **Terminal, live retest (highest priority -- never verified live against the real emulator).** Open Terminal against the Windows host and run a few commands: a plain one (`whoami`), one with columnar/colored output (`Get-ChildItem` or `dir /w`), and ideally something that moves the cursor around (even just arrow-keying through PowerShell's own line history). Confirm: no literal escape-sequence garbage, no crash, text lands in the right place. Known, accepted limitation to expect: individual keystrokes (arrows, Ctrl+C) aren't sent live yet, so don't expect to interactively drive something like `htop`.
-- [ ] **Not-Desk shows "Coming Soon" correctly.** On the Setup screen with the Windows host paired, confirm the row reads "Not-Desk · Primary Mirror (Coming Soon)" with the new subtitle, and that the toggle is disabled (not just mislabeled).
-- [ ] **Ordinary Desktop (mirrored RDP) is unaffected.** Connect via the normal Desktop tab (not Not-Desk) and confirm first frame, typing, click/right-click, rotation, and backgrounding still all work -- this path shouldn't have been touched by any of this round's changes, but it's worth confirming nothing regressed.
-- [ ] **Certificate-pin enforcement doesn't break the normal connect path.** The existing pairing should still authenticate (its token lives under the user's home directory on rwmedia, not `Program Files`, so the uninstall/reinstall shouldn't have invalidated it) -- confirm a Desktop/Not-Desk-gated connection attempt still succeeds normally. True mismatch-rejection is hard to test without deliberately standing up a second/replaced certificate; treat that as a separate, lower-priority exercise if you want to pursue it.
-- [ ] **Home-grid app launch (never done in any prior round).** Launch Notepad and Calculator from the Home grid; confirm each becomes visible in the Desktop tab.
-- [ ] **Files still read-only.** Browse `Documents` again as a quick regression check.
+- [x] **Terminal, live retest.** Confirmed good -- real PowerShell output renders correctly through the new emulator, no escape-sequence garbage.
+- [x] **Ordinary Desktop (mirrored RDP) is unaffected.** Confirmed still works.
+- [~] **Not-Desk shows "Coming Soon" correctly. Found broken, fixed (2026-10-26).** Live retest found the toggle was still enabled, not disabled. Root cause: the `windowsPrimaryMirror: false` capability override only landed in `apps/ios/Gnomad`'s entry point (the native Xcode target) -- not `GnomadLinuxApp`'s, which is the target actually built/installed via `xtool` every single time this session (the native target can't be built on this Linux box at all). Mirrored the same override into `apps/ios/GnomadLinuxApp/Sources/GnomadLinuxApp/GnomadApp.swift`, rebuilt, reinstalled. **Not yet re-verified on-device after the fix** -- confirm the toggle is now actually disabled on the next check.
+- [x] **Pairing survived the MSI reinstall.** Confirmed -- no re-pairing was needed, as predicted (token persists under the user's home directory, not `Program Files`).
+- [~] **Home-grid app launch. Found broken, fixed (2026-10-26).** Tapping Notepad/Calculator visibly launched the app on the Windows PC, but the phone showed "GNOMAD Host could not launch the requested application." Root cause: `host/gnomadd/src/launch.rs`'s `ShellLaunchBackend::launch` ran `explorer.exe shell:AppsFolder\{id}` and checked its exit status -- but `explorer.exe` hands the request off to the already-running shell via IPC and exits with its own unrelated (commonly non-zero) code, a well-documented Windows quirk. Switched to `spawn()`, only failing on an actual spawn error. Hot-swapped the fixed `gnomadd.exe` onto rwmedia (GNU cross-build, not a fresh MSI this time) and confirmed the daemon came back healthy. **Not yet re-verified on-device after the fix** -- confirm Notepad/Calculator now show success and become visible in the Desktop tab.
+- [x] **Files still read-only.** Confirmed, no regression.
+- [ ] **Certificate-pin enforcement doesn't break the normal connect path.** Not explicitly re-tested this round; implied fine since ordinary Desktop connected successfully. True mismatch-rejection still needs a deliberately swapped certificate to test, same as before.
 
-**Evidence / exceptions:** ___________________________________________________
+**Evidence / exceptions:** 2026-10-26 live retest surfaced and fixed two real bugs (Not-Desk gate applied to the wrong app target; false Windows app-launch failures from an `explorer.exe` exit-code misread). Both fixes are rebuilt/reinstalled but not yet re-confirmed live -- that's the next check.
 
 ---
 
@@ -98,9 +98,9 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 - [x] Paired with a generated code and reached the Windows desktop without entering the Windows-account password. This is the first live confirmation of the generated GNOMAD RDP credential path; inspect the saved profile fields separately before claiming certificate-pin enforcement.
 - [x] Confirmed the Desktop tab connects and renders the current Windows desktop from the installed MSI host.
 - [x] Verified first frame, typing (including modifiers), click, right-click, wheel/scroll, rotation, and background → foreground behavior. Qualitative result: all passed in the first Windows 11 Home/iPhone smoke test; latency and CPU were not measured.
-- [ ] Launch Notepad from the Home grid; confirm it becomes visible in the Desktop tab.
-- [ ] Launch Calculator from the Home grid; confirm it becomes visible in the Desktop tab.
-- [~] Terminal did **not** reach a usable prompt on the tested build. It displayed the PowerShell cursor-position query as `[6n`, so `whoami` could not be run. Diagnosis: the plain-text client did not answer the ANSI `ESC[6n` terminal query. **(2026-10-25: superseded by a full minimal VT/ANSI emulator,** not just an `ESC[6n` reply -- see the Current Baseline entry above. 17 new unit tests plus all 161 `GnomadCore` tests pass, and the rebuilt app is installed on Bud's iPhone, but a live retest against a real Windows PowerShell/pwsh session is still outstanding.)
+- [~] Launch Notepad from the Home grid; confirm it becomes visible in the Desktop tab. **(2026-10-26:** first attempt launched on the PC but reported failure to the phone -- `explorer.exe` exit-code bug, see "Next verification round" above. Fixed and hot-swapped; re-confirmation pending.)
+- [~] Launch Calculator from the Home grid; confirm it becomes visible in the Desktop tab. **(2026-10-26:** same bug/fix as Notepad above; re-confirmation pending.)
+- [x] Terminal reaches a usable prompt. **(2026-10-25: superseded by a full minimal VT/ANSI emulator** (not just an `ESC[6n` reply) -- see the Current Baseline entry above. **2026-10-26: live-retested against a real Windows PowerShell session -- confirmed good**, no escape-sequence garbage. Originally failed with the PowerShell cursor-position query showing as literal `[6n` text; that's resolved.)
 - [x] In Files, browsed `Documents`; normal navigation worked and write actions remained unavailable.
 - [ ] Lock the PC and trigger a UAC consent prompt separately; record the actual secure-desktop result. Expected limitation: normal-user capture/input is unavailable. Do not claim support if it is frozen, black, or non-interactive.
 - [x] No touch limitation was observed in this smoke test; touch checked out separately from the other input paths.
