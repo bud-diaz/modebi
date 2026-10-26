@@ -45,8 +45,9 @@ test --package-path apps/ios/GnomadCore` (161/161, unaffected), `python3 -m pyte
 scripts/tests -q` (44/44), `python3 scripts/validate_structure.py`
 (`VALIDATION_OK warnings=0`). The `gnomadd` fix was hot-swapped onto rwmedia (GNU
 cross-build, not a fresh MSI this time) and confirmed healthy at `/v1/health`; the iOS
-fix was rebuilt via `xtool` and reinstalled. **Neither fix has been re-confirmed live on
-device yet** -- that's the next check.
+fix was rebuilt via `xtool` and reinstalled. **Both fixes re-confirmed live on device:**
+the Not-Desk toggle now shows disabled/"Coming Soon" correctly, and Home-grid app
+launches (Notepad, Calculator) now report success instead of a false failure.
 
 Also hit and resolved an unrelated local environment issue mid-session: this dev box's
 root filesystem filled to 100% (`host/target`, mostly `root`-owned leftover files from
