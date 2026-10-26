@@ -1,3 +1,10 @@
+// Task Scheduler's `Interactive` logon type runs gnomadd directly in the
+// user's desktop session (not Session 0), so a default console-subsystem
+// binary pops a visible, focus-stealing console window on every logon.
+// The `windows` GUI subsystem never allocates one in the first place --
+// no window-hiding workaround needed. No effect on other targets.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(unix)]
 use gnomadd::dock_placement::{DockPlacementDefaultOutcome, DockPlacementDefaultService};
 use gnomadd::{
