@@ -37,9 +37,10 @@ The request expires after 30 seconds, is consumed by at most one RDP
 connection, and is cleared on disconnect, listener restart, or pairing
 rotation -- a stale or unconsumed request can never attach itself to a later
 connection. Secure-desktop limits (UAC, lock screen) apply exactly as they do
-to the native mirror. This is a tested fallback for remote control, not a
-claim of a usable portrait Windows workspace; see
-`docs/host-compatibility-matrix.md` for the real-device verdict.
+to the native mirror. The implementation has **not yet been verified on a
+physical Windows host and iPhone together**; it is not a release claim of a
+usable portrait Windows workspace. See `docs/host-compatibility-matrix.md`
+for the dated, observed-device evidence.
 
 ## Unsigned beta / SmartScreen
 

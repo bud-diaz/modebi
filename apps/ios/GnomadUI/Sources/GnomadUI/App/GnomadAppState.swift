@@ -6,6 +6,20 @@ import UIKit
 /// API reads the same as before the three-tab IA (spec 6.1).
 public typealias GnomadTab = GnomadRootTab
 
+/// Native RDP bridge capabilities are build-target facts, not host features.
+/// The official app can negotiate an RDP draft at a Windows host's accepted
+/// stream size, but its external FreeRDP does not support Linux's separate
+/// DISP-based phone-display path.
+public struct NativeNotDeskBridgeCapabilities: Sendable, Equatable {
+  public var linuxPhoneDisplay: Bool
+  public var windowsPrimaryMirror: Bool
+
+  public init(linuxPhoneDisplay: Bool = true, windowsPrimaryMirror: Bool = true) {
+    self.linuxPhoneDisplay = linuxPhoneDisplay
+    self.windowsPrimaryMirror = windowsPrimaryMirror
+  }
+}
+
 @Observable
 @MainActor
 public final class GnomadAppState {
@@ -35,7 +49,7 @@ public final class GnomadAppState {
   @ObservationIgnored private let hostProfileStore: HostProfileStore
   @ObservationIgnored private let credentialStore: KeychainCredentialStore
   @ObservationIgnored private let rdpClient: RDPClient
-  @ObservationIgnored private let nativePhoneDisplaySupported: Bool
+  @ObservationIgnored private let notDeskBridgeCapabilities: NativeNotDeskBridgeCapabilities
   @ObservationIgnored private let reachabilityProbe = HostReachabilityProbe()
   @ObservationIgnored private let sessionHistoryStore: SessionHistoryStore
   @ObservationIgnored private var connectionGeneration = 0
@@ -43,10 +57,14 @@ public final class GnomadAppState {
   @ObservationIgnored private var currentHistoryEntry: SessionHistoryEntry?
 
   public var phoneDisplayAvailable: Bool {
-    guard nativePhoneDisplaySupported, companionCoordinator.isPaired else { return false }
-    switch hostProfile?.hostPlatform ?? .linux {
-    case .linux: return companionCoordinator.capabilities?.displayMode == "supported"
-    case .windows: return companionCoordinator.capabilities?.desktopServer == "supported"
+    guard companionCoordinator.isPaired else { return false }
+    switch companionCoordinator.capabilities?.platform ?? hostProfile?.hostPlatform ?? .linux {
+    case .linux:
+      return notDeskBridgeCapabilities.linuxPhoneDisplay
+        && companionCoordinator.capabilities?.displayMode == "supported"
+    case .windows:
+      return notDeskBridgeCapabilities.windowsPrimaryMirror
+        && companionCoordinator.capabilities?.desktopServer == "supported"
     }
   }
 
@@ -150,7 +168,7 @@ public final class GnomadAppState {
   ) async {
     var target = profile
     switch phone {
-    case .native:
+    case .native, .nativeFallback:
       break
     case .linuxPhoneDisplay:
       let size = NotDeskPortraitPreset.notDeskRequestSize(
@@ -165,7 +183,12 @@ public final class GnomadAppState {
       target.preferredWidth = streamWidth
       target.preferredHeight = streamHeight
     }
-    (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(phone != .native)
+    // Windows primary mirror needs only its host-accepted draft dimensions;
+    // Linux's distinct DISP path is the only mode that needs the patched
+    // next-session phone-display switch.
+    let isLinuxPhoneDisplay: Bool
+    if case .linuxPhoneDisplay = phone { isLinuxPhoneDisplay = true } else { isLinuxPhoneDisplay = false }
+    (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(isLinuxPhoneDisplay)
     await connectionCoordinator.connect(target, password: password)
   }
 
@@ -255,7 +278,8 @@ public final class GnomadAppState {
     let phone = await prepareDisplay(for: rdpProfile)
     guard isCurrent(generation) else {
       // Cancelled mid-adapt: put the host display back the way it was.
-      if phone != .native { await companionCoordinator.endDisplay(for: profile) }
+      if case .linuxPhoneDisplay = phone { await companionCoordinator.endDisplay(for: profile) }
+      if case .windowsPrimaryMirror = phone { await companionCoordinator.endDisplay(for: profile) }
       return
     }
 
@@ -450,7 +474,7 @@ public final class GnomadAppState {
 
   public init(
     client: RDPClient,
-    nativePhoneDisplaySupported: Bool = true,
+    notDeskBridgeCapabilities: NativeNotDeskBridgeCapabilities = NativeNotDeskBridgeCapabilities(),
     hostProfileStore: HostProfileStore = HostProfileStore(),
     credentialStore: KeychainCredentialStore = KeychainCredentialStore(access: SecurityKeychainAccess()),
     sessionHistoryStore: SessionHistoryStore = SessionHistoryStore(),
@@ -470,7 +494,7 @@ public final class GnomadAppState {
   ) {
     self.connectionCoordinator = ConnectionCoordinator(client: client)
     self.rdpClient = client
-    self.nativePhoneDisplaySupported = nativePhoneDisplaySupported
+    self.notDeskBridgeCapabilities = notDeskBridgeCapabilities
     self.companionCoordinator = companionCoordinator
     self.filesCoordinator = filesCoordinator
     self.terminalCoordinator = terminalCoordinator

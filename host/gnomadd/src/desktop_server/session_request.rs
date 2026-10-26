@@ -95,17 +95,21 @@ pub enum ConsumeResult {
     Consumed(SessionMirrorConfig),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProvisionalLock {
+    request: PreparedMirrorRequest,
+    restoration_permitted: bool,
+}
+
 #[derive(Debug, Default)]
 struct State {
     pending: Option<PreparedMirrorRequest>,
     active: bool,
-    /// The current active connection's locked-in configuration, set once by
-    /// [`PendingMirrorRequestStore::lock_pending_request_for_active_connection`]
-    /// and consumed once by [`PendingMirrorRequestStore::consume_on_authenticated_session_start`].
-    /// Separate from `pending` so a credential rotation mid-handshake (which
-    /// only clears `pending`) cannot retract a size already reported to the
-    /// RDP acceptor before authentication completed.
-    locked: Option<SessionMirrorConfig>,
+    /// The current active connection's pre-auth sizing request. The RDP
+    /// acceptor needs its stream size before credentials are checked, but an
+    /// unauthenticated disconnect must restore the original unexpired request
+    /// unless a credential rotation explicitly revoked that authority.
+    locked: Option<ProvisionalLock>,
 }
 
 /// The only pending-request state. A single mutex makes prepare, raw socket
@@ -170,20 +174,25 @@ impl PendingMirrorRequestStore {
             return None;
         }
         Self::discard_expired(&mut state, now);
-        state.locked = state.pending.take().map(|request| request.config);
-        state.locked
+        state.locked = state.pending.take().map(|request| ProvisionalLock {
+            request,
+            restoration_permitted: true,
+        });
+        state.locked.map(|lock| lock.request.config)
     }
 
     /// Consumes the configuration locked in by `size()` from the universal
     /// post-authenticated session-start callback. Calling this more than once
     /// is harmless: only the first call can receive the one-shot value.
     pub fn consume_on_authenticated_session_start(&self) -> ConsumeResult {
+        let now = self.clock.now_instant();
         let mut state = self.state.lock().expect("pending mirror request lock");
         if !state.active {
             return ConsumeResult::NoActiveConnection;
         }
+        Self::discard_expired(&mut state, now);
         match state.locked.take() {
-            Some(config) => ConsumeResult::Consumed(config),
+            Some(lock) => ConsumeResult::Consumed(lock.request.config),
             None => ConsumeResult::NoPendingRequest,
         }
     }
@@ -197,13 +206,19 @@ impl PendingMirrorRequestStore {
         self.consume_on_authenticated_session_start()
     }
 
-    /// Releases only the active slot. In particular, a raw TCP connection that
-    /// fails authentication leaves its pending request available to the next
-    /// successfully authenticated connection until the monotonic TTL expires.
+    /// Releases the active slot. An unconsumed provisional lock returns to
+    /// pending only when its original monotonic deadline has not passed and
+    /// credential rotation has not revoked restoration.
     pub fn disconnect(&self) {
+        let now = self.clock.now_instant();
         let mut state = self.state.lock().expect("pending mirror request lock");
         state.active = false;
-        state.locked = None;
+        if let Some(lock) = state.locked.take() {
+            if lock.restoration_permitted && lock.request.expires_at_instant > now {
+                state.pending = Some(lock.request);
+            }
+        }
+        Self::discard_expired(&mut state, now);
     }
 
     /// Drops all process-local state before each listener generation/restart.
@@ -212,13 +227,16 @@ impl PendingMirrorRequestStore {
         *state = State::default();
     }
 
-    /// Invalidates a prepared request before pairing credentials change, so an
-    /// old listener cannot consume a request bound to superseded credentials.
-    /// The active-session guard remains set until the live RDP connection
-    /// actually disconnects.
+    /// Clears an unreserved request on credential rotation. A request already
+    /// locked into a live acceptor remains consumable: its size was safely
+    /// reported before authentication, while `restoration_permitted = false`
+    /// prevents a failed pre-auth connection from putting it back for later.
     pub fn clear_for_credential_rotation(&self) {
         let mut state = self.state.lock().expect("pending mirror request lock");
         state.pending = None;
+        if let Some(lock) = &mut state.locked {
+            lock.restoration_permitted = false;
+        }
     }
 
     fn discard_expired(state: &mut State, now: Instant) {
@@ -227,6 +245,12 @@ impl PendingMirrorRequestStore {
             .is_some_and(|request| request.expires_at_instant <= now)
         {
             state.pending = None;
+        }
+        if state
+            .locked
+            .is_some_and(|lock| lock.request.expires_at_instant <= now)
+        {
+            state.locked = None;
         }
     }
 }

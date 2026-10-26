@@ -23,11 +23,18 @@ struct GnomadApp: App {
       },
       setInputModeOnSession: { mode in
         GnomadFreeRDPSessionLauncher.setInputMode(mode)
+      },
+      resizeSession: { width, height in
+        GnomadFreeRDPLauncher.resizeActiveSession(toWidth: width, height: height)
+      },
+      // The official bridge accepts launch-draft width/height, which is all
+      // Windows primary mirror needs. Its external FreeRDP lacks Linux DISP,
+      // so AppState only invokes this switch for a Linux phone-display mode.
+      configurePhoneDisplay: { enabled in
+        GnomadFreeRDPLauncher.setPhoneDisplayModeForNextSession(enabled)
       }
     ),
-    // This Xcode target uses an external FreeRDP checkout without the patched DISP channel.
-    // Keep mirror behavior until that native bridge is upgraded.
-    nativePhoneDisplaySupported: false
+    notDeskBridgeCapabilities: .init(linuxPhoneDisplay: false, windowsPrimaryMirror: true)
   )
 
   /// Reading `.shared` here (rather than only inside `RootView`) forces the

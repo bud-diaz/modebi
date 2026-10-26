@@ -59,6 +59,11 @@ fn failed_preauth_connection_keeps_request_for_later_authenticated_consumption()
     store.prepare(config()).expect("prepare request");
 
     assert_eq!(store.reserve_connection(), ReservationResult::Reserved);
+    assert_eq!(
+        store.lock_pending_request_for_active_connection(),
+        Some(config()),
+        "IronRDP asks for size before authenticating"
+    );
     store.disconnect();
     assert_eq!(
         store.reserve_connection(),
@@ -66,7 +71,12 @@ fn failed_preauth_connection_keeps_request_for_later_authenticated_consumption()
         "a raw TCP connection that never authenticates must not consume the request"
     );
     assert_eq!(
-        store.consume_for_authenticated_connection(),
+        store.lock_pending_request_for_active_connection(),
+        Some(config()),
+        "the next connection must receive the same unexpired request"
+    );
+    assert_eq!(
+        store.consume_on_authenticated_session_start(),
         ConsumeResult::Consumed(config())
     );
     assert_eq!(
@@ -135,6 +145,53 @@ fn credential_rotation_drops_pending_request_before_old_listener_can_accept_it()
         store.reserve_connection(),
         ReservationResult::Reserved,
         "an old listener must not consume a request prepared with superseded credentials"
+    );
+    store.disconnect();
+    assert!(store.prepare(config()).is_ok());
+}
+
+#[test]
+fn credential_rotation_keeps_a_locked_preauth_request_consumable_once() {
+    let clock = Arc::new(TestClock::new(SystemTime::UNIX_EPOCH));
+    let store = PendingMirrorRequestStore::new(clock);
+    store.prepare(config()).expect("prepare request");
+    assert_eq!(store.reserve_connection(), ReservationResult::Reserved);
+    assert_eq!(
+        store.lock_pending_request_for_active_connection(),
+        Some(config())
+    );
+
+    store.clear_for_credential_rotation();
+
+    assert_eq!(
+        store.consume_on_authenticated_session_start(),
+        ConsumeResult::Consumed(config()),
+        "the listener already received this pre-auth size and may consume it once"
+    );
+    store.disconnect();
+    assert!(
+        store.prepare(config()).is_ok(),
+        "a consumed request must not leave stale authority behind"
+    );
+}
+
+#[test]
+fn locked_preauth_request_expires_before_authentication() {
+    let clock = Arc::new(TestClock::new(SystemTime::UNIX_EPOCH));
+    let store = PendingMirrorRequestStore::new(Arc::clone(&clock) as Arc<dyn Clock>);
+    store.prepare(config()).expect("prepare request");
+    assert_eq!(store.reserve_connection(), ReservationResult::Reserved);
+    assert_eq!(
+        store.lock_pending_request_for_active_connection(),
+        Some(config())
+    );
+
+    clock.advance(Duration::from_secs(30));
+
+    assert_eq!(
+        store.consume_on_authenticated_session_start(),
+        ConsumeResult::NoPendingRequest,
+        "the original monotonic deadline also applies while size is locked"
     );
     store.disconnect();
     assert!(store.prepare(config()).is_ok());

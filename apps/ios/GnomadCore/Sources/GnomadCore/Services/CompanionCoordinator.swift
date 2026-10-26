@@ -81,9 +81,14 @@ public final class CompanionCoordinator {
   /// Desktop confirms only the mode, never a negotiated framebuffer size.
   public enum NotDeskPreparation: Equatable, Sendable {
     case native
+    /// Not-Desk was requested but the host did not safely accept it. The
+    /// session continues as the ordinary primary-size desktop.
+    case nativeFallback(message: String)
     case linuxPhoneDisplay
     case windowsPrimaryMirror(sourceWidth: Int, sourceHeight: Int, streamWidth: Int, streamHeight: Int)
   }
+
+  public static let nativeFallbackMessage = "Not-Desk mirror unavailable; connecting at primary size."
 
   /// Platform-aware replacement for `prepareDisplay(for:phone:)` when the
   /// caller wants Not-Desk specifically: a Linux host keeps using GNOME
@@ -97,13 +102,24 @@ public final class CompanionCoordinator {
   public func prepareNotDesk(
     for profile: HostProfile, requestedSize: (width: Int, height: Int)
   ) async -> NotDeskPreparation {
-    switch profile.hostPlatform ?? .linux {
+    // A freshly paired/refreshed host declares its own platform. The saved
+    // profile is only a bootstrap hint for old hosts before capability data is
+    // available, never authority that can override the connected host.
+    switch capabilities?.platform ?? profile.hostPlatform ?? .linux {
     case .windows:
       return await prepareWindowsPrimaryMirror(for: profile, requestedSize: requestedSize)
     case .linux:
       let ready = await prepareDisplay(for: profile, phone: true)
-      return ready ? .linuxPhoneDisplay : .native
+      return ready ? .linuxPhoneDisplay : .nativeFallback(message: Self.nativeFallbackMessage)
     }
+  }
+
+  private static func validMirrorDimensions(sourceWidth: Int, sourceHeight: Int, streamWidth: Int, streamHeight: Int) -> Bool {
+    sourceWidth > 0 && sourceHeight > 0
+      && (200...4096).contains(streamWidth)
+      && (200...4096).contains(streamHeight)
+      && streamWidth.isMultiple(of: 2)
+      && streamHeight.isMultiple(of: 2)
   }
 
   private func prepareWindowsPrimaryMirror(
@@ -112,21 +128,28 @@ public final class CompanionCoordinator {
     guard capabilities?.desktopServer == "supported",
           let baseURL = profile.companionBaseURL,
           let token = try? tokenStore.readToken(for: profile.id)
-    else { return .native }
+    else { return .nativeFallback(message: Self.nativeFallbackMessage) }
     do {
       let response = try await client.prepareDesktopSession(
         baseURL: baseURL, token: token, width: requestedSize.width, height: requestedSize.height
       )
+      guard response.status == "ready", response.mode == .primaryMirror,
+            Self.validMirrorDimensions(
+              sourceWidth: response.sourceWidth, sourceHeight: response.sourceHeight,
+              streamWidth: response.streamWidth, streamHeight: response.streamHeight
+            ) else {
+        return .nativeFallback(message: Self.nativeFallbackMessage)
+      }
       activePhoneHost = profile.id
       return .windowsPrimaryMirror(
         sourceWidth: response.sourceWidth, sourceHeight: response.sourceHeight,
         streamWidth: response.streamWidth, streamHeight: response.streamHeight
       )
     } catch {
-      // An old/temporarily-unavailable/busy companion must not block RDP;
-      // the caller falls back to an ordinary native-size Desktop connection.
+      // A busy, malformed, unauthorized, or unreachable companion never
+      // blocks ordinary RDP. Unauthorized additionally clears the stale pair.
       if GnomadBridgeError.wrapping(error) == .unauthorized { clearPairing(for: profile) }
-      return .native
+      return .nativeFallback(message: Self.nativeFallbackMessage)
     }
   }
 

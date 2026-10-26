@@ -305,14 +305,22 @@ mod win {
         i: &Injection,
         geometry: Option<MirrorGeometry>,
     ) -> Option<POINTER_TOUCH_INFO> {
-        let session_x = i.x.clamp(0, i32::from(output.width) - 1) as u16;
-        let session_y = i.y.clamp(0, i32::from(output.height) - 1) as u16;
+        // RDPEI coordinates are in the negotiated RDP stream space, which can
+        // be the portrait mirror target rather than the native output size.
+        // Map them before applying any native-output clamp: e.g. a 1560px
+        // stream on a 1440px display must not have its bottom segment folded
+        // onto the native bottom edge first.
+        let stream_x = i.x.clamp(0, i32::from(u16::MAX)) as u16;
+        let stream_y = i.y.clamp(0, i32::from(u16::MAX)) as u16;
         let (native_x, native_y) = match geometry {
             Some(g) => match i.phase {
-                Phase::Up | Phase::Cancel => g.map_input_clamped(session_x, session_y),
-                Phase::Down | Phase::Move => g.map_input(session_x, session_y)?,
+                Phase::Up | Phase::Cancel => g.map_input_clamped(stream_x, stream_y),
+                Phase::Down | Phase::Move => g.map_input(stream_x, stream_y)?,
             },
-            None => (session_x, session_y),
+            None => (
+                stream_x.min(output.width.saturating_sub(1)),
+                stream_y.min(output.height.saturating_sub(1)),
+            ),
         };
         let x = output.left + i32::from(native_x);
         let y = output.top + i32::from(native_y);

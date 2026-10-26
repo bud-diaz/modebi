@@ -21,7 +21,7 @@ case "$1" in
     fi
     for old in /home/*/.config/systemd/user/modebid.service.d/override.conf /root/.config/systemd/user/modebid.service.d/override.conf; do
       [ -f "$old" ] || continue
-      new="${old/modebid.service.d/gnomad.service.d}"
+      new="$(dirname "$old")/../gnomad.service.d/override.conf"
       mkdir -p "$(dirname "$new")"
       sed 's/MODEBID_/GNOMAD_/g' "$old" > "$new"
       mv "$old" "$old.migrated"

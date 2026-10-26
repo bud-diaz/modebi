@@ -254,7 +254,7 @@ struct CompanionCoordinatorTests {
 
     let result = await coordinator.prepareNotDesk(for: windowsProfile, requestedSize: (720, 1560))
 
-    #expect(result == .native)
+    #expect(result == .nativeFallback(message: CompanionCoordinator.nativeFallbackMessage))
     #expect(client.requestedDesktopSessions.isEmpty)
   }
 
@@ -271,7 +271,7 @@ struct CompanionCoordinatorTests {
 
     let result = await coordinator.prepareNotDesk(for: windowsProfile, requestedSize: (720, 1560))
 
-    #expect(result == .native)
+    #expect(result == .nativeFallback(message: CompanionCoordinator.nativeFallbackMessage))
   }
 
   @Test func endDisplayAfterWindowsPrimaryMirrorOnlyClearsLocalStateWithoutPostingDisplayMode() async {

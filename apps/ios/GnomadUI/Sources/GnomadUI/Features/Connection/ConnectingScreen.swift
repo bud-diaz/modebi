@@ -28,11 +28,12 @@ struct ConnectingScreen: View {
           Spacer().frame(height: max(geometry.size.height * 0.12, GnomadSpacing.s8))
           ConnectionTimeline(flow: flow)
             .frame(maxWidth: .infinity)
-          if let disclosure = windowsPrimaryMirrorDisclosure {
+          if let disclosure = notDeskDisclosure {
             Text(disclosure)
               .font(GnomadTypography.caption)
               .foregroundStyle(GnomadPalette.textMuted)
               .padding(.top, GnomadSpacing.s2)
+              .accessibilityLabel(disclosure)
           }
           Spacer()
         }
@@ -48,14 +49,17 @@ struct ConnectingScreen: View {
     }
   }
 
-  /// "Primary 1920×1080 → phone stream 720×1560" -- the host's own accepted
-  /// response, not the locally requested size, truthfully labeled as a
-  /// mirror of the real PC screen rather than a separate Windows desktop.
-  private var windowsPrimaryMirrorDisclosure: String? {
-    guard case .windowsPrimaryMirror(let sourceWidth, let sourceHeight, let streamWidth, let streamHeight) =
-      appState.notDeskPreparation
-    else { return nil }
-    return "Primary \(sourceWidth)×\(sourceHeight) → phone stream \(streamWidth)×\(streamHeight)"
+  /// Host-reported primary/stream geometry, or the explicit native fallback.
+  /// Neither wording claims an extra Windows display or a changed monitor.
+  private var notDeskDisclosure: String? {
+    switch appState.notDeskPreparation {
+    case .windowsPrimaryMirror(let sourceWidth, let sourceHeight, let streamWidth, let streamHeight):
+      return "Primary \(sourceWidth) × \(sourceHeight) → phone stream \(streamWidth) × \(streamHeight)"
+    case .nativeFallback(let message):
+      return message
+    case .native, .linuxPhoneDisplay:
+      return nil
+    }
   }
 
   @ViewBuilder

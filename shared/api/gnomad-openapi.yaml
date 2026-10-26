@@ -108,10 +108,10 @@ paths:
         Exactly one unconsumed reservation is allowed; a subsequent request returns 409 until it
         expires, is consumed by a successfully authenticated RDP connection, or the listener
         restarts. The reservation expires after 30 seconds and never changes Windows display
-        settings. Task 3 consumes the configuration only after RDP authentication; primary-mirror
-        frame transformation and input mapping are implemented later.
-        The source dimensions are measured from available primary desktop capture; the host never
-        substitutes default display dimensions.
+        settings. On an authenticated next connection, the desktop server letterboxes the captured
+        primary desktop into the accepted stream dimensions and maps mouse and RDPEI input through
+        the same stream-to-primary geometry. The source dimensions are measured from available
+        primary desktop capture; the host never substitutes default display dimensions.
       requestBody:
         required: true
         content:

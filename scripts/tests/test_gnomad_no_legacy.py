@@ -26,6 +26,7 @@ MIGRATION_FILES = {
     "host/packaging/debian/postrm",  # preserves old user config while cleaning only GNOMAD paths
     "host/packaging/debian/control",  # Replaces/Conflicts/Provides transition metadata
     "scripts/tests/test_gnomad_no_legacy.py",  # this guard's own name and allowlist
+    "scripts/tests/test_debian_postinst.py",  # verifies the one-time Debian service-path migration
     "scripts/validate_structure.py",  # invokes the guard and validates historical migration state
 }
 REPO_URL_OR_CHECKOUT = (
