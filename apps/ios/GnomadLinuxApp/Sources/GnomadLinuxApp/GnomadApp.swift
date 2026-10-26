@@ -5,6 +5,11 @@ import SwiftUI
 
 @main
 struct GnomadApp: App {
+  /// Same real Keychain entries `CompanionCoordinator`'s own
+  /// `CompanionCertificatePinStore` reads/writes -- a separate instance
+  /// here is fine, there's no in-memory state to share.
+  private static let certificatePinStore = CompanionCertificatePinStore(access: SecurityKeychainAccess())
+
   @State private var appState = GnomadAppState(
     client: FreeRDPAdapter(
       certificatePolicy: .prompt,
@@ -25,6 +30,10 @@ struct GnomadApp: App {
       },
       setInputModeOnSession: { mode in
         GnomadFreeRDPSessionLauncher.setInputMode(mode)
+      },
+      pinnedFingerprintLookup: { profile in
+        guard let id = profile.id else { return nil }
+        return try? Self.certificatePinStore.readFingerprint(for: id)
       }
     )
   )

@@ -161,7 +161,7 @@ struct SetupScreen: View {
       )) {
         GnomadRow(
           systemImage: "iphone",
-          title: appState.hostProfile?.hostPlatform == .windows ? "Not-Desk · Primary Mirror" : "Not-Desk",
+          title: notDeskToggleTitle,
           subtitle: notDeskToggleSubtitle
         )
       }
@@ -317,10 +317,18 @@ struct SetupScreen: View {
     )
   }
 
+  private var notDeskToggleTitle: String {
+    if appState.phoneDisplayComingSoon { return "Not-Desk · Primary Mirror (Coming Soon)" }
+    return appState.hostProfile?.hostPlatform == .windows ? "Not-Desk · Primary Mirror" : "Not-Desk"
+  }
+
   /// Truthful per-platform copy for the toggle row (spec: never call this a
   /// virtual/extended/resized display -- Windows only ever mirrors the real
   /// primary monitor into a phone-sized RDP stream).
   private var notDeskToggleSubtitle: String {
+    if appState.phoneDisplayComingSoon {
+      return "Still being refined on Windows -- the mirrored stream renders unreliably today. Temporarily disabled, not broken; ordinary mirrored RDP remains available."
+    }
     guard appState.phoneDisplayAvailable else {
       return "Requires a paired GNOMAD Host with display support. Ordinary mirrored RDP remains available."
     }

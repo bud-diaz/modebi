@@ -35,6 +35,13 @@ public final class FreeRDPAdapter: RDPClient {
 
   private var generation = 0
   private let certificatePolicy: FreeRDPBookmarkDraft.CertificatePolicy
+  /// Looks up a fingerprint captured during companion pairing for a given
+  /// profile, if any -- when present, it takes priority over the adapter's
+  /// fixed `certificatePolicy` for that one connection (see
+  /// `CompanionCertificatePinStore`). Returning `nil` falls back to
+  /// `certificatePolicy` unchanged, so hosts never paired through the
+  /// companion API behave exactly as before.
+  private let pinnedFingerprintLookup: (@MainActor (RDPConnectionProfile) -> String?)?
   private let launchSession: SessionLauncher?
   private let dismissSession: (@MainActor () -> Void)?
   private let toggleKeyboardHandler: (@MainActor () -> Void)?
@@ -78,9 +85,11 @@ public final class FreeRDPAdapter: RDPClient {
     sendShortcut: ShortcutSink? = nil,
     resizeSession: ResizeSink? = nil,
     configurePhoneDisplay: (@MainActor (Bool) -> Void)? = nil,
-    setInputModeOnSession: InputModeSink? = nil
+    setInputModeOnSession: InputModeSink? = nil,
+    pinnedFingerprintLookup: (@MainActor (RDPConnectionProfile) -> String?)? = nil
   ) {
     self.certificatePolicy = certificatePolicy
+    self.pinnedFingerprintLookup = pinnedFingerprintLookup
     self.launchSession = launchSession
     self.dismissSession = dismissSession
     self.toggleKeyboardHandler = toggleKeyboard
@@ -95,10 +104,12 @@ public final class FreeRDPAdapter: RDPClient {
     guard state != .connecting && state != .connected else { return }
     generation += 1
     let attempt = generation
+    let resolvedCertificatePolicy = pinnedFingerprintLookup?(profile)
+      .map { FreeRDPBookmarkDraft.CertificatePolicy.pinnedSHA256($0) } ?? certificatePolicy
     let draft = FreeRDPBookmarkDraft(
       profile: profile,
       password: password,
-      certificatePolicy: certificatePolicy,
+      certificatePolicy: resolvedCertificatePolicy,
       inputMode: inputMode
     )
     lastBookmarkDraft = draft

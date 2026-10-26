@@ -62,6 +62,7 @@ static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
                              width:(NSInteger)width
                             height:(NSInteger)height
                           security:(NSInteger)security
+         pinnedCertificateFingerprint:(NSString *)pinnedCertificateFingerprint
              touchTransportHandler:(GnomadRDPTouchTransportHandler)touchTransportHandler
                       eventHandler:(GnomadRDPSessionEventHandler)eventHandler
                              error:(NSError **)error
@@ -172,6 +173,7 @@ static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
 		[sessionViewController setGnomadRequestedPhoneDisplaySize:CGSizeMake(width, height)];
 	}
 	[sessionViewController setGnomadInputMode:inputMode];
+	[sessionViewController setGnomadPinnedCertificateFingerprint:pinnedCertificateFingerprint];
 	[sessionViewController setEventHandler:eventHandler];
 	[sessionViewController setTouchTransportHandler:touchTransportHandler];
 	[GnomadActiveSessions addObject:sessionViewController];

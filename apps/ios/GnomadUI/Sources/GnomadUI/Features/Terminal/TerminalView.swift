@@ -1,11 +1,12 @@
 import GnomadCore
 import SwiftUI
 
-/// Minimal terminal: raw scrolling output + one command input line, no
-/// ANSI/VT100 parsing -- see `TerminalCoordinator`'s doc comment for why.
-/// Shows the host-control warning once per presentation before connecting,
-/// matching `docs/security.md`'s requirement that the client acknowledge
-/// it before the host will create a session.
+/// Minimal terminal: a fixed-grid `TerminalScreenView` + one line-buffered
+/// command input (no live per-keystroke passthrough yet -- see
+/// `TerminalCoordinator.sendRaw(_:)`'s doc comment). Shows the host-control
+/// warning once per presentation before connecting, matching
+/// `docs/security.md`'s requirement that the client acknowledge it before
+/// the host will create a session.
 struct TerminalView: View {
   @Environment(GnomadAppState.self) private var appState
   @Environment(\.dismiss) private var dismiss
@@ -61,20 +62,9 @@ struct TerminalView: View {
 
   private var terminalBody: some View {
     VStack(spacing: 0) {
-      ScrollViewReader { proxy in
-        ScrollView {
-          VStack(alignment: .leading, spacing: 0) {
-            Text(appState.terminalCoordinator.output)
-              .font(.system(.body, design: .monospaced))
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .textSelection(.enabled)
-              .padding()
-            Color.clear.frame(height: 1).id("bottom")
-          }
-        }
-        .onChange(of: appState.terminalCoordinator.output) {
-          proxy.scrollTo("bottom", anchor: .bottom)
-        }
+      ScrollView([.horizontal, .vertical]) {
+        TerminalScreenView(screen: appState.terminalCoordinator.screen)
+          .padding()
       }
 
       statusLine

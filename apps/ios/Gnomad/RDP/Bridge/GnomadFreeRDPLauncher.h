@@ -51,6 +51,7 @@ typedef NS_ENUM(NSInteger, GnomadRDPKeyboardShortcut) {
                              width:(NSInteger)width
                             height:(NSInteger)height
                           security:(NSInteger)security
+         pinnedCertificateFingerprint:(NSString * _Nullable)pinnedCertificateFingerprint
              touchTransportHandler:(GnomadRDPTouchTransportHandler _Nullable)touchTransportHandler
                       eventHandler:(GnomadRDPSessionEventHandler)eventHandler
                              error:(NSError * _Nullable * _Nullable)error;

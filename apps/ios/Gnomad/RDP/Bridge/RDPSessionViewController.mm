@@ -107,6 +107,7 @@ static void GnomadCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 @synthesize gnomadTouchTransportFeatures = _gnomadTouchTransportFeatures;
 @synthesize gnomadTouchTransportReason = _gnomadTouchTransportReason;
 @synthesize gnomadInputMode = _gnomadInputMode;
+@synthesize gnomadPinnedCertificateFingerprint = _gnomadPinnedCertificateFingerprint;
 
 #pragma mark class methods
 
@@ -803,6 +804,17 @@ static void GnomadCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 - (void)session:(RDPSession *)session verifyCertificateWithParams:(NSMutableDictionary *)params
 {
+	// A fingerprint captured during companion pairing is a stronger trust
+	// basis than FreeRDP's own TOFU prompt (it arrived over the already
+	// paired/authenticated companion channel, not this TLS handshake) --
+	// match skips the prompt and accepts, mismatch skips it and refuses.
+	// Never falls through to the UI either way once a pin is set.
+	if (self.gnomadPinnedCertificateFingerprint.length > 0) {
+		NSString *fingerprint = [params objectForKey:@"fingerprint"] ?: @"";
+		BOOL matchesPin = [fingerprint caseInsensitiveCompare:self.gnomadPinnedCertificateFingerprint] == NSOrderedSame;
+		GnomadCompleteCertificatePrompt(session, params, matchesPin);
+		return;
+	}
 	// No visible presenter means no way to obtain consent; unblock the worker with refusal.
 	if (!self.view.window) {
 		[params setObject:@YES forKey:@"promptUnavailable"];

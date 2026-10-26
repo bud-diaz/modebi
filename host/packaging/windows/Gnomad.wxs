@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:firewall="http://wixtoolset.org/schemas/v4/wxs/firewall">
+     xmlns:firewall="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="GNOMAD Host" Manufacturer="Paperweight Systems" Version="0.1.0" UpgradeCode="8AAB49EC-849A-4FEA-8A0A-239D4A4D8001" Scope="perMachine">
     <SummaryInformation Description="GNOMAD Windows host companion" />
     <MediaTemplate EmbedCab="yes" />
@@ -13,6 +14,8 @@
     </Component>
     <Component Id="GnomadCli" Directory="INSTALLFOLDER" Guid="*">
       <File Id="GnomadExe" Source="$(var.HostBinDir)\gnomad.exe" KeyPath="yes" />
+      <util:Environment Id="AddGnomadToPath" Name="PATH" Value="[INSTALLFOLDER]"
+                         Part="last" Action="set" System="yes" Permanent="no" />
     </Component>
     <Component Id="RegisterTaskScript" Directory="INSTALLFOLDER" Guid="*">
       <File Id="RegisterTaskScriptFile" Source="host/packaging/windows/register-task.ps1" KeyPath="yes" />

@@ -32,6 +32,9 @@ enum GnomadFreeRDPSessionLauncher {
     // Linux-cross launcher.
     GnomadFreeRDPLauncher.setInputModeForNextSession(objcInputMode(for: draft.inputMode))
 
+    let pinnedCertificateFingerprint: String? =
+      if case .pinnedSHA256(let fingerprint) = draft.certificatePolicy { fingerprint } else { nil }
+
     do {
       try GnomadFreeRDPLauncher.present(
         from: presenter,
@@ -43,6 +46,7 @@ enum GnomadFreeRDPSessionLauncher {
         width: draft.width,
         height: draft.height,
         security: draft.security.rawValue,
+        pinnedCertificateFingerprint: pinnedCertificateFingerprint,
         touchTransportHandler: { state, version, features, reason in
           eventSink(.touchTransport(coreTouchTransport(state: state, version: version, features: features, reason: reason)))
         },

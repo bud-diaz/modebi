@@ -31,6 +31,12 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
   /// particular device.
   public static let fallbackPortraitWidth = 1170
   public static let fallbackPortraitHeight = 2298
+  /// The originating `HostProfile.id`, carried forward so
+  /// `FreeRDPAdapter.connect()` can look up a companion-pairing-pinned
+  /// certificate fingerprint (`CompanionCertificatePinStore`) for this exact
+  /// saved host. `nil` for profiles with no saved host behind them (e.g.
+  /// ad-hoc test fixtures), which simply skip pin lookup.
+  public var id: UUID?
   public var host: String
   public var port: Int
   public var username: String
@@ -51,6 +57,7 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
   public var allowNonLocalHost: Bool
 
   public init(
+    id: UUID? = nil,
     host: String,
     port: Int = 3389,
     username: String,
@@ -61,6 +68,7 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     isTrustedViaPairing: Bool = false,
     allowNonLocalHost: Bool = false
   ) {
+    self.id = id
     self.host = host
     self.port = port
     self.username = username
@@ -97,6 +105,7 @@ public struct RDPConnectionProfile: Equatable, Sendable, Codable {
     isTrustedViaPairing: Bool = false
   ) {
     self.init(
+      id: savedHost.id,
       host: resolvedHost ?? savedHost.host,
       port: savedHost.rdpPort,
       username: savedHost.username,

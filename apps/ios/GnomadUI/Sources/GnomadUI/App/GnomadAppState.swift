@@ -72,6 +72,18 @@ public final class GnomadAppState {
     phoneDisplayAvailable && hostProfile?.phoneDisplayEnabled == true
   }
 
+  /// True when the paired Windows host itself reports mirror support, but
+  /// this build has `windowsPrimaryMirror` gated off client-side (rendering
+  /// quality isn't there yet) -- distinct from a host that genuinely doesn't
+  /// support it, so Setup can say "Coming Soon" rather than "unsupported".
+  public var phoneDisplayComingSoon: Bool {
+    guard companionCoordinator.isPaired,
+      (companionCoordinator.capabilities?.platform ?? hostProfile?.hostPlatform) == .windows
+    else { return false }
+    return !notDeskBridgeCapabilities.windowsPrimaryMirror
+      && companionCoordinator.capabilities?.desktopServer == "supported"
+  }
+
   /// Disclosure-only snapshot of what the most recent Not-Desk preparation
   /// actually achieved -- `.native` once no session is in flight or the host
   /// turned out unsupported. Never a saved monitor configuration; it exists

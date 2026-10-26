@@ -4,6 +4,12 @@ import SwiftUI
 
 @main
 struct GnomadApp: App {
+  /// Same real Keychain entries `CompanionCoordinator`'s own
+  /// `CompanionCertificatePinStore` reads/writes (both are thin wrappers
+  /// around the same `service`-scoped Keychain items) -- a separate
+  /// instance here is fine, there's no in-memory state to share.
+  private static let certificatePinStore = CompanionCertificatePinStore(access: SecurityKeychainAccess())
+
   @State private var appState = GnomadAppState(
     client: FreeRDPAdapter(
       certificatePolicy: .prompt,
@@ -32,9 +38,16 @@ struct GnomadApp: App {
       // so AppState only invokes this switch for a Linux phone-display mode.
       configurePhoneDisplay: { enabled in
         GnomadFreeRDPLauncher.setPhoneDisplayModeForNextSession(enabled)
+      },
+      pinnedFingerprintLookup: { profile in
+        guard let id = profile.id else { return nil }
+        return try? Self.certificatePinStore.readFingerprint(for: id)
       }
     ),
-    notDeskBridgeCapabilities: .init(linuxPhoneDisplay: false, windowsPrimaryMirror: true)
+    // Windows primary mirror connects but renders poorly (glitchy/wrong-sized)
+    // in live retest -- gated off again pending a fix, see SetupScreen's
+    // "Coming Soon" copy for the user-facing side of this flag.
+    notDeskBridgeCapabilities: .init(linuxPhoneDisplay: false, windowsPrimaryMirror: false)
   )
 
   /// Reading `.shared` here (rather than only inside `RootView`) forces the

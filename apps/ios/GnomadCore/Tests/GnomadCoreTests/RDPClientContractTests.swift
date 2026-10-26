@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import GnomadCore
 
@@ -197,6 +198,33 @@ struct RDPClientContractTests {
     try await client.connect(profile, password: "secret")
 
     #expect(launchedDraft?.inputMode == .mouseCompatibility)
+  }
+
+  @Test func pinnedFingerprintLookupOverridesCertificatePolicyForThatProfile() async throws {
+    var launchedDraft: FreeRDPBookmarkDraft?
+    let profileID = UUID()
+    let client = FreeRDPAdapter(
+      certificatePolicy: .prompt,
+      launchSession: { draft, _ in launchedDraft = draft },
+      pinnedFingerprintLookup: { profile in profile.id == profileID ? "AA:BB:CC" : nil }
+    )
+    let profile = RDPConnectionProfile(id: profileID, host: "windows.local", username: "bud", displayName: "Windows")
+    try await client.connect(profile, password: "secret")
+
+    #expect(launchedDraft?.certificatePolicy == .pinnedSHA256("AA:BB:CC"))
+  }
+
+  @Test func noStoredPinFallsBackToTheAdapterCertificatePolicy() async throws {
+    var launchedDraft: FreeRDPBookmarkDraft?
+    let client = FreeRDPAdapter(
+      certificatePolicy: .prompt,
+      launchSession: { draft, _ in launchedDraft = draft },
+      pinnedFingerprintLookup: { _ in nil }
+    )
+    let profile = RDPConnectionProfile(id: UUID(), host: "unpaired.local", username: "bud", displayName: "Unpaired")
+    try await client.connect(profile, password: "secret")
+
+    #expect(launchedDraft?.certificatePolicy == .prompt)
   }
 
   @Test func liveModeChangeOnlyReachesSessionWhileConnected() async throws {

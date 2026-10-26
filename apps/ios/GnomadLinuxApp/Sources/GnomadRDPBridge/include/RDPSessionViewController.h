@@ -87,6 +87,7 @@ typedef NS_ENUM(NSInteger, GnomadTouchTransportState) {
 	NSInteger _gnomadTouchTransportFeatures;
 	NSString *_gnomadTouchTransportReason;
 	BOOL _gnomadShowCursorInDirectTouchOverride;
+	NSString *_gnomadPinnedCertificateFingerprint;
 }
 
 - (id)initWithNibName:(NSString *)nibNameOrNil
@@ -120,6 +121,14 @@ typedef NS_ENUM(NSInteger, GnomadTouchTransportState) {
 @property (nonatomic, readonly) NSInteger gnomadTouchTransportVersion;
 @property (nonatomic, readonly) NSInteger gnomadTouchTransportFeatures;
 @property (nonatomic, readonly, nullable) NSString *gnomadTouchTransportReason;
+/// A server certificate fingerprint captured during companion pairing
+/// (`CompanionCertificatePinStore`), set once by the launcher before
+/// presentation. When non-nil, `-session:verifyCertificateWithParams:`
+/// compares it against the live TLS fingerprint instead of prompting: a
+/// match auto-accepts, a mismatch auto-refuses, neither ever shows UI. Nil
+/// for hosts never paired through the companion API, which leaves today's
+/// prompt-based trust-on-first-use flow unchanged for them.
+@property (nonatomic, copy, nullable) NSString *gnomadPinnedCertificateFingerprint;
 
 /// Hook for subclasses (the live overlay) to react to a mode or transport
 /// change -- e.g. updating a status label or forwarding it to Swift. Default
