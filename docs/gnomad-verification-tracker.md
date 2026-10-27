@@ -120,7 +120,7 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 ### 1.4 Persistence, uninstall, and reinstall
 
 - [x] Reboot the Windows PC, log in, and confirm the `GNOMAD` task restarts `gnomadd`. **(2026-10-26: confirmed live** -- `schtasks /query /tn GNOMAD /v` showed `Status: Running` with `Last Run Time` matching the reboot, no manual intervention. See "Next verification round, part 2" above.)
-- [ ] Re-pair or confirm the intended pairing persistence behavior after reboot.
+- [ ] Re-pair or confirm the intended pairing persistence behavior after reboot. **(2026-10-26 note: not independently confirmed.** Pairing persistence *across a reinstall* is confirmed live (token lives under the user profile, not `Program Files` -- survived the full uninstall/reinstall cycle this round without re-pairing). Reboot itself was confirmed to restart the task and companion healthily, but no phone reconnect was performed immediately after that specific reboot to independently verify pairing survives it too -- likely true given the same token-storage location, but not yet actually observed.)
 - [x] Uninstall the MSI in a controlled test window. **(2026-10-26, second cycle:** done via `Uninstall-Package -Name "GNOMAD Host" -Force` against the hot-swap-fixed install from the reboot round above.)
 - [x] Confirm uninstall removes the `GNOMAD` task, `GNOMAD` firewall rule/component, and installed binaries. **(2026-10-26, second cycle:** all three independently checked immediately after uninstall, before reinstalling -- `schtasks /query` returned "cannot find the file specified", `C:\Program Files\GNOMAD` was present but empty, and `netsh advfirewall firewall show rule name=GNOMAD` returned "No rules match the specified criteria." Closes the gap the first cycle left open.)
 - [x] Confirm no unintended firewall rule or scheduled task survives uninstall. **(2026-10-26: confirmed by the same check above -- nothing survived.)**
@@ -142,7 +142,7 @@ Use the new GNOMAD iOS app and pair against the **installed MSI**, not the old s
 
 ### 2.2 Physical app acceptance
 
-- [ ] Build the renamed bundle and install it with `xtool` on Bud's iPhone as a separate `systems.paperweight.gnomad` app.
+- [x] Build the renamed bundle and install it with `xtool` on Bud's iPhone as a separate `systems.paperweight.gnomad` app. **(2026-10-26: confirmed.)** `apps/ios/GnomadLinuxApp/xtool.yml` declares `bundleID: systems.paperweight.gnomad`, and the installed `.app`'s own `Info.plist` matches -- verified directly, not assumed. (A separate leftover `ModebiLinuxApp.app`/`systems.paperweight.modebi` exists in the build output directory from before the rename, but it isn't what `assemble-gnomad-app.sh`/`xtool install` build or install -- confirm it isn't still installed on the phone before deleting it, per §2.2's last item below.) Every rebuild this session (multiple times, most recently for the platform-aware UI copy fixes) went through this exact `xtool install` path successfully.
 - [ ] Complete the Windows journey in §1.3 on that build.
 - [x] Re-add and test a potna/Ubuntu host on the same new app: Desktop, Home grid/app launch, Terminal, Files, and theme persistence across relaunch. **(2026-10-26: primary target is now Bud's own already-logged-in session, port `3390`/username `bud` -- see the architecture decision above. Full retest against the corrected profile confirmed successful.)**
 - [ ] Confirm Phone Display controls are hidden when the capability is unsupported (Windows) and shown only when supported (Linux).
