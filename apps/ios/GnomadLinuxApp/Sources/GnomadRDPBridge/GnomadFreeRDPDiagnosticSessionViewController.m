@@ -4,6 +4,7 @@
 #import "GnomadNodeGeometry.h"
 #import "RDPSession.h"
 #import "RDPKeyboard.h"
+#import "Toast+UIView.h"
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
@@ -46,6 +47,7 @@
 	BOOL _gnomadUtilityPadVisible;
 	BOOL _gnomadTerminal;
 	BOOL _gnomadFirstFrameSeen;
+	BOOL _gnomadSecureDesktopActive; // edge-trigger guard for -gnomadSetSecureDesktopActive:
 }
 - (void)gnomadEmitEvent:(GnomadRDPSessionEvent)event message:(NSString *)message;
 @end
@@ -209,6 +211,20 @@ static NSString *GnomadNegotiationLine(RDPSession *session)
 		return;
 	}
 	[self toggleKeyboard:nil];
+}
+
+- (void)gnomadSetSecureDesktopActive:(BOOL)active
+{
+	if (![NSThread isMainThread]) {
+		dispatch_async(dispatch_get_main_queue(), ^{ [self gnomadSetSecureDesktopActive:active]; });
+		return;
+	}
+	if (active == _gnomadSecureDesktopActive) return;
+	_gnomadSecureDesktopActive = active;
+	NSString *message = active
+	    ? @"Waiting for the host's secure desktop (UAC prompt or lock screen) to clear…"
+	    : @"Secure desktop cleared -- resuming.";
+	[[self view] makeToast:message duration:(active ? ToastDurationLong : ToastDurationNormal) position:@"top"];
 }
 
 - (void)gnomadSendShortcut:(GnomadRDPKeyboardShortcut)shortcut

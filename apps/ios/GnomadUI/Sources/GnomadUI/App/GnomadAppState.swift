@@ -55,6 +55,10 @@ public final class GnomadAppState {
   @ObservationIgnored private var connectionGeneration = 0
   /// History entry for the attempt in flight, or the live session it became.
   @ObservationIgnored private var currentHistoryEntry: SessionHistoryEntry?
+  /// Polls `/v1/capabilities` for `secureDesktopActive` while a Windows
+  /// Desktop session is live -- see `connectionStateDidChange`. `nil`
+  /// whenever nothing needs polling.
+  @ObservationIgnored private var secureDesktopPollTask: Task<Void, Never>?
 
   public var phoneDisplayAvailable: Bool {
     guard companionCoordinator.isPaired else { return false }
@@ -82,6 +86,16 @@ public final class GnomadAppState {
     else { return false }
     return !notDeskBridgeCapabilities.windowsPrimaryMirror
       && companionCoordinator.capabilities?.desktopServer == "supported"
+  }
+
+  /// Truthful live status, not a static capability gate: whether the
+  /// Windows host's secure desktop (UAC consent prompt, Win+L lock screen)
+  /// is currently blocking capture on the active session. Kept fresh by
+  /// `secureDesktopPollTask` while `.connected`; `false` the instant the
+  /// session isn't live, never a stale leftover value.
+  public var secureDesktopActive: Bool {
+    guard rdpState == .connected else { return false }
+    return companionCoordinator.capabilities?.secureDesktopActive ?? false
   }
 
   /// Disclosure-only snapshot of what the most recent Not-Desk preparation
@@ -337,6 +351,12 @@ public final class GnomadAppState {
   /// Feeds real `RDPConnectionState` transitions into the flow. Called by
   /// `RootView` on every change of `connectionCoordinator.state`.
   public func connectionStateDidChange(to state: RDPConnectionState) {
+    // Stopped unconditionally up front, every transition -- `.connected`
+    // below is the only case that restarts it. Simpler and safer than
+    // remembering to stop it in each of the other four cases individually.
+    if state != .connected {
+      stopSecureDesktopPoll()
+    }
     switch state {
     case .connected:
       // READY: the bridge reported a usable session; the live desktop is up.
@@ -345,6 +365,7 @@ public final class GnomadAppState {
       }
       connectionFlow = nil
       UINotificationFeedbackGenerator().notificationOccurred(.success)
+      startSecureDesktopPollIfNeeded()
 
     case .failed(let message):
       guard let profile = hostProfile else { return }
@@ -458,6 +479,35 @@ public final class GnomadAppState {
     entry.endedAt = Date()
     currentHistoryEntry = entry
     sessionHistory = sessionHistoryStore.record(entry)
+  }
+
+  /// Only Windows hosts can ever report `secureDesktopActive` (see
+  /// `DesktopServerService::secure_desktop_active` on the host side --
+  /// always `false` on Linux), so Linux sessions never pay for a poll
+  /// loop that can never have anything to report.
+  private func startSecureDesktopPollIfNeeded() {
+    guard secureDesktopPollTask == nil,
+      let profile = hostProfile,
+      profile.hostPlatform == .windows
+    else { return }
+    var lastReported = false
+    secureDesktopPollTask = Task { [weak self] in
+      while !Task.isCancelled {
+        guard let self, let profile = self.hostProfile else { return }
+        await self.companionCoordinator.refreshCapabilitiesSilently(for: profile)
+        let active = self.companionCoordinator.capabilities?.secureDesktopActive ?? false
+        if active != lastReported {
+          lastReported = active
+          await self.rdpClient.setSecureDesktopActive(active)
+        }
+        try? await Task.sleep(for: .seconds(2))
+      }
+    }
+  }
+
+  private func stopSecureDesktopPoll() {
+    secureDesktopPollTask?.cancel()
+    secureDesktopPollTask = nil
   }
 
   public func endSession() async {

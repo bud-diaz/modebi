@@ -66,6 +66,23 @@ async fn capabilities_reports_session_control_as_unsupported() {
     assert_eq!(json["sessionControl"], "unsupported");
 }
 
+#[tokio::test]
+async fn capabilities_reports_secure_desktop_inactive_absent_a_live_capture_session() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let (app, token) = authenticated_app(temp.path()).await;
+
+    let response = app
+        .oneshot(authenticated_get("/v1/capabilities", &token))
+        .await
+        .expect("capabilities response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("capabilities body");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("capabilities JSON");
+    assert_eq!(json["secureDesktopActive"], false);
+}
+
 async fn authenticated_app(app_dir: &Path) -> (Router, String) {
     let pairing = Arc::new(
         PairingManager::new(

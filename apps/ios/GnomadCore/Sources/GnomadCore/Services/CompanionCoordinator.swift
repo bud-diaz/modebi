@@ -216,6 +216,21 @@ public final class CompanionCoordinator {
     }
   }
 
+  /// Best-effort live poll for fields that can change mid-session (today:
+  /// `secureDesktopActive`) -- unlike `refreshApps`, never surfaces a
+  /// visible error or clears pairing on a transient failure, and never
+  /// overwrites existing capabilities with `nil` on one: the RDP session's
+  /// own connection state is already the authoritative signal for anything
+  /// actually wrong with the connection.
+  public func refreshCapabilitiesSilently(for profile: HostProfile) async {
+    guard let baseURL = profile.companionBaseURL,
+          let token = try? tokenStore.readToken(for: profile.id)
+    else { return }
+    if let fresh = try? await client.capabilities(baseURL: baseURL, token: token) {
+      capabilities = fresh
+    }
+  }
+
   @discardableResult
   public func launchApp(_ app: HostApp, host profile: HostProfile) async -> Bool {
     guard let baseURL = profile.companionBaseURL,

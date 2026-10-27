@@ -14,7 +14,7 @@ use ironrdp_server::{BitmapUpdate, DesktopSize, DisplayUpdate, PixelFormat};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 use windows::core::Interface as _;
-use windows::Win32::Foundation::{HMODULE, RECT};
+use windows::Win32::Foundation::{E_ACCESSDENIED, HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ,
@@ -32,6 +32,7 @@ use windows::Win32::UI::HiDpi::{
 };
 
 use super::mirror_geometry::{MirrorFrameTransformer, MirrorGeometry, MirrorSize};
+use super::secure_desktop::SecureDesktopCell;
 
 #[derive(Clone, Debug)]
 pub struct OutputInfo {
@@ -105,8 +106,32 @@ struct Duplicator {
     staging: Option<ID3D11Texture2D>,
 }
 
+/// Distinguishes the specific, expected "secure desktop is up" failure from
+/// every other way constructing a `Duplicator` can fail, so the capture
+/// retry loop can report a truthful live status instead of a generic
+/// "capture unavailable."
+enum DuplicatorError {
+    SecureDesktop,
+    Other(anyhow::Error),
+}
+
+impl From<anyhow::Error> for DuplicatorError {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Other(e)
+    }
+}
+
+impl std::fmt::Display for DuplicatorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SecureDesktop => f.write_str("secure desktop (UAC/lock screen) active"),
+            Self::Other(e) => write!(f, "{e:#}"),
+        }
+    }
+}
+
 impl Duplicator {
-    fn new() -> anyhow::Result<Self> {
+    fn new() -> Result<Self, DuplicatorError> {
         let (adapter, output) = find_primary()?;
         let info = output_info(&output)?;
         let mut device = None;
@@ -128,10 +153,13 @@ impl Duplicator {
         }
         let device = device.ok_or_else(|| anyhow!("no D3D11 device"))?;
         let context = context.ok_or_else(|| anyhow!("no D3D11 context"))?;
-        let output1: IDXGIOutput1 = output.cast()?;
+        let output1: IDXGIOutput1 = output.cast().context("IDXGIOutput1 cast")?;
         // SAFETY: device belongs to the output's adapter.
-        // Fails with E_ACCESSDENIED while the secure desktop (UAC, lock screen) is up.
-        let dup = unsafe { output1.DuplicateOutput(&device) }.context("DuplicateOutput")?;
+        let dup = match unsafe { output1.DuplicateOutput(&device) } {
+            Ok(dup) => dup,
+            Err(e) if e.code() == E_ACCESSDENIED => return Err(DuplicatorError::SecureDesktop),
+            Err(e) => return Err(anyhow::Error::new(e).context("DuplicateOutput").into()),
+        };
         Ok(Self {
             info,
             device,
@@ -211,6 +239,7 @@ pub fn spawn(
     session_start: Instant,
     mirror_target: Option<MirrorSize>,
     mirror_geometry: Arc<super::mirror_geometry::MirrorGeometryCell>,
+    secure_desktop: Arc<SecureDesktopCell>,
 ) {
     std::thread::Builder::new()
         .name("dxgi-capture".to_owned())
@@ -228,10 +257,19 @@ pub fn spawn(
                     break;
                 }
                 let dup = match Duplicator::new() {
-                    Ok(d) => d,
+                    Ok(d) => {
+                        secure_desktop.set(false);
+                        d
+                    }
+                    Err(e @ DuplicatorError::SecureDesktop) => {
+                        secure_desktop.set(true);
+                        debug!("capture unavailable, retrying in 500 ms: {e}");
+                        std::thread::sleep(Duration::from_millis(500));
+                        continue;
+                    }
                     Err(e) => {
-                        // Expected on the secure desktop (UAC prompt, Win+L lock screen).
-                        warn!("capture unavailable, retrying in 500 ms: {e:#}");
+                        secure_desktop.set(false);
+                        warn!("capture unavailable, retrying in 500 ms: {e}");
                         std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
@@ -291,6 +329,7 @@ pub fn spawn(
                 }
             }
             mirror_geometry.clear();
+            secure_desktop.set(false);
             info!("capture thread exiting (client disconnected)");
         })
         .expect("spawning capture thread");

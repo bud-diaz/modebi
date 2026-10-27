@@ -49,6 +49,7 @@ public final class FreeRDPAdapter: RDPClient {
   private let resizeSession: ResizeSink?
   private let configurePhoneDisplay: (@MainActor (Bool) -> Void)?
   private let setInputModeOnSession: InputModeSink?
+  private let setSecureDesktopActiveOnSession: (@MainActor (Bool) -> Void)?
 
   /// Configures the next native session before `connect` invokes the bridge launcher.
   public func setPhoneDisplayModeForNextSession(_ enabled: Bool) {
@@ -86,6 +87,7 @@ public final class FreeRDPAdapter: RDPClient {
     resizeSession: ResizeSink? = nil,
     configurePhoneDisplay: (@MainActor (Bool) -> Void)? = nil,
     setInputModeOnSession: InputModeSink? = nil,
+    setSecureDesktopActiveOnSession: (@MainActor (Bool) -> Void)? = nil,
     pinnedFingerprintLookup: (@MainActor (RDPConnectionProfile) -> String?)? = nil
   ) {
     self.certificatePolicy = certificatePolicy
@@ -97,6 +99,7 @@ public final class FreeRDPAdapter: RDPClient {
     self.resizeSession = resizeSession
     self.configurePhoneDisplay = configurePhoneDisplay
     self.setInputModeOnSession = setInputModeOnSession
+    self.setSecureDesktopActiveOnSession = setSecureDesktopActiveOnSession
     self.inputMode = initialInputMode
   }
 
@@ -177,5 +180,10 @@ public final class FreeRDPAdapter: RDPClient {
     guard state == .connected else { return }
     requestedViewportSize = (width, height)
     resizeSession?(width, height)
+  }
+
+  public func setSecureDesktopActive(_ active: Bool) async {
+    guard state == .connected else { return }
+    setSecureDesktopActiveOnSession?(active)
   }
 }

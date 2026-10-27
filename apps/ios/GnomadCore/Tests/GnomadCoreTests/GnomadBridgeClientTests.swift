@@ -244,6 +244,18 @@ struct GnomadBridgeClientTests {
     #expect(capabilities.displayMode == "unsupported")
   }
 
+  @Test func oldCapabilitiesDefaultSecureDesktopActiveToFalse() throws {
+    let json = Data(#"{"appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported"}"#.utf8)
+    let capabilities = try JSONDecoder().decode(CapabilitiesResponse.self, from: json)
+    #expect(capabilities.secureDesktopActive == false)
+  }
+
+  @Test func capabilitiesDecodesSecureDesktopActiveWhenPresent() throws {
+    let json = Data(#"{"platform":"windows","desktopServer":"supported","appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported","displayMode":"unsupported","secureDesktopActive":true}"#.utf8)
+    let capabilities = try JSONDecoder().decode(CapabilitiesResponse.self, from: json)
+    #expect(capabilities.secureDesktopActive == true)
+  }
+
   @Test func missingOrInvalidTokenBothSurfaceAsUnauthorized() async throws {
     let baseURL = URL(string: "http://capabilities-unauthorized.invalid")!
     let url = URL(string: "http://capabilities-unauthorized.invalid/v1/capabilities")!

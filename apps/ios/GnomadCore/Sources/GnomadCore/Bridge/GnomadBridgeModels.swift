@@ -54,9 +54,16 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   public var displayMode: String
   public var desktopServer: String
   public var platform: HostPlatform
+  /// Live, not a capability: whether the secure desktop (UAC consent
+  /// prompt, Win+L lock screen) is currently blocking capture on the
+  /// active desktop-server connection. Absent on hosts predating this
+  /// field (and always `false` on Linux) -- defaults to `false` so an
+  /// older host never falsely reports a block that doesn't exist there.
+  public var secureDesktopActive: Bool
 
   private enum CodingKeys: String, CodingKey {
-    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode, desktopServer, platform
+    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode, desktopServer, platform,
+      secureDesktopActive
   }
 
   public init(from decoder: Decoder) throws {
@@ -69,12 +76,18 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
     displayMode = try values.decodeIfPresent(String.self, forKey: .displayMode) ?? "unsupported"
     desktopServer = try values.decodeIfPresent(String.self, forKey: .desktopServer) ?? "unsupported"
     platform = try values.decodeIfPresent(HostPlatform.self, forKey: .platform) ?? .linux
+    secureDesktopActive = try values.decodeIfPresent(Bool.self, forKey: .secureDesktopActive) ?? false
   }
 
-  public init(appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String, displayMode: String = "unsupported", desktopServer: String = "unsupported", platform: HostPlatform = .linux) {
+  public init(
+    appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String,
+    displayMode: String = "unsupported", desktopServer: String = "unsupported", platform: HostPlatform = .linux,
+    secureDesktopActive: Bool = false
+  ) {
     self.displayMode = displayMode
     self.desktopServer = desktopServer
     self.platform = platform
+    self.secureDesktopActive = secureDesktopActive
     self.appDiscovery = appDiscovery
     self.appLaunch = appLaunch
     self.files = files

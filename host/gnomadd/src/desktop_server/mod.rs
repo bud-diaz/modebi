@@ -13,6 +13,7 @@
 pub mod mirror_geometry;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod rdpei;
+pub mod secure_desktop;
 pub mod session_request;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod touch;
@@ -145,6 +146,12 @@ mod unsupported_impl {
             DesktopServerStatus::unsupported("the GNOMAD desktop server only runs on Windows")
         }
 
+        /// Always `false`: secure-desktop capture interruptions are a
+        /// Windows-only DXGI Desktop Duplication condition.
+        pub async fn secure_desktop_active(&self) -> bool {
+            false
+        }
+
         pub async fn pairing_info(&self) -> Option<DesktopServerPairingInfo> {
             None
         }
@@ -184,6 +191,7 @@ mod windows_impl {
     use super::input::SendInputHandler;
     use super::mirror_geometry::{MirrorGeometryCell, MirrorSize};
     use super::rdpei::{RdpeiChannel, TouchSink};
+    use super::secure_desktop::SecureDesktopCell;
     use super::session_request::{
         ConsumeResult, PendingMirrorRequestStore, ReservationResult, SessionMirrorConfig,
         SystemClock,
@@ -211,6 +219,7 @@ mod windows_impl {
     struct SingleSessionGuard {
         requests: Arc<PendingMirrorRequestStore>,
         mirror_geometry: Arc<MirrorGeometryCell>,
+        secure_desktop: Arc<SecureDesktopCell>,
     }
 
     impl ConnectionHandler for SingleSessionGuard {
@@ -234,6 +243,7 @@ mod windows_impl {
             error: Option<&anyhow::Error>,
         ) -> PostConnectionAction {
             self.mirror_geometry.clear();
+            self.secure_desktop.set(false);
             self.requests.disconnect();
             info!(%peer, ?duration, had_error = error.is_some(), "desktop server connection ended");
             PostConnectionAction::Continue
@@ -248,6 +258,7 @@ mod windows_impl {
         /// resolved content rectangle once capture is actually running).
         locked_stream_size: Option<MirrorSize>,
         mirror_geometry: Arc<MirrorGeometryCell>,
+        secure_desktop: Arc<SecureDesktopCell>,
     }
 
     #[async_trait::async_trait]
@@ -319,6 +330,7 @@ mod windows_impl {
                 std::time::Instant::now(),
                 mirror_target,
                 Arc::clone(&self.mirror_geometry),
+                Arc::clone(&self.secure_desktop),
             );
             Ok(Box::new(Updates { rx }))
         }
@@ -351,6 +363,12 @@ mod windows_impl {
         rotate: Notify,
         enabled: AtomicBool,
         requests: Arc<PendingMirrorRequestStore>,
+        /// Daemon-lifetime, not per-listener-generation (unlike
+        /// `mirror_geometry`, which is tied to one connection's resolved
+        /// content rectangle): a secure-desktop interruption is a live fact
+        /// about the current capture attempt, not connection-specific state
+        /// that needs resetting on every credential rotation.
+        secure_desktop: Arc<SecureDesktopCell>,
     }
 
     impl DesktopServerService {
@@ -367,6 +385,7 @@ mod windows_impl {
                 rotate: Notify::new(),
                 enabled: AtomicBool::new(false),
                 requests: Arc::new(PendingMirrorRequestStore::new(Arc::new(SystemClock))),
+                secure_desktop: Arc::new(SecureDesktopCell::new()),
             })
         }
 
@@ -411,6 +430,13 @@ mod windows_impl {
 
         pub async fn status(&self) -> DesktopServerStatus {
             self.status.read().await.clone()
+        }
+
+        /// Whether the secure desktop (UAC consent prompt, Win+L lock
+        /// screen) is currently blocking capture on the active connection,
+        /// if any. `false` whenever there's no active capture attempt.
+        pub async fn secure_desktop_active(&self) -> bool {
+            self.secure_desktop.get()
         }
 
         pub async fn pairing_info(&self) -> Option<DesktopServerPairingInfo> {
@@ -505,6 +531,7 @@ mod windows_impl {
                     Err(error) => {
                         warn!(%error, "desktop server unavailable");
                         self.requests.clear();
+                        self.secure_desktop.set(false);
                         *self.status.write().await =
                             DesktopServerStatus::unsupported(error.to_string());
                         *self.ready.write().await = None;
@@ -518,6 +545,7 @@ mod windows_impl {
             // Credentials rotate and listener failures always start a fresh
             // generation; no pending request may cross that boundary.
             self.requests.clear();
+            self.secure_desktop.set(false);
             let credentials = Arc::new(
                 CredentialStore::load_or_generate(dir.join("credentials.json"))
                     .context("loading desktop-server credentials")?,
@@ -552,10 +580,12 @@ mod windows_impl {
                     requests: Arc::clone(&self.requests),
                     locked_stream_size: None,
                     mirror_geometry: Arc::clone(&mirror_geometry),
+                    secure_desktop: Arc::clone(&self.secure_desktop),
                 })
                 .with_connection_handler(Some(Box::new(SingleSessionGuard {
                     requests: Arc::clone(&self.requests),
                     mirror_geometry: Arc::clone(&mirror_geometry),
+                    secure_desktop: Arc::clone(&self.secure_desktop),
                 })))
                 .build();
             server.set_credentials(Some(server_creds));

@@ -41,6 +41,10 @@ typedef NS_ENUM(NSInteger, GnomadRDPKeyboardShortcut) {
 + (void)setInputModeForNextSession:(GnomadInputMode)mode;
 /// Pushes a live mode change to the active session, if any.
 + (void)setInputModeOnActiveSession:(GnomadInputMode)mode;
+/// Pushes a live secure-desktop (UAC prompt, Win+L lock screen) status
+/// change to the active session, if any -- see `GnomadAppState`'s poll
+/// loop on the Swift side. A no-op with no active session.
++ (void)setSecureDesktopActiveOnActiveSession:(BOOL)active NS_SWIFT_NAME(setSecureDesktopActive(onActiveSession:));
 
 + (BOOL)presentFromViewController:(UIViewController *)presentingViewController
                       displayName:(NSString *)displayName

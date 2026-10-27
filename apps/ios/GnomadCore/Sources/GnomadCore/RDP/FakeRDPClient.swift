@@ -23,6 +23,7 @@ public final class FakeRDPClient: RDPClient {
   /// `simulateTouchTransport(_:)` to exercise the fallback/unavailable paths.
   public var touchTransportOnConnect: RDPTouchTransport = .nativeRDPEI(version: 1, features: 0)
   public private(set) var inputModeChangesWhileConnected: [RDPInputMode] = []
+  public private(set) var secureDesktopActiveReports: [Bool] = []
 
   public init() {}
 
@@ -70,5 +71,10 @@ public final class FakeRDPClient: RDPClient {
   public func resize(width: Int, height: Int) async {
     guard state == .connected else { return }
     requestedViewportSize = (width, height)
+  }
+
+  public func setSecureDesktopActive(_ active: Bool) async {
+    guard state == .connected else { return }
+    secureDesktopActiveReports.append(active)
   }
 }

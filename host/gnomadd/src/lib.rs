@@ -215,6 +215,13 @@ struct CapabilitiesResponse {
     terminal: &'static str,
     session_control: &'static str,
     display_mode: &'static str,
+    /// Live, not a capability: whether the secure desktop (UAC consent
+    /// prompt, Win+L lock screen) is currently blocking capture on the
+    /// active desktop-server connection, if any. Always `false` on Linux
+    /// and whenever there's no active capture attempt -- a client polling
+    /// this mid-session can show a truthful waiting state instead of a
+    /// frozen or black Desktop tab.
+    secure_desktop_active: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -347,6 +354,7 @@ async fn capabilities(
         terminal: state.terminal.support().status(),
         session_control: state.session_control.status(),
         display_mode: state.display.status().await.status,
+        secure_desktop_active: state.desktop_server.secure_desktop_active().await,
     }))
 }
 

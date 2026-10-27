@@ -53,6 +53,11 @@ static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
 	[[GnomadActiveSessions anyObject] gnomadSendShortcut:shortcut];
 }
 
++ (void)setSecureDesktopActiveOnActiveSession:(BOOL)active
+{
+	[[GnomadActiveSessions anyObject] gnomadSetSecureDesktopActive:active];
+}
+
 + (BOOL)presentFromViewController:(UIViewController *)presentingViewController
                       displayName:(NSString *)displayName
                               host:(NSString *)host

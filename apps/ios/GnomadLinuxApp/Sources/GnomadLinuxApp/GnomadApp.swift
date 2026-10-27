@@ -31,6 +31,9 @@ struct GnomadApp: App {
       setInputModeOnSession: { mode in
         GnomadFreeRDPSessionLauncher.setInputMode(mode)
       },
+      setSecureDesktopActiveOnSession: { active in
+        GnomadFreeRDPLauncher.setSecureDesktopActive(onActiveSession: active)
+      },
       pinnedFingerprintLookup: { profile in
         guard let id = profile.id else { return nil }
         return try? Self.certificatePinStore.readFingerprint(for: id)

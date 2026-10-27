@@ -119,6 +119,23 @@ struct RDPClientContractTests {
     #expect(forwarded.first?.0 == 600)
   }
 
+  @Test func setSecureDesktopActiveForwardsOnlyWhileConnected() async throws {
+    var sink: FreeRDPAdapter.SessionEventSink?
+    var forwarded: [Bool] = []
+    let client = FreeRDPAdapter(
+      launchSession: { _, callback in sink = callback },
+      setSecureDesktopActiveOnSession: { active in forwarded.append(active) }
+    )
+    await client.setSecureDesktopActive(true)
+    try await client.connect(RDPConnectionProfile(host: "windows.local", username: "bud", displayName: "RWMedia"), password: "secret")
+    sink?(.connected)
+    await client.setSecureDesktopActive(true)
+    await client.setSecureDesktopActive(false)
+    await client.disconnect()
+    await client.setSecureDesktopActive(true)
+    #expect(forwarded == [true, false])
+  }
+
   @Test func resizeIgnoredWhenNotConnected() async throws {
     var sink: FreeRDPAdapter.SessionEventSink?
     let client = FreeRDPAdapter(launchSession: { _, callback in sink = callback })
