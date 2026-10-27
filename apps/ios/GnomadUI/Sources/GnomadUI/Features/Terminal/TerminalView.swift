@@ -43,8 +43,11 @@ struct TerminalView: View {
       Text("This controls your host's shell")
         .font(.headline)
       Text(
-        "Commands run here execute directly on your Ubuntu host with your " +
-        "user's permissions. Only continue if you trust this connection."
+        appState.hostProfile?.hostPlatform == .windows
+          ? "Commands run here execute directly on your Windows host with your " +
+            "user's permissions. Only continue if you trust this connection."
+          : "Commands run here execute directly on your Ubuntu host with your " +
+            "user's permissions. Only continue if you trust this connection."
       )
       .font(.callout)
       .foregroundStyle(.secondary)

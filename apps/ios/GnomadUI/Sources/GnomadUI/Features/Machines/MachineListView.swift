@@ -77,9 +77,14 @@ func machineAvailability(
 }
 
 /// Spec 7.3: populate from actual metadata only, never a fabricated OS
-/// version. A paired companion means a GNOMAD Host (Linux-only) answered.
+/// version. A paired companion means a GNOMAD Host answered -- Windows or
+/// Linux, so branch on the profile's own `hostPlatform` rather than
+/// assuming Linux (legacy/undetermined profiles without a recorded
+/// platform fall back to "Linux machine", matching this function's prior
+/// unconditional behavior).
 func machineOSDescriptor(for profile: HostProfile, activeProfileID: UUID?, isCompanionPaired: Bool) -> String {
-  profile.id == activeProfileID && isCompanionPaired ? "Linux machine" : "Remote machine"
+  guard profile.id == activeProfileID, isCompanionPaired else { return "Remote machine" }
+  return profile.hostPlatform == .windows ? "Windows machine" : "Linux machine"
 }
 
 /// The "Your Machines" window's default compact state (gnomad-ubuntu-window-
