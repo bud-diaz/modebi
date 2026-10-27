@@ -65,11 +65,11 @@ struct MachinesScreen: View {
 
         if let host = appState.hostProfile {
           GnomadWindow(
-            title: "On Ubuntu Desktop",
+            title: onDesktopWindowTitle(for: host),
             minimize: appsReveal == .expanded
-              ? .active(accessibilityLabel: "Minimize On Ubuntu Desktop", action: { toggle($appsReveal) }) : .inert,
+              ? .active(accessibilityLabel: "Minimize \(onDesktopWindowTitle(for: host))", action: { toggle($appsReveal) }) : .inert,
             maximize: appsReveal == .compact
-              ? .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: { toggle($appsReveal) }) : .inert
+              ? .active(accessibilityLabel: "Expand \(onDesktopWindowTitle(for: host))", action: { toggle($appsReveal) }) : .inert
           ) {
             onDesktopWindowContent(host: host)
           }
@@ -143,7 +143,14 @@ struct MachinesScreen: View {
   }
 
   /// Sanitized host name lives in body metadata, never the window title
-  /// (spec: the title stays the fixed "On Ubuntu Desktop").
+  /// (spec: the title stays a fixed "On <platform> Desktop", not the
+  /// per-machine hostname) -- but the platform word itself must reflect
+  /// the connected host, not assume Ubuntu now that Windows hosts run the
+  /// same app-launch/Terminal/Files surface.
+  private func onDesktopWindowTitle(for host: HostProfile) -> String {
+    host.hostPlatform == .windows ? "On Windows Desktop" : "On Ubuntu Desktop"
+  }
+
   @ViewBuilder
   private func onDesktopWindowContent(host: HostProfile) -> some View {
     VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
