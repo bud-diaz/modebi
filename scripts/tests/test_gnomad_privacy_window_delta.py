@@ -38,5 +38,8 @@ def test_machine_windows_have_independent_maximize_and_minimize_actions():
     assert 'minimize: appsReveal == .expanded' in text
     assert '"Expand Your Machines"' in text
     assert '"Minimize Your Machines"' in text
-    assert '"Expand On Ubuntu Desktop"' in text
-    assert '"Minimize On Ubuntu Desktop"' in text
+    # The apps window title is platform-aware, so its labels interpolate it.
+    assert '"Expand \\(onDesktopWindowTitle(for: host))"' in text
+    assert '"Minimize \\(onDesktopWindowTitle(for: host))"' in text
+    assert '"On Windows Desktop"' in text
+    assert '"On Ubuntu Desktop"' in text
