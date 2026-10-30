@@ -27,9 +27,6 @@ struct GnomadApp: App {
         guard let objcShortcut = GnomadFreeRDPSessionLauncher.objcShortcut(for: shortcut) else { return }
         GnomadFreeRDPLauncher.sendShortcut(onActiveSession: objcShortcut)
       },
-      setInputModeOnSession: { mode in
-        GnomadFreeRDPSessionLauncher.setInputMode(mode)
-      },
       resizeSession: { width, height in
         GnomadFreeRDPLauncher.resizeActiveSession(toWidth: width, height: height)
       },
@@ -38,6 +35,12 @@ struct GnomadApp: App {
       // so AppState only invokes this switch for a Linux phone-display mode.
       configurePhoneDisplay: { enabled in
         GnomadFreeRDPLauncher.setPhoneDisplayModeForNextSession(enabled)
+      },
+      setInputModeOnSession: { mode in
+        GnomadFreeRDPSessionLauncher.setInputMode(mode)
+      },
+      setSecureDesktopActiveOnSession: { active in
+        GnomadFreeRDPLauncher.setSecureDesktopActive(onActiveSession: active)
       },
       pinnedFingerprintLookup: { profile in
         guard let id = profile.id else { return nil }
