@@ -484,11 +484,19 @@ public final class GnomadAppState {
   /// Only Windows hosts can ever report `secureDesktopActive` (see
   /// `DesktopServerService::secure_desktop_active` on the host side --
   /// always `false` on Linux), so Linux sessions never pay for a poll
-  /// loop that can never have anything to report.
+  /// loop that can never have anything to report. Prefers the live,
+  /// just-fetched `capabilities?.platform` over the persisted
+  /// `profile.hostPlatform` -- same fallback order as
+  /// `phoneDisplayAvailable`/`phoneDisplayComingSoon` and
+  /// `CompanionCoordinator`'s own internal platform checks, for the same
+  /// reason: `hostPlatform` is only ever set once, inside `pair()`, and a
+  /// profile that predates that field (or was paired before Windows
+  /// support existed) would otherwise silently never start this poll at
+  /// all, with no error or indication anything was wrong.
   private func startSecureDesktopPollIfNeeded() {
     guard secureDesktopPollTask == nil,
       let profile = hostProfile,
-      profile.hostPlatform == .windows
+      (companionCoordinator.capabilities?.platform ?? profile.hostPlatform) == .windows
     else { return }
     var lastReported = false
     secureDesktopPollTask = Task { [weak self] in
