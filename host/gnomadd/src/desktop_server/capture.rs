@@ -258,10 +258,16 @@ pub fn spawn(
                 }
                 let dup = match Duplicator::new() {
                     Ok(d) => {
+                        if secure_desktop.get() {
+                            info!("secure desktop cleared; capture resumed");
+                        }
                         secure_desktop.set(false);
                         d
                     }
                     Err(e @ DuplicatorError::SecureDesktop) => {
+                        if !secure_desktop.get() {
+                            info!("secure desktop active; capture blocked until it clears");
+                        }
                         secure_desktop.set(true);
                         debug!("capture unavailable, retrying in 500 ms: {e}");
                         std::thread::sleep(Duration::from_millis(500));

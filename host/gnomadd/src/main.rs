@@ -22,12 +22,9 @@ use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("gnomadd=info".parse()?),
-        )
-        .init();
+    let home = home_dir().ok_or_else(|| anyhow::anyhow!("{HOME_VAR} is required"))?;
+    let state_dir = state_dir(Some(&home))?;
+    init_tracing(&state_dir)?;
 
     warn_legacy_environment();
     #[cfg(target_os = "linux")]
@@ -35,8 +32,6 @@ async fn main() -> anyhow::Result<()> {
 
     let bind = env::var("GNOMAD_BIND").unwrap_or_else(|_| "127.0.0.1:8765".to_string());
     let addr: SocketAddr = bind.parse()?;
-    let home = home_dir().ok_or_else(|| anyhow::anyhow!("{HOME_VAR} is required"))?;
-    let state_dir = state_dir(Some(&home))?;
     let token_path = env::var_os("GNOMAD_TOKEN_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| state_dir.join("token.json"));
@@ -189,6 +184,44 @@ fn state_dir(home: Option<&std::path::Path>) -> anyhow::Result<PathBuf> {
     }
     home.map(|path| path.join(r"AppData\Local\GNOMAD"))
         .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA or USERPROFILE is required"))
+}
+
+/// On Windows, `gnomadd` is a GUI-subsystem binary (see the crate-root
+/// attribute above) specifically so Task Scheduler's `Interactive` logon
+/// never pops a console window -- but that also means stdout goes nowhere
+/// at all, unlike Linux where it's captured by systemd/journald. Without
+/// this, there would be no way to ever inspect gnomadd's logs on Windows.
+/// Writes to `<state_dir>/gnomadd.log` (append, uncapped -- this is a
+/// diagnostic aid for development, not a production log-rotation story
+/// yet). Linux keeps logging to stdout unchanged.
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn init_tracing(state_dir: &std::path::Path) -> anyhow::Result<()> {
+    use tracing_subscriber::fmt::writer::BoxMakeWriter;
+
+    let filter =
+        tracing_subscriber::EnvFilter::from_default_env().add_directive("gnomadd=info".parse()?);
+
+    #[cfg(windows)]
+    let writer = {
+        std::fs::create_dir_all(state_dir).ok();
+        match std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(state_dir.join("gnomadd.log"))
+        {
+            Ok(file) => BoxMakeWriter::new(std::sync::Mutex::new(file)),
+            Err(_) => BoxMakeWriter::new(std::io::stdout),
+        }
+    };
+    #[cfg(not(windows))]
+    let writer = BoxMakeWriter::new(std::io::stdout);
+
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(writer)
+        .with_ansi(cfg!(not(windows)))
+        .init();
+    Ok(())
 }
 
 /// Resolves the URL handed to the phone for pairing: an explicit override
