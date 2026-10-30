@@ -11,7 +11,8 @@ If you ever open-source the repo, also see `docs/2026-10-21-open-source-scrub-pl
   - Replace the Rust crate table with `cargo about` output that embeds full license and copyright texts (MIT/Apache-2.0/BSD require them).
   - From the pinned FreeRDP iOS build, confirm the exact OpenSSL version and every other linked library (zlib, cJSON, etc.) and add each one's license text.
   - Update the text in `AcknowledgementsView.swift` to match.
-- [ ] **Legal review of `LICENSE`** (Paperweight Systems LLC proprietary terms). Also decide whether the `.deb` on your site needs its own EULA/terms page, and whether the App Store listing needs a privacy policy link (`docs/app-store-listing.md`).
+- [ ] **Legal review of `LICENSE`** (Paperweight Systems LLC proprietary terms). Also decide whether the `.deb` on your site needs its own EULA/terms page.
+- [x] **App Store privacy policy link** -- resolved (2026-10-30): `https://paperweighthq.com/gnomad/privacy` is already live and accurate; used directly in `docs/app-store-listing.md`'s App Store Connect submission fields.
 - [ ] **Post the `.deb` limits on https://paperweighthq.com/gnomad.** Copy the "Host package requirements and limits" section from `README.md` (amd64 only, Ubuntu/GNOME on Wayland, port 8765, one active desktop user, keep RDP on LAN/VPN).
 - [ ] **Rebuild and re-upload the `.deb`.** The maintainer is now `Paperweight Systems LLC <rollingwoodsmedia@gmail.com>` and the service docs link points to the site; the package also now ships `copyright` and `THIRD-PARTY-NOTICES.md` under `/usr/share/doc/gnomad-host/`. Build with `scripts/ubuntu/setup-test-host.sh --stage-only`.
 - [ ] **Decide whether that Gmail address should be public.** It now appears in the `.deb` metadata. If you'd rather use a business address, change `host/packaging/debian/control`.
