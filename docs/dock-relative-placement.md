@@ -12,9 +12,50 @@ After first installing/upgrading the package, **log out and back in** so GNOME S
 
 ## Scope / behavior
 
-- Requires Ubuntu Dock's app icons, GNOME Shell's `Meta-0` virtual connector, and **exactly two** active monitors. A phone virtual display with a different connector name is currently unsupported, not guessed.
-- Only a left-button press on a dock **application** icon records a five-second request. A matching **new, normal, non-transient** app window is corrected to that icon's monitor if GNOME placed it elsewhere. Already-correct windows, existing windows merely activated by a dock click, dialogs, unrecognized apps, and windows opened through GNOMAD's `gtk-launch` API are not moved.
-- A second tap of the same app before its first window arrives is ambiguous and cancels correction. Disconnects, changed monitor indexes, other apps, or timeouts fall back to GNOME's default behavior. This is best-effort correlation, not a compositor launch token; unrelated same-app windows created immediately after a dock tap could still be misattributed. Disable the feature if that tradeoff is unacceptable.
-- Without `Meta-0`, other display modes remain unchanged. Ubuntu Dock source internals (`dashtodockContainer`, icon's `monitorIndex`, `app.get_id()`) are dependencies and may change between GNOME/Ubuntu releases. Metadata lists GNOME Shell 46–50 for discovery; only GNOME 50.1 / Ubuntu Dock on the development host was inspected. The extension's first-ever live enable (2026-10-22) caught a real import bug (`extension.js` imported `Main` as a named binding; `ui/main.js` has no such export, only individual bindings like `layoutManager`) -- fixed, confirmed against the real GNOME Shell 50.1 source, and the extension now at least *loads* (`State: ACTIVE`, not `ERROR`) once GNOME Shell has restarted with the fix in place. **The actual placement-correction logic (`placement.js`) has still never been exercised against a real dock click and window creation -- that remains unverified.**
+This is now an **unconditional** policy, decided fresh at every new window's `first-frame`: it
+is no longer tied to Ubuntu Dock or to any click at all. Any newly created window lands on the
+phone's monitor while Phone Display is active, regardless of whether it was launched from the
+phone's own dock, the physical dock, or GNOMAD's iOS Home-grid app launcher (`gtk-launch`) --
+the last of these has no dock click to correlate against, so it was unreachable by the old
+design entirely.
 
-To validate manually after installing and logging back in: reconnect extended Phone Display, open *new* Files windows with a phone-dock tap and a physical-dock Shift-click, and verify each appears on the tapped dock's screen. Force a wrong-monitor placement separately before claiming the correction path itself has been proven. Disable via `gnomad dock-placement disable` to revert immediately. The pure matching/placement policy is tested with `node --experimental-default-type=module --test scripts/tests/test_dock_placement.mjs`; the package smoke test is `python3 -m pytest scripts/tests/test_gnomad_host_cli.py`; the auto-enable-once behavior is tested with `cargo test -p gnomadd --offline` (`tests/dock_placement.rs`).
+- At each new window's `first-frame`, the extension asks Mutter live whether a virtual
+  (non-physical) monitor currently exists, by scanning connector names `Meta-0`, `Meta-1`, ...
+  up to a generous bound. Mutter assigns these names sequentially for the lifetime of the
+  GNOME session and never reuses one, so a Phone Display reconnected several times without a
+  logout will not still be `Meta-0` -- the scan, not a hard-coded index, is what makes this
+  work on a long-running session or any other GNOMAD host. If none exist, Phone Display isn't
+  active and nothing happens.
+- If a virtual monitor exists and the window is eligible (`Meta.WindowType.NORMAL`, not
+  transient, not skip-taskbar) and not already on that monitor, it is moved there with
+  `move_to_monitor()`.
+  Dialogs, transient children, utility windows, and windows already on the phone monitor are
+  left untouched -- the latter makes repeated connects idempotent, never re-moving a window
+  it already placed.
+- Pre-existing windows are never touched -- only windows that fire `window-created` after the
+  extension is enabled are considered.
+- There is no longer any dependency on Ubuntu Dock internals (`dashtodockContainer`, icon
+  `monitorIndex`, `app.get_id()`); the policy only ever queries Mutter/Meta APIs.
+
+**Two accepted tradeoffs of this broader policy:**
+1. While Phone Display is connected, there's no way to launch a new window onto the *physical*
+   monitor on purpose, short of manually moving it back (e.g. with the Super+Shift+Left/Right
+   utility-pad button). This is intentional.
+2. The eligibility filter (normal + non-transient + non-skip-taskbar) is not a safe proxy for
+   "user-launched app window." A system-originated dialog that happens to satisfy all three
+   checks -- e.g. a polkit authentication/admin-password prompt -- could get moved onto the
+   phone's virtual monitor away from whoever is at the physical keyboard. This is a known,
+   accepted risk of the unconditional policy, not a bug.
+
+To validate manually after installing and logging back in: reconnect extended Phone Display,
+launch a new app window from (a) the phone's dock, (b) the physical dock, and (c) GNOMAD's iOS
+Home grid, and confirm each lands on the phone's monitor. Confirm a window already open
+*before* Phone Display connects is never moved, and that reconnecting Phone Display never
+re-moves a window already on the phone monitor. If this behavior is ever unwanted live, disable
+it immediately with `gnomad dock-placement disable` (or
+`gnome-extensions disable gnomad-dock-placement@gnomad`) -- no logout required, and it stays
+disabled afterward. The pure eligibility/placement policy is tested with
+`node --experimental-default-type=module --test scripts/tests/test_dock_placement.mjs`; the
+package smoke test is `python3 -m pytest scripts/tests/test_gnomad_host_cli.py`; the
+auto-enable-once behavior is tested with `cargo test -p gnomadd --offline`
+(`tests/dock_placement.rs`).

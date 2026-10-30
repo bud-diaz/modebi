@@ -101,6 +101,8 @@ enum GnomadFreeRDPSessionLauncher {
     case .arrowLeft: .arrowLeft
     case .arrowRight: .arrowRight
     case .ctrlAltDelete: .ctrlAltDelete
+    case .superShiftLeft: .superShiftLeft
+    case .superShiftRight: .superShiftRight
     case .custom: nil
     }
   }

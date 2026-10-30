@@ -27,9 +27,11 @@ struct RDPClientContractTests {
     try await client.connect(profile, password: "secret")
 
     await client.sendKeyboardShortcut(.escape)
+    await client.sendKeyboardShortcut(.superShiftLeft)
+    await client.sendKeyboardShortcut(.superShiftRight)
     await client.resize(width: 1179, height: 2556)
 
-    #expect(client.sentShortcuts == [.escape])
+    #expect(client.sentShortcuts == [.escape, .superShiftLeft, .superShiftRight])
     #expect(client.requestedViewportSize?.width == 1179)
     #expect(client.requestedViewportSize?.height == 2556)
   }

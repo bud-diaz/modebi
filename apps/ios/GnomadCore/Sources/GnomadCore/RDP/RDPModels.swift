@@ -196,5 +196,7 @@ public enum RDPKeyboardShortcut: Equatable, Sendable {
   case arrowLeft
   case arrowRight
   case ctrlAltDelete
+  case superShiftLeft
+  case superShiftRight
   case custom([String])
 }

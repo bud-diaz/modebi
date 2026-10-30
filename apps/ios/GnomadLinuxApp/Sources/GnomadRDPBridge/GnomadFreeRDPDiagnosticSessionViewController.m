@@ -267,6 +267,20 @@ static NSString *GnomadNegotiationLine(RDPSession *session)
 			[keyboard toggleAltKey];
 			[keyboard toggleCtrlKey];
 			break;
+		case GnomadRDPKeyboardShortcutSuperShiftLeft:
+			[keyboard toggleWinKey];
+			[keyboard toggleShiftKey];
+			[keyboard sendVirtualKeyCode:(VK_LEFT | KBDEXT)];
+			[keyboard toggleShiftKey];
+			[keyboard toggleWinKey];
+			break;
+		case GnomadRDPKeyboardShortcutSuperShiftRight:
+			[keyboard toggleWinKey];
+			[keyboard toggleShiftKey];
+			[keyboard sendVirtualKeyCode:(VK_RIGHT | KBDEXT)];
+			[keyboard toggleShiftKey];
+			[keyboard toggleWinKey];
+			break;
 	}
 }
 
@@ -1041,7 +1055,7 @@ static const NSInteger kGnomadGlassSubviewTag = 7001;
 	CGFloat arrowSize = 32.0;
 
 	CGFloat keysWidth = buttonW * 3.0 + gap * 2.0;
-	CGFloat keysHeight = buttonH * 3.0 + gap * 2.0;
+	CGFloat keysHeight = buttonH * 4.0 + gap * 3.0;
 	CGFloat arrowsWidth = arrowSize * 3.0 + gap * 2.0;
 	CGFloat arrowsHeight = arrowSize * 3.0 + gap * 2.0;
 	CGFloat contentHeight = MAX(keysHeight, arrowsHeight);
@@ -1062,6 +1076,7 @@ static const NSInteger kGnomadGlassSubviewTag = 7001;
 	CGFloat row0 = padding;
 	CGFloat row1 = row0 + buttonH + gap;
 	CGFloat row2 = row1 + buttonH + gap;
+	CGFloat row3 = row2 + buttonH + gap;
 
 	UIButton *escButton = [self gnomadUtilityKeyButtonWithTitle:@"Esc" tag:0 action:@selector(gnomadUtilityPressEscape:)];
 	[escButton setFrame:CGRectMake(col0, row0, buttonW, buttonH)];
@@ -1090,6 +1105,18 @@ static const NSInteger kGnomadGlassSubviewTag = 7001;
 	UIButton *ctrlAltDelButton = [self gnomadUtilityKeyButtonWithTitle:@"Ctrl+Alt+Del" tag:0 action:@selector(gnomadUtilityPressCtrlAltDel:)];
 	[ctrlAltDelButton setFrame:CGRectMake(col0, row2, keysWidth, buttonH)];
 	[_gnomadUtilityPad addSubview:ctrlAltDelButton];
+
+	// Two directions, not just one: which way moves a window onto the phone's
+	// virtual monitor depends on this host's own monitor arrangement, which
+	// varies by machine and can change if it's reconfigured.
+	CGFloat moveButtonWidth = (keysWidth - gap) / 2.0;
+	UIButton *superShiftLeftButton = [self gnomadUtilityKeyButtonWithTitle:@"Super+Shift+←" tag:0 action:@selector(gnomadUtilityPressSuperShiftLeft:)];
+	[superShiftLeftButton setFrame:CGRectMake(col0, row3, moveButtonWidth, buttonH)];
+	[_gnomadUtilityPad addSubview:superShiftLeftButton];
+
+	UIButton *superShiftRightButton = [self gnomadUtilityKeyButtonWithTitle:@"Super+Shift+→" tag:0 action:@selector(gnomadUtilityPressSuperShiftRight:)];
+	[superShiftRightButton setFrame:CGRectMake(col0 + moveButtonWidth + gap, row3, moveButtonWidth, buttonH)];
+	[_gnomadUtilityPad addSubview:superShiftRightButton];
 
 	CGFloat arrowsX = padding + keysWidth + padding;
 	CGFloat arrowsY = padding + (contentHeight - arrowsHeight) / 2.0;
@@ -1384,6 +1411,16 @@ static const NSInteger kGnomadGlassSubviewTag = 7001;
 - (void)gnomadUtilityPressCtrlAltDel:(id)sender
 {
 	[self gnomadSendShortcut:GnomadRDPKeyboardShortcutCtrlAltDelete];
+}
+
+- (void)gnomadUtilityPressSuperShiftLeft:(id)sender
+{
+	[self gnomadSendShortcut:GnomadRDPKeyboardShortcutSuperShiftLeft];
+}
+
+- (void)gnomadUtilityPressSuperShiftRight:(id)sender
+{
+	[self gnomadSendShortcut:GnomadRDPKeyboardShortcutSuperShiftRight];
 }
 
 - (void)gnomadUtilityPressArrowUp:(id)sender

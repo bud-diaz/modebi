@@ -28,6 +28,8 @@ typedef NS_ENUM(NSInteger, GnomadRDPKeyboardShortcut) {
     GnomadRDPKeyboardShortcutArrowLeft,
     GnomadRDPKeyboardShortcutArrowRight,
     GnomadRDPKeyboardShortcutCtrlAltDelete,
+    GnomadRDPKeyboardShortcutSuperShiftLeft,
+    GnomadRDPKeyboardShortcutSuperShiftRight,
 };
 
 @interface GnomadFreeRDPLauncher : NSObject
