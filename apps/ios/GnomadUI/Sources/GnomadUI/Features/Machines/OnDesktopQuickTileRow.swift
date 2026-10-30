@@ -37,9 +37,16 @@ struct OnDesktopQuickTileRow: View {
               .zIndex(draggedRole == role ? 1 : 0)
               .rotationEffect(.degrees(wiggleAngle(for: role)))
               .gesture(isReordering ? dragGesture(for: role, tileStep: tileStep) : nil)
-              .onLongPressGesture(minimumDuration: 0.45) {
-                withAnimation(GnomadMotion.standard) { beginReordering() }
-              }
+              // `GnomadAppIcon` is itself a `Button`; a plain `.gesture()`
+              // (what `.onLongPressGesture` uses under the hood) loses to
+              // the Button's own built-in gesture recognizer and silently
+              // never fires. `.simultaneousGesture` lets both the tap and
+              // the long press recognize independently.
+              .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                  withAnimation(GnomadMotion.standard) { beginReordering() }
+                }
+              )
           }
         }
       }

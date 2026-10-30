@@ -47,6 +47,12 @@ public struct TerminalScreenBuffer: Equatable, Sendable {
   /// scroll is never confused with a region-aware one later.
   public var scrollRegionTop = 0
   public var scrollRegionBottom: Int
+  /// Full rows pushed off the top of the grid by scrolling, oldest first --
+  /// without this, output that scrolls past the fixed `rows`-tall live grid
+  /// is gone for good, not just off-screen. Capped at `scrollbackCapacity`,
+  /// FIFO.
+  public private(set) var scrollback: [[Cell]] = []
+  public static let scrollbackCapacity = 1000
 
   /// 24x80 matches the host's hardcoded `PtySize` (`host/gnomadd/src/terminal.rs`)
   /// -- there is no resize-negotiation message in the host protocol today.
@@ -71,6 +77,7 @@ public struct TerminalScreenBuffer: Equatable, Sendable {
     cursorVisible = true
     scrollRegionTop = 0
     scrollRegionBottom = rows - 1
+    scrollback = []
   }
 
   /// Writes one character at the cursor with the given attributes, then
@@ -104,6 +111,17 @@ public struct TerminalScreenBuffer: Equatable, Sendable {
   }
 
   public mutating func scrollUpOneLine() {
+    // Only the primary scroll region's top row (the common case today --
+    // DECSTBM region-narrowing isn't parsed, see the doc comment above)
+    // feeds scrollback; a narrowed region's displaced row isn't leaving the
+    // visible screen for good, so it shouldn't be archived as history.
+    if scrollRegionTop == 0 {
+      let discardedRow = (0..<columns).map { cells[index(row: 0, column: $0)] }
+      scrollback.append(discardedRow)
+      if scrollback.count > Self.scrollbackCapacity {
+        scrollback.removeFirst(scrollback.count - Self.scrollbackCapacity)
+      }
+    }
     for row in scrollRegionTop..<scrollRegionBottom {
       for column in 0..<columns {
         cells[index(row: row, column: column)] = cells[index(row: row + 1, column: column)]

@@ -24,7 +24,13 @@ struct AppGridView: View {
     VStack(alignment: .leading, spacing: GnomadSpacing.s4) {
       LazyVGrid(columns: columns, spacing: GnomadSpacing.s3) {
         GnomadAppIcon(title: "Terminal", systemImage: "terminal", isEnabled: isCompanionPaired, action: onSelectTerminal)
-          .onLongPressGesture(minimumDuration: 0.4, perform: onLongPressTerminal)
+          // `GnomadAppIcon` is a `Button`; a plain `.gesture()` (what
+          // `.onLongPressGesture` uses under the hood) loses to the
+          // Button's own built-in gesture recognizer and never fires.
+          // `.simultaneousGesture` lets tap and long press both recognize.
+          .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.4).onEnded { _ in onLongPressTerminal() }
+          )
           .accessibilityAction(named: "Open GNOMAD Terminal directly", onLongPressTerminal)
         GnomadAppIcon(title: "Files", systemImage: "folder", isEnabled: isCompanionPaired, action: onSelectFiles)
         GnomadAppIcon(

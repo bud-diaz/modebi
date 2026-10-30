@@ -82,15 +82,31 @@ struct TerminalView: View {
     ConnectionFlow.sanitizedHostName(appState.hostProfile?.displayName ?? "")
   }
 
+  private static let bottomAnchorID = "terminal-bottom"
+
   private var terminalBody: some View {
     GnomadWindow(title: "\(username)@\(sanitizedHost): ~", style: .terminal) {
       VStack(spacing: 0) {
-        ScrollView([.horizontal, .vertical]) {
-          VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
-            if appState.terminalCoordinator.state != .connected {
-              TerminalBootBanner()
+        ScrollViewReader { proxy in
+          ScrollView([.horizontal, .vertical]) {
+            VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+              if appState.terminalCoordinator.state != .connected {
+                TerminalBootBanner()
+              }
+              // The grid draws its own scrollback above the live rows
+              // (`TerminalScreenView`), so new output just grows this one
+              // view -- scrolling to this trailing anchor always reaches
+              // the live cursor, with everything above it still reachable
+              // by scrolling up.
+              TerminalScreenView(screen: appState.terminalCoordinator.screen)
+              Color.clear.frame(height: 1).id(Self.bottomAnchorID)
             }
-            TerminalScreenView(screen: appState.terminalCoordinator.screen)
+          }
+          .onChange(of: appState.terminalCoordinator.screen) { _, _ in
+            proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+          }
+          .onAppear {
+            proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
           }
         }
 

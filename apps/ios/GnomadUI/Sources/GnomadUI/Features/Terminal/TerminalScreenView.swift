@@ -2,10 +2,11 @@ import GnomadCore
 import SwiftUI
 import UIKit
 
-/// Draws a `TerminalScreenBuffer` as a fixed-size monospaced grid via
-/// `Canvas`, one draw call per contiguous same-attribute run per row (not
-/// per cell -- a 24x80 grid is ~24-ish draws in the common case, not ~1920).
-/// 80 monospaced columns don't fit an iPhone's width at a readable size, so
+/// Draws a `TerminalScreenBuffer` -- its scrollback history above its live
+/// grid, as one continuous fixed-size monospaced surface -- via `Canvas`,
+/// one draw call per contiguous same-attribute run per row (not per cell --
+/// a 24x80 grid is ~24-ish draws in the common case, not ~1920). 80
+/// monospaced columns don't fit an iPhone's width at a readable size, so
 /// this view reports its full natural size and expects to be hosted inside
 /// a `ScrollView([.horizontal, .vertical])` -- pan, not zoom, for this
 /// minimal pass.
@@ -22,27 +23,38 @@ struct TerminalScreenView: View {
     return CGSize(width: width, height: uiFont.lineHeight)
   }
 
+  /// Total drawn rows: archived scrollback, oldest first, then the live grid.
+  private var totalRows: Int { screen.scrollback.count + screen.rows }
+
+  private func cells(forDrawnRow row: Int) -> [TerminalScreenBuffer.Cell] {
+    if row < screen.scrollback.count {
+      return screen.scrollback[row]
+    }
+    let liveRow = row - screen.scrollback.count
+    return (0..<screen.columns).map { screen[liveRow, $0] }
+  }
+
   var body: some View {
     let size = cellSize
     Canvas { context, _ in
-      for row in 0..<screen.rows {
-        drawRow(row, cellSize: size, in: &context)
+      for row in 0..<totalRows {
+        drawRow(row, cells: cells(forDrawnRow: row), cellSize: size, in: &context)
       }
       drawCursor(cellSize: size, in: &context)
     }
-    .frame(width: size.width * CGFloat(screen.columns), height: size.height * CGFloat(screen.rows))
+    .frame(width: size.width * CGFloat(screen.columns), height: size.height * CGFloat(totalRows))
   }
 
-  private func drawRow(_ row: Int, cellSize: CGSize, in context: inout GraphicsContext) {
+  private func drawRow(_ row: Int, cells rowCells: [TerminalScreenBuffer.Cell], cellSize: CGSize, in context: inout GraphicsContext) {
     var column = 0
-    while column < screen.columns {
-      let attributes = screen[row, column].attributes
+    while column < rowCells.count {
+      let attributes = rowCells[column].attributes
       var runEnd = column
-      while runEnd + 1 < screen.columns, screen[row, runEnd + 1].attributes == attributes {
+      while runEnd + 1 < rowCells.count, rowCells[runEnd + 1].attributes == attributes {
         runEnd += 1
       }
 
-      let text = String((column...runEnd).map { screen[row, $0].character })
+      let text = String(rowCells[column...runEnd].map(\.character))
       let origin = CGPoint(x: CGFloat(column) * cellSize.width, y: CGFloat(row) * cellSize.height)
       let runWidth = cellSize.width * CGFloat(runEnd - column + 1)
 
@@ -65,7 +77,7 @@ struct TerminalScreenView: View {
     guard screen.cursorVisible else { return }
     let rect = CGRect(
       x: CGFloat(screen.cursorColumn) * cellSize.width,
-      y: CGFloat(screen.cursorRow) * cellSize.height,
+      y: CGFloat(screen.scrollback.count + screen.cursorRow) * cellSize.height,
       width: cellSize.width,
       height: cellSize.height
     )

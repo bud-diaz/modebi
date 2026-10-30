@@ -20,6 +20,8 @@ struct MachinesScreen: View {
   @State private var isPresentingTerminal = false
   @State private var isPresentingFiles = false
   @State private var isPresentingAddMachine = false
+  @State private var isPresentingPairNewHost = false
+  @State private var isConfirmingAddMachineChoice = false
   @State private var editingProfile: HostProfile?
   @State private var searchText = ""
   @State private var launchErrorMessage: String?
@@ -52,6 +54,15 @@ struct MachinesScreen: View {
     } else {
       isConfirmingTerminalChoice = true
     }
+  }
+
+  /// "Add another machine" always asks: enter its details manually (the
+  /// full `HostSetupView` form), or pair it directly with a one-time code
+  /// (`PairNewHostView`) -- so a new GNOMAD Host no longer requires
+  /// manually filling out and saving a full profile before pairing even
+  /// becomes possible.
+  private func requestAddMachine() {
+    isConfirmingAddMachineChoice = true
   }
 
   var body: some View {
@@ -130,10 +141,18 @@ struct MachinesScreen: View {
         FilesBrowserView(path: nil)
       }
     }
+    .confirmationDialog("Add a machine", isPresented: $isConfirmingAddMachineChoice, titleVisibility: .visible) {
+      Button("Enter Host Details") { isPresentingAddMachine = true }
+      Button("Pair With a Code") { isPresentingPairNewHost = true }
+      Button("Cancel", role: .cancel) {}
+    }
     .sheet(isPresented: $isPresentingAddMachine) {
       NavigationStack {
         HostSetupView()
       }
+    }
+    .sheet(isPresented: $isPresentingPairNewHost) {
+      PairNewHostView()
     }
     .sheet(item: $editingProfile) { profile in
       NavigationStack {
@@ -157,7 +176,7 @@ struct MachinesScreen: View {
         onConnect: { appState.beginConnection(to: $0) },
         onEdit: { requestDetails(for: $0) },
         onRecheck: { Task { await appState.refreshReachability() } },
-        onAddMachine: { isPresentingAddMachine = true }
+        onAddMachine: { requestAddMachine() }
       )
     case .expanded:
       if appState.savedProfiles.isEmpty {
@@ -174,7 +193,7 @@ struct MachinesScreen: View {
           onEdit: { requestDetails(for: $0) },
           onDelete: { profile in Task { await appState.deleteProfile(profile) } },
           onRecheck: { Task { await appState.refreshReachability() } },
-          onAddMachine: { isPresentingAddMachine = true }
+          onAddMachine: { requestAddMachine() }
         )
       }
     }
@@ -246,7 +265,7 @@ struct MachinesScreen: View {
   private var emptyState: some View {
     VStack(spacing: GnomadSpacing.s6) {
       StatusIllustration(kind: .empty)
-      Button("Add a machine") { isPresentingAddMachine = true }
+      Button("Add a machine") { requestAddMachine() }
         .buttonStyle(.gnomadPrimary)
     }
     .padding(.vertical, GnomadSpacing.s6)
