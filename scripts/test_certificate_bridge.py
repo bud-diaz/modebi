@@ -3,8 +3,8 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT / "apps/ios/Modebi/RDP/Bridge"
-CROSS = ROOT / "apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge"
+NATIVE = ROOT / "apps/ios/Gnomad/RDP/Bridge"
+CROSS = ROOT / "apps/ios/GnomadLinuxApp/Sources/GnomadRDPBridge"
 
 
 class CertificateBridgeTests(unittest.TestCase):

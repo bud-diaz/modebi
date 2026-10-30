@@ -1,4 +1,4 @@
-Modebi: Implement a Safe-Area-Aware, Vertically Constrained Desktop Viewport
+GNOMAD: Implement a Safe-Area-Aware, Vertically Constrained Desktop Viewport
 The remote Ubuntu desktop must occupy the full available width of the iPhone screen, beginning immediately below the existing fixed gray overlay and ending above the iOS home indicator.
 Target configuration for iPhone 14:
 * Screen: 390 × 844 logical points.
@@ -19,7 +19,7 @@ Implementation requirements:
 8. Respect iOS safe-area insets and rounded screen corners.
 9. Dynamically recalculate the viewport and remote resolution when orientation or device dimensions change.
 10. Avoid cropping, stretching, or simply zooming the remote desktop.
-Expected behavior: The desktop should behave like a native portrait-oriented display whose usable screen begins below Modebi’s fixed gray overlay.
+Expected behavior: The desktop should behave like a native portrait-oriented display whose usable screen begins below GNOMAD’s fixed gray overlay.
 One adjustment I’d make
 I wouldn’t permanently hardcode 900 × 1719.
 Instead, use this calculation:

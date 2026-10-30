@@ -13,7 +13,7 @@ Scope:
   - phoneDisplayAvailable
   - setPhoneDisplayEnabled
   - DisplayMode.phone
-  - modebiPhoneDisplayEnabled
+  - gnomadPhoneDisplayEnabled
   - phone-display
 - Do not introduce a profile migration or change serialized data.
 - Existing saved profiles and host/client compatibility must remain unchanged.
@@ -60,8 +60,8 @@ Documentation:
 - Update preview names, UI comments, and acceptance criteria when they describe the current visible product.
 
 Likely primary files:
-- apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/MachinesScreen.swift
-- apps/ios/ModebiUI/Sources/ModebiUI/Features/Setup/SetupScreen.swift
+- apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/MachinesScreen.swift
+- apps/ios/GnomadUI/Sources/GnomadUI/Features/Setup/SetupScreen.swift
 - docs/gnomad-ubuntu-window-delta-spec.md
 - Any tests or snapshots that assert the affected visible strings
 

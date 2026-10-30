@@ -8,8 +8,8 @@ that master: it writes the SVGs under ``assets/gnomad/`` and renders the
 flattened here).
 
 The same coordinates are hand-ported to:
-  * apps/ios/ModebiUI/Sources/ModebiUI/Branding/GnomadMascot.swift (SwiftUI)
-  * ModebiFreeRDPDiagnosticSessionViewController.m (UIBezierPath, Node symbol)
+  * apps/ios/GnomadUI/Sources/GnomadUI/Branding/GnomadMascot.swift (SwiftUI)
+  * GnomadFreeRDPDiagnosticSessionViewController.m (UIBezierPath, Node symbol)
 Change all three together.
 
 Usage: python3 scripts/gnomad_brand_assets.py [--out assets/gnomad]
@@ -313,7 +313,7 @@ def main():
         if args.install_icon:
             for dest in (
                 REPO / "apps/ios/branding/gnomad-icon.png",
-                REPO / "apps/ios/Modebi/Assets.xcassets/AppIcon.appiconset/gnomad-icon.png",
+                REPO / "apps/ios/Gnomad/Assets.xcassets/AppIcon.appiconset/gnomad-icon.png",
             ):
                 shutil.copyfile(icon, dest)
     print(f"wrote GNOMAD assets to {out}")

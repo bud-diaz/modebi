@@ -1,4 +1,4 @@
-# Modebi MVP Test Plan
+# GNOMAD MVP Test Plan
 
 ## Local Linux validation
 
@@ -38,7 +38,7 @@ python3 scripts/validate_freerdp_spike.py
 
 ## MVP end-to-end journey
 
-1. Install `modebid` on Ubuntu host.
+1. Install `gnomadd` on Ubuntu host.
 2. Enable/configure RDP for LAN/VPN use.
 3. Install GNOMAD on iPhone.
 4. Save one host profile.
@@ -46,7 +46,7 @@ python3 scripts/validate_freerdp_spike.py
 6. Rotate portrait/landscape.
 7. Use keyboard toolbar and touch/trackpad mode.
 8. Background for 30 seconds, foreground, reconnect/resume.
-9. On the Ubuntu host run `gnomad pair`, then enter its one-time code in GNOMAD (`modebi pair` remains a compatibility alias).
+9. On the Ubuntu host run `gnomad pair`, then enter its one-time code in GNOMAD.
 10. Discover apps.
 11. Launch a host app from native Home.
 12. Confirm launched app appears in Desktop fallback.

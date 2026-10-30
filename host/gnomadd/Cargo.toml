@@ -1,0 +1,75 @@
+[package]
+name = "gnomadd"
+version = "0.1.0"
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+# Desktop-server RDPEI touch decoding (desktop_server::rdpei/touch): the PDU
+# decoder and the TouchState machine have no Windows dependency and are
+# tested on every platform, so these -- like the ironrdp-* crates and rcgen
+# below -- are plain (not cfg(windows)) deps. Only the `windows` crate below
+# (Win32 bindings) is inherently Windows-only; see HANDOFF-windows.md Step 2
+# Part F.
+bytes = "1"
+futures-util.workspace = true
+# Patched copy in ../vendor/ironrdp-server (see ../vendor/GNOMAD-PATCH.md)
+# for the DvcChannelFactory hook that lets us serve MS-RDPEI (touch) as an
+# embedder-supplied dynamic channel; patched via host/Cargo.toml's
+# [patch.crates-io], which applies workspace-wide.
+ironrdp-core = "0.2"
+ironrdp-dvc = "0.8"
+ironrdp-pdu = "0.9"
+ironrdp-server = "0.13"
+portable-pty.workspace = true
+rand.workspace = true
+# aws_lc_rs backend because `ring` can't generate the RSA keys FreeRDP clients expect.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Control pipe (pairing.rs): current-user-only security descriptor + client wait timeout.
+tokio = { workspace = true, features = ["time"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Threading",
+] }
+# Desktop server (desktop_server/): DXGI Desktop Duplication capture,
+# SendInput/InjectTouchInput, DPI awareness. Kept separate from windows-sys
+# above (used only by the control pipe) since this code needs the `windows`
+# crate's higher-level COM wrappers.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Control-pipe tests (tests/control.rs) poll briefly while the pipe is busy.
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower.workspace = true
+tokio-tungstenite.workspace = true

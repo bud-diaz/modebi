@@ -6,7 +6,7 @@
 DerivedData/
 build/
 apps/ios/build/
-apps/ios/Modebi.xcodeproj/
+apps/ios/Gnomad.xcodeproj/
 
 # SwiftPM / tooling
 .swiftpm/
@@ -29,6 +29,7 @@ __pycache__/
 
 # Rust
 /host/target/
+/host/gnomad-desktop-spike/target/
 
 # Packaging artifacts
 *.deb

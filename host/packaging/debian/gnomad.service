@@ -1,0 +1,15 @@
+[Unit]
+Description=GNOMAD host companion daemon
+Documentation=https://paperweighthq.com/gnomad
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/gnomad/gnomad.env
+ExecStart=/usr/bin/gnomadd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

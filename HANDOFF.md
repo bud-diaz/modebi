@@ -1,5 +1,655 @@
 # Modebi Handoff
 
+### 2026-10-29 — OPEN BUG: secure-desktop toast never appears live, despite the condition genuinely triggering; root cause still unknown
+
+**For whoever picks this up next (including a fresh model with no prior context on this feature): this is the open, unresolved problem. Everything below it in this file is background/history, already working/verified unless stated otherwise.**
+
+**Symptom.** The secure-desktop status feature (implemented 2026-10-26, see the entry below this one for the full original design) was supposed to show a toast on the phone -- "Waiting for the host's secure desktop (UAC prompt or lock screen) to clear…" -- whenever Windows' secure desktop blocks capture. Live-tested twice against rwmedia by Bud, genuinely triggering the condition both times (elevated PowerShell prompt; the Desktop mirror froze and touch/mouse input stopped working on the remote session -- both the documented, expected, *correct* behavior for secure desktop, confirming the trigger was real). **No toast appeared either time.** Total silence, not a wrong message or a garbled one.
+
+**One real bug already found and fixed (2026-10-29), but it did not resolve the symptom.** `GnomadAppState.startSecureDesktopPollIfNeeded()` gated the poll loop on `profile.hostPlatform == .windows` -- but `hostProfile.hostPlatform` is only ever set once, inside `CompanionCoordinator.pair()`'s Windows branch (`CompanionCoordinator.swift:187`), and never refreshed afterward. Every other platform check in this codebase (`phoneDisplayAvailable`, `phoneDisplayComingSoon`, and `CompanionCoordinator.swift:108` itself) correctly prefers the live `capabilities?.platform` first, falling back to the persisted field -- this one spot didn't, and rwmedia's profile has been through many pair/re-pair cycles across many sessions, so it's plausible `hostPlatform` was simply never set on whatever's currently persisted. Fixed to match the established fallback order (`host/gnomadd` wasn't touched by this fix, Swift-only, commit `cf15b43`). **Rebuilt, reinstalled, retested live -- still silent.** So either this wasn't the only bug, or it wasn't a bug in the path that actually matters here.
+
+**Second thing just added (2026-10-29, commit `7793b26`): Windows-side logging, which did not exist until now.** The `windows_subsystem = "windows"` fix (2026-10-26, separate earlier feature) made `gnomadd.exe` a GUI-subsystem binary specifically so Task Scheduler's `Interactive` logon never pops a console window. Side effect nobody caught until just now: **this also means stdout goes nowhere at all on Windows** -- no console, no file, nothing. Both live tests above happened completely blind: there was no way to inspect what `gnomadd` was actually doing during either attempt. Fixed by writing to `%LOCALAPPDATA%\GNOMAD\gnomadd.log` on Windows (Linux unchanged, still stdout/journald) -- see `init_tracing()` in `host/gnomadd/src/main.rs`. Also bumped the secure-desktop capture-retry logging from `debug!` to edge-triggered `info!` lines ("secure desktop active; capture blocked" / "... cleared; capture resumed") so the next test doesn't need a `RUST_LOG` override either. Hot-swapped onto rwmedia and confirmed the log file is actually being written (startup lines present) -- **but this has not yet been exercised through a real secure-desktop trigger.** The next live test is the first one that will have any host-side visibility at all.
+
+**Leading hypothesis, unconfirmed:** the original 2026-10-26 implementation's entire premise rests on one comment in `capture.rs` (pre-existing, not written by me, not attributed to any specific prior live test in this file's history) asserting `IDXGIOutputDuplication::DuplicateOutput` fails with `E_ACCESSDENIED` specifically while the secure desktop is up. I searched this file's full history for any earlier entry confirming that was ever actually observed live (grepped for `E_ACCESSDENIED`/"secure desktop" across every prior entry) -- found none. It may be accurate (it matches general Desktop Duplication API documentation), or it may not hold for this specific Windows build/driver, or -- more likely given the mirror genuinely froze rather than erroring visibly -- the *already-open* `IDXGIOutputDuplication` from before the secure-desktop switch might not fail at all when the switch happens mid-session; it might just have `AcquireNextFrame` time out forever (`DXGI_ERROR_WAIT_TIMEOUT`, handled by `run()`'s loop at `capture.rs` as a silent `continue`, never tearing down the `Duplicator` and so **never reaching the `Duplicator::new()` call where the `E_ACCESSDENIED` detection lives at all**). If that's what's happening, the entire detection mechanism added on 2026-10-26 is sound in principle but is sitting in a code path that secure desktop never actually exercises mid-session -- it would only ever fire if a *brand new* connection attempted to start *while* the secure desktop was already up, not when an *existing* live connection's desktop switches to secure mid-session (which is the actual tested scenario both times). This is a real, plausible, previously-unconsidered gap and the most likely root cause right now, but it is **unconfirmed** -- the new logging above is what will confirm or rule it out.
+
+**Concrete next step for whoever picks this up:** have Bud reconnect to rwmedia's Desktop, trigger the secure desktop again (elevated PowerShell, or Win+L through the session), then read `%LOCALAPPDATA%\GNOMAD\gnomadd.log` (reachable via the existing SSH access to `rwmedia`, e.g. `ssh rwmedia "type %LOCALAPPDATA%\GNOMAD\gnomadd.log"`, or scp it off). Two outcomes:
+- **"secure desktop active" appears in the log:** the host-side detection does fire. The bug is downstream -- client poll loop, `RDPClient.setSecureDesktopActive`, the native `GnomadFreeRDPLauncher`/`GnomadFreeRDPDiagnosticSessionViewController` bridge call, or the toast call itself (`-gnomadSetSecureDesktopActive:` in `apps/ios/GnomadLinuxApp/Sources/GnomadRDPBridge/GnomadFreeRDPDiagnosticSessionViewController.m`, mirrored in `apps/ios/Gnomad/RDP/Bridge/`). Worth adding a quick `NSLog` inside that native method temporarily to narrow it further, since nothing in that chain currently logs anywhere visible to a human on the client side either.
+- **"secure desktop active" never appears:** confirms the leading hypothesis above -- the `AcquireNextFrame`/`DXGI_ERROR_WAIT_TIMEOUT` path needs its own detection added (likely: if `AcquireNextFrame` times out continuously for some threshold with no successful frame, treat that as a secure-desktop-shaped condition too, not just a `DuplicateOutput` failure at `Duplicator::new()` time) rather than patching the existing `E_ACCESSDENIED` path, which may be correct but simply irrelevant to the actual live-session scenario.
+
+**Full list of files in the plumbing chain, for reference:**
+- Host: `host/gnomadd/src/desktop_server/secure_desktop.rs` (the `SecureDesktopCell`), `capture.rs` (`Duplicator::new()`, `DuplicatorError`, the retry loop in `spawn()`), `mod.rs` (`DesktopServerService.secure_desktop`, threading through `DuplicationDisplay`/`SingleSessionGuard`), `lib.rs` (`CapabilitiesResponse.secure_desktop_active`, the `capabilities` handler).
+- Client (Swift): `GnomadCore/Sources/GnomadCore/Bridge/GnomadBridgeModels.swift` (`CapabilitiesResponse` decode), `GnomadCore/Sources/GnomadCore/Services/CompanionCoordinator.swift` (`refreshCapabilitiesSilently`), `GnomadCore/Sources/GnomadCore/RDP/RDPClient.swift`/`FreeRDPAdapter.swift`/`FakeRDPClient.swift` (`setSecureDesktopActive` protocol method), `GnomadUI/Sources/GnomadUI/App/GnomadAppState.swift` (`secureDesktopPollTask`, `startSecureDesktopPollIfNeeded`, the 2-second poll loop), `GnomadLinuxApp/Sources/GnomadLinuxApp/GnomadApp.swift` (wires the closure to the native call).
+- Native (ObjC++, mirrored byte-identical between `apps/ios/GnomadLinuxApp/Sources/GnomadRDPBridge/` and `apps/ios/Gnomad/RDP/Bridge/` -- keep both in sync, `scripts/tests/test_track_c_bridge.py` enforces it for the `.m`/`.mm` files, not the headers): `GnomadFreeRDPLauncher.h`/`.m` (`+setSecureDesktopActiveOnActiveSession:`), `GnomadFreeRDPDiagnosticSessionViewController.h`/`.m` (`-gnomadSetSecureDesktopActive:`, the actual `makeToast:` call).
+
+**Access notes for whoever continues this:** `rwmedia` is reachable via `ssh rwmedia` (Windows host, OpenSSH server, cmd.exe shell -- not bash; run one command per `ssh` invocation, `;`/`&&` don't work the way they do locally). The `GNOMAD` scheduled task must be stopped (`schtasks /end /tn GNOMAD`) before overwriting `gnomadd.exe` -- the file lock sometimes isn't released instantly after `/end` returns, a `copy` failing with "process cannot access the file" right after stopping it is expected and just needs a short retry, occasionally after an explicit `taskkill /PID <pid> /F` if `schtasks /run` already relaunched the stale binary in the meantime. This dev box has no Xcode/macOS -- native bridge changes can only be verified via `scripts/linux-cross/assemble-gnomad-app.sh` + `xtool install` to Bud's connected iPhone, never compiled/run locally beyond that.
+
+### 2026-10-26 — Secure-desktop status implemented end-to-end, closing the last of Phase D's three §2.1 items
+
+Built the feature scoped earlier this same day: a truthful secure-desktop (UAC consent prompt, Win+L lock screen) status during a live Windows Desktop session, instead of leaving the phone staring at a frozen/black Desktop tab with no explanation.
+
+**Host (Rust).** DXGI Desktop Duplication already failed with `E_ACCESSDENIED` specifically while the secure desktop owns the display -- a normal, documented condition (`capture.rs`'s own existing comment said as much), but the capture retry loop only ever logged it generically alongside every other possible capture failure. Added `host/gnomadd/src/desktop_server/secure_desktop.rs` (new file): `SecureDesktopCell`, a plain `AtomicBool`, no platform dependency of its own -- same precedent `mirror_geometry` already set for keeping shared capture-thread state testable on every host platform even though only Windows ever writes to it. `Duplicator::new()` in `capture.rs` now distinguishes the specific `E_ACCESSDENIED` case via a new local `DuplicatorError` enum rather than losing it in a generic `anyhow::Error`; the capture retry loop sets the cell accordingly (`true` while blocked, `false` the moment it clears, cleared again on disconnect and on listener-generation restart). Exposed as `secureDesktopActive: bool` on `/v1/capabilities` (not `/v1/health` -- this is a live, authenticated-poll fact, not a health/version check); the non-Windows stand-in `DesktopServerService` always reports `false`.
+
+**Client (Swift).** `CapabilitiesResponse` decodes the new field, defaulting to `false` for hosts built before this landed. `GnomadAppState` gained a `secureDesktopPollTask` that polls `/v1/capabilities` every 2 seconds, started only when `connectionStateDidChange` reaches `.connected` *and* the active profile's `hostPlatform == .windows` (Linux can never report this, so Linux sessions never pay for a poll loop with nothing to find), stopped on every other state transition. The actual network call is a new `CompanionCoordinator.refreshCapabilitiesSilently(for:)` -- deliberately distinct from the existing `refreshApps`: it never surfaces a visible error, never clears pairing, and never overwrites already-known capabilities with `nil` on a transient failure, since the RDP session's own connection state is already the authoritative signal for anything actually wrong with the connection itself. `RDPClient` gained a new protocol method, `setSecureDesktopActive(_:)`, implemented on both `FreeRDPAdapter` (forwards to a new closure, mirroring every other session-control method's shape) and `FakeRDPClient` (records calls for tests). The poll loop edge-triggers it -- only calls across the bridge on an actual change, not every 2-second tick.
+
+**Native (Objective-C++).** `GnomadFreeRDPLauncher` gained `+setSecureDesktopActiveOnActiveSession:`, declared with an explicit `NS_SWIFT_NAME(setSecureDesktopActive(onActiveSession:))` rather than relying on the Clang importer's heuristic naming -- this dev box has no Xcode/UIKit to compile-verify a guessed Swift name against, so pinning it explicitly was the only way to be confident without a live build. Dispatches to a new `-gnomadSetSecureDesktopActive:` on `GnomadFreeRDPDiagnosticSessionViewController`, which shows a non-blocking toast via the `Toast+UIView` category already used elsewhere in this exact file (`sessionDidChangeParams`'s screen-settings-changed notice) -- reusing a proven mechanism rather than building a new persistent banner view from scratch, which would have meant guessing at Auto Layout/constraint behavior I can't see rendered. Edge-triggered via a new `_gnomadSecureDesktopActive` ivar so a repeated call with the same value is a no-op: the message shown is "Waiting for the host's secure desktop... to clear" while active, "Secure desktop cleared -- resuming" once it isn't. Mirrored byte-identical into both `apps/ios/Gnomad/RDP/Bridge/` (native Xcode target) and `apps/ios/GnomadLinuxApp/Sources/GnomadRDPBridge/` (xtool/Linux-cross target, the one actually installed on Bud's phone all session) -- confirmed via direct `diff` before copying that nothing else had drifted between the two trees, then via `cmp` after.
+
+**Verification.** `cargo test --workspace` and `cargo check --target x86_64-pc-windows-gnu -p gnomadd` both clean, including two new tests: a `SecureDesktopCell` set/get round-trip unit test, and a `/v1/capabilities` integration test asserting `secureDesktopActive: false` absent a live capture session. `swift test` 164/164 (161 before this entry): two new `CapabilitiesResponse` decoding tests (old host defaults to `false`, a host that sends `true` decodes it) and one new `FreeRDPAdapter` contract test proving `setSecureDesktopActive` only forwards while connected. `python3 -m pytest scripts/tests/test_track_c_bridge.py` 14/14, including the byte-identical mirror check. `python3 scripts/validate_structure.py` -> `VALIDATION_OK warnings=0`. Built the release Windows binary, hot-swapped it onto rwmedia (stopped the task, replaced the binary, restarted), confirmed `/v1/health` healthy afterward. Rebuilt the iOS app via `assemble-gnomad-app.sh` + `xtool install` and reinstalled on Bud's iPhone -- the build itself compiling clean is the first real confirmation the `NS_SWIFT_NAME` bridging guess above was correct, not just plausible.
+
+**Not yet verified:** nothing here has been exercised against a real UAC prompt or lock screen yet -- the toast firing, its wording reading sensibly in context, and the poll loop actually catching a live transition all still need a genuine on-device trigger, which only Bud can do (lock rwmedia or trigger a UAC prompt while connected from the phone). This closes out all three items the finish plan's §2.1 listed under "Finish the missing behavior before claiming it" -- platform-aware UI copy, automated test coverage (modulo the still-untestable-without-a-Mac cert-mismatch ObjC++ case), and secure-desktop status -- though this last one specifically still wants that one live confirmation before calling it fully accepted, not just implemented.
+
+### 2026-10-26 — Platform-aware UI copy closed out; scoped (not started) the secure-desktop status item; most of the automated-test-coverage item turned out already done
+
+Scoped all three remaining Phase D §2.1 items before touching code, via a research pass: platform-aware UI copy, automated test coverage, and secure-desktop truthful status.
+
+**Platform-aware UI copy: done.** `HostSetupView`, `PairHostView`, and `SetupScreen` were already correctly branching on `hostPlatform` -- no shared "platform copy helper" exists anywhere in the codebase, and none was needed; the fix matched the existing inline-ternary convention. Three real gaps found and fixed, each a live bug for anyone on a Windows host, not just cosmetic:
+
+- `TerminalView.swift:46` hardcoded "your Ubuntu host" in the pre-connect warning, even though Terminal has worked on Windows since the 2026-10-25 VT emulator landed.
+- `MachineListView.swift`'s `machineOSDescriptor()` labeled *any* paired companion "Linux machine" -- stale from before Windows hosts ran a GNOMAD companion too. A paired Windows machine showed "Linux machine" in Your Machines.
+- `MachinesScreen.swift`'s app-launch window title was unconditionally "On Ubuntu Desktop" -- same stale assumption, different code path, confirmed by Bud from a live screenshot after the first two fixes were already installed (so clearly a distinct bug, not a regression from this session's own edits).
+
+All three rebuilt via `scripts/linux-cross/assemble-gnomad-app.sh` + `xtool install` (twice -- once for the first two, again once the third was found) and confirmed live on Bud's iPhone: Your Machines now reads "Windows machine" and the app-launch window reads "On Windows Desktop" for rwmedia. `validate_structure.py` clean after each; `swiftc -parse` used for syntax-only confirmation on all touched files (full typecheck isn't possible on this Linux box -- `GnomadUI` needs UIKit).
+
+**Automated test coverage: mostly already done, finish-plan note was stale.** Of the five listed gaps, four already have coverage: legacy host without `platform` and host without `desktopServer` are covered by `GnomadBridgeClientTests.oldCapabilitiesDefaultPlatformAndDesktopServerToLinuxUnsupported`; Windows pair auto-fill and generated credential storage are covered by `CompanionCoordinatorTests.windowsPairingStoresCredentialsPinAndUpdatesTheSavedProfile`. Only the certificate-mismatch ObjC++ comparison remains genuinely untested, and closing it is real new infrastructure, not a quick add: `scripts/tests/test_track_c_bridge.py` only diff-checks source text between the native/Linux-cross `.mm` mirrors -- it never compiles or executes bridge logic -- and no test target anywhere in this repo builds `.mm` bridge files at all. Testing `-session:verifyCertificateWithParams:` for real needs a macOS+Xcode environment, which this Linux dev box doesn't have. The *behavior* itself is already confirmed live (see the 2026-10-26 cert-pin-mismatch entry below), just not under an automated test.
+
+**Secure-desktop truthful status: scoped, not started.** The detection point already exists and is already discarded: `desktop_server/capture.rs:134` hits `E_ACCESSDENIED` on secure desktop but it gets collapsed into a generic `DesktopSessionError::CaptureUnavailable` at `mod.rs:469-472`. More notably, the live per-session capture retry loop (`capture.rs:230-237`, not a one-shot check) already detects and silently retries through secure-desktop transitions mid-connection without reporting that outward at all. Minimal path forward: add a `SecureDesktopActive` error variant from the HRESULT check, expose a live status cell the same way `mirror_geometry` already does in that same function (`capture.rs:221` -- an established shared-state pattern, not a new one), and surface it through `/v1/capabilities` or a session-status field. The iOS side has no existing plumbing for a *live, mid-session* status change to hook into -- `GnomadAppState.phoneDisplayComingSoon` is a pre-connect static capability gate, not dynamic -- so this needs a small new piece of client state too, not just a UI label swap. Not a new subsystem, but a real multi-file change across host and client; deliberately not started this session pending prioritization.
+
+### 2026-10-26 — Full uninstall/reinstall cycle closes the firewall-rule gap; found and fixed a real "uninstall doesn't stop the daemon" bug
+
+Ran a second, deliberate uninstall/reinstall cycle on rwmedia specifically to close two items the first cycle (earlier this file) left open: whether the firewall rule independently disappears during the uninstall gap, and a live post-reinstall phone smoke test.
+
+**Uninstall gap, fully closed this time.** Immediately after `Uninstall-Package -Name "GNOMAD Host" -Force` and before reinstalling, independently checked all three: `schtasks /query /tn GNOMAD` returned "the system cannot find the file specified," `C:\Program Files\GNOMAD` was present but empty, and `netsh advfirewall firewall show rule name=GNOMAD` returned "No rules match the specified criteria." Nothing survives uninstall.
+
+**Real bug found while reinstalling: uninstall doesn't actually stop the daemon.** Reinstalled from the existing MSI (`C:\Users\13125\Downloads\gnomad-host-windows-x64.msi`, the same one from the earlier rebuild cycle) and reverified task/firewall/binaries -- all correct. But `/v1/health` responded *immediately*, before the freshly reinstalled task had even run once (it showed `Ready`, not `Running`). `tasklist /v` showed the response was coming from the *same PID* (`1564`) that had been running before the uninstall -- Windows lets a running process keep serving from its open file handle even after the directory entry backing it is deleted, so `Uninstall-Package` reporting success and the files being gone from `dir` did not mean the daemon had actually stopped. Root cause: `host/packaging/windows/unregister-task.ps1` only ever called `Unregister-ScheduledTask`, which deregisters the task but never stops a currently-running instance of it. Fixed by adding `Stop-ScheduledTask -TaskName 'GNOMAD' -ErrorAction SilentlyContinue` before the unregister call. Killed the orphaned PID 1564 manually to get a clean baseline, then ran the freshly reinstalled task for real (new PID `26496`), confirmed `Running` + healthy.
+
+**Console-window fix re-applied after reinstall.** The MSI used for this cycle predates the earlier `windows_subsystem = "windows"` fix (that fix has only ever been hot-swapped, never baked into an MSI), so the freshly reinstalled `gnomadd.exe` was the old console-subsystem build. Re-hot-swapped the fixed binary on top immediately (stop task, copy, restart) rather than leave that regression live even briefly. The first copy attempt failed with "process cannot access the file" because the task had just been stopped and hadn't released its handle yet; a short retry succeeded.
+
+**Both fixes are source-only as of this entry** -- the console-window fix and the new `Stop-ScheduledTask` uninstall fix both still need to ride a real from-scratch MSI build (CI or local) to be verified end-to-end rather than patched in after the fact via hot-swap. `python3 scripts/validate_structure.py` -> `VALIDATION_OK warnings=0` after the `unregister-task.ps1` change (no Rust/Swift code touched, nothing else to test).
+
+**Re-verified live (2026-10-26, same session):** Bud reconnected from the iPhone against the reinstalled build -- successful, and confirmed no console window appeared, closing out the post-reinstall smoke test and re-confirming the console-window fix survived the reinstall cycle intact.
+
+### 2026-10-26 — Windows console-window bug fixed and hot-swap-verified; potna Desktop failure root-caused to wrong account/port, not cert pinning; Linux primary-mirror architecture decided
+
+**Reboot persistence confirmed.** Bud rebooted rwmedia live; `schtasks /query /tn GNOMAD /v` afterward showed `Status: Running`, `Last Run Time` matching the reboot, with no manual intervention. Closes the tracker's `§1.4` reboot-persistence item.
+
+**New bug found the same round: `gnomadd`'s console window appeared in the foreground after reboot.** Root cause: Task Scheduler's `Interactive` logon type runs the task directly in the live desktop session (not Session 0), and `gnomadd` was a default console-subsystem binary (`tracing_subscriber::fmt()` writing to stdout) -- Windows allocates a console window for any console-subsystem process regardless of whether anything reads it, and in an interactive session that window is visible and can steal focus. (Linux has no equivalent symptom: stdout there is captured invisibly by systemd/journald.) Fixed with `#![cfg_attr(windows, windows_subsystem = "windows")]` at the top of `host/gnomadd/src/main.rs` -- gated to the `windows` cfg, so the Linux build is unaffected. Trade-off worth remembering: Windows has no log-file sink configured today, so this also silences `gnomadd`'s stdout logging there entirely. That logging was previously only ever visible transiently in the unwanted console and never persisted anywhere, so this isn't a regression in practice -- but it means there's currently no way to capture Windows-side gnomadd logs for a future debugging session without adding a file sink first.
+
+**Verification:** `cargo check -p gnomadd` (native) and `cargo check --target x86_64-pc-windows-gnu -p gnomadd` both clean; `cargo test --workspace` all green (26 tests across `session_request`/`terminal`/`windows_primary_mirror` plus the rest of the suite). Built the release Windows binary, `scp`'d it to rwmedia, stopped the `GNOMAD` task (`schtasks /end`), replaced `C:\Program Files\GNOMAD\gnomadd.exe`, and restarted it (`schtasks /run`). `/v1/health` responded normally afterward (`platform: windows`, `desktopServer: supported`), and `tasklist /v /fi "IMAGENAME eq gnomadd.exe"` showed **`Window Title: N/A`** -- no console attached. Bud confirmed visually that nothing appeared on screen this time. **Still open:** this is a hot-swap verification only (GNU cross-build, not a fresh MSI); needs to ride along in the next CI-built MSI for a from-scratch install confirmation eventually -- not urgent, since it's a binary-level fix with no installer changes.
+
+**potna Desktop connect failure, diagnosed and resolved.** Initial hypothesis was a stale certificate-pin mismatch, since the RDP pin-enforcement work had just landed (2026-10-25/26) and `CompanionCertificatePinStore.deleteFingerprint()` is dead code -- never called anywhere, so a stale pin could in principle never clear. Ruled out once Bud shared the actual on-device error, which is explicit and already-handled by the app, not a silent reject: `FreeRDP: Logon failed. (0x00020014)` / "GNOME Remote Desktop requires NLA and its own RDP credentials (`grdctl rdp set-credentials`)." A silent cert-pin auto-reject (confirmed behavior from the 2026-10-26 mismatch test earlier this file) shows no message at all; this one does, and names the real cause.
+
+Root cause: potna's saved host profile in the app was pointed at port `3389` -- gnome-remote-desktop's configured default, which turned out to be *actually bound* by the `modebi-phone` account's own GRD instance, not Bud's. `ss` on potna showed Bud's own `gnome-remote-desktop-daemon` process listening on `3390` instead, because GRD's "negotiate port" behavior bumped it up when it found `3389` already taken by the other account's instance (`grdctl status`, run as `bud`, still reports the *configured* value of `3389`, which is why this was initially confusing -- see `scripts/ubuntu/verify-rdp.sh`'s own comment about this exact gap between configured vs. actually-bound port). `modebi-phone`'s own GRD credential state is unknown and unreachable from this agent -- no passwordless sudo, `/home/modebi-phone/` is permission-denied.
+
+**Architecture decision (Bud, this session): Bud's own already-logged-in desktop session is now the permanent, primary Linux Desktop target, not a dedicated low-privilege account.** Port `3390` "extends the already logged-in session/display." Port `3389` -- a separate account doing a genuine fresh RDP login, e.g. `modebi-phone`'s own instance -- remains supported as an optional alternate mode for anyone who wants a true separate-login session; it is not deprecated, just no longer the default/primary path. No code change was needed for this: `HostSetupView`'s port and username fields are already free-form per saved profile, with no platform-level gating tying Linux hosts to any particular account. The fix is purely operational: Bud ran `grdctl rdp set-credentials` for username `bud` on his own account, and is re-pointing potna's saved profile at port `3390` / username `bud` to match.
+
+This reframes the finish plan's Phase B/C potna migration section and the verification tracker's framing of it, both of which were written assuming `modebi-phone` → `gnomad-phone` rename as *the* intended model for Linux Desktop. That migration remains valid as the optional secondary/fresh-login path, just no longer the primary one; tracker updated accordingly (see `docs/gnomad-verification-tracker.md`).
+
+**Re-verified live (2026-10-26, same session):** Bud finished re-pointing potna's saved host profile at port `3390`/username `bud` with the matching `grdctl`-set password, reconnected, and confirmed Desktop now works. The NLA logon failure is resolved; the primary-mirror architecture decision above is now the live, working configuration, not just a plan.
+
+### 2026-10-26 — Certificate-pin mismatch confirmed live, closing out this phase's last open item
+
+Deliberately tested the certificate-pin mismatch path against a real device, the one
+piece of enforcement that had only ever been unit-tested (the Swift-side
+`pinnedFingerprintLookup` resolution) but never exercised against the actual ObjC++
+comparison in `-session:verifyCertificateWithParams:`, which has no unit-test harness.
+
+`host/gnomadd/src/desktop_server/tls.rs` persists the desktop-server's self-signed
+TLS cert/key specifically so the fingerprint stays stable across restarts (the comment
+there says as much -- it's what the phone pins after pairing). That made the test
+straightforward: on rwmedia, stopped the `GNOMAD` task, renamed the persisted
+`cert.der`/`key.der`/`pubkey.der` under `%LOCALAPPDATA%\GNOMAD\desktop-server\` aside as
+backups, and restarted. `load_or_generate` found the files missing and generated a fresh
+cert with a different fingerprint than the one already pinned on the iPhone from the
+original pairing.
+
+Critically, did **not** re-pair before testing -- re-pairing calls `/v1/pair` again,
+which would return the host's *current* fingerprint and overwrite the stored pin via
+`CompanionCoordinator.pair()`, silently fixing the mismatch before the test could ever
+exercise it. Confirmed `restoreSavedPairing`/`selectProfile` (what runs when selecting an
+already-paired host to connect) only reads the existing token and never touches the pin
+store, so a normal connect attempt was safe to use as the test.
+
+**Result:** attempting a normal Desktop connect with the mismatched cert in place started
+to launch, then closed immediately with no certificate prompt -- the expected silent
+auto-reject (a stored pin means neither a match nor a mismatch ever shows the TOFU UI,
+by design). Restored the original cert/key/pubkey from backup, restarted the task, and
+confirmed a normal reconnect succeeded again, round-tripping the host back to its known
+state.
+
+Both the match path (every ordinary connect to rwmedia all session, since GNOMAD's
+mirror listener is the only RDP path available on Windows 11 Home) and the mismatch path
+are now confirmed live. This closes the last open item from the 2026-10-25/26 fix round;
+see `docs/gnomad-verification-tracker.md` §2.1 and the Final Exit Criteria section for
+the updated record. Automated test coverage for the mismatch comparison itself remains
+open -- there's no unit-test harness for the ObjC++ bridge layer in this repo.
+
+### 2026-10-26 — Fresh MSI/iOS rebuild cycle, live retest finds and fixes two real bugs
+
+Rebuilt and reinstalled both sides from HEAD for a genuine live retest, not another
+hot-swap: downloaded the CI-built MSI (`Host Windows` run `40274423056`, SHA-256
+`f21a238d0b31c9b1b5acdf547592e48dbe61889476eb3a612a3739e992163f9d`, verified matching on
+both ends), uninstalled the stale same-version install on rwmedia (`Uninstall-Package`),
+and installed fresh (`msiexec` exit `0`). This is the first time the PATH and
+loopback-bind fixes from the entry below were exercised live rather than just in source:
+in a brand-new SSH session, bare `gnomad --help` resolved on `PATH`, and `/v1/health`
+was reachable over Tailscale with zero manual `GNOMAD_BIND` override. Separately rebuilt
+the iOS app via `xtool`/`assemble-gnomad-app.sh` from the same HEAD and reinstalled it.
+
+Live retest against these builds: Terminal rendered a real PowerShell session correctly
+(no escape-sequence garbage), ordinary mirrored Desktop still worked, the existing
+pairing survived the reinstall without needing a fresh code, and Files stayed read-only
+-- all as expected. Two things were genuinely broken, both found and fixed the same
+round:
+
+- **Not-Desk toggle wasn't actually disabled.** The `windowsPrimaryMirror: false`
+  capability override from the entry below only landed in `apps/ios/Gnomad`'s entry
+  point -- the native Xcode target, which can't even be built on this Linux box. Every
+  build installed this entire session has actually been `GnomadLinuxApp` (the xtool
+  cross-build target), whose own `GnomadApp.swift` never got the same override and so
+  defaulted `windowsPrimaryMirror` back to `true`. Mirrored the fix into
+  `apps/ios/GnomadLinuxApp/Sources/GnomadLinuxApp/GnomadApp.swift`.
+- **Home-grid app launches against Windows always reported failure.** Tapping
+  Notepad/Calculator visibly launched the app on the PC, but the phone showed "GNOMAD
+  Host could not launch the requested application." `host/gnomadd/src/launch.rs`'s
+  `ShellLaunchBackend::launch` ran `explorer.exe shell:AppsFolder\{id}` and checked its
+  exit status -- but `explorer.exe` hands the request off to the already-running shell
+  via IPC and exits with its own, unrelated (commonly non-zero) code; a well-documented
+  Windows quirk, not something any of this project's prior sessions had ever actually
+  tested against a live device. Switched to `spawn()`, only failing on an actual spawn
+  error -- a failed launch can now only mean the process genuinely couldn't start.
+
+Neither bug was caused by this session's earlier changes (`launch.rs` wasn't touched
+before today; the native-vs-xtool app-target split predates this session entirely) --
+both were just never exercised live until this round's retest.
+
+**Fix verification:** `cargo test --workspace` (20/20), `cargo check --target
+x86_64-pc-windows-gnu -p gnomadd` (confirms the Windows-only launch fix compiles), `swift
+test --package-path apps/ios/GnomadCore` (161/161, unaffected), `python3 -m pytest
+scripts/tests -q` (44/44), `python3 scripts/validate_structure.py`
+(`VALIDATION_OK warnings=0`). The `gnomadd` fix was hot-swapped onto rwmedia (GNU
+cross-build, not a fresh MSI this time) and confirmed healthy at `/v1/health`; the iOS
+fix was rebuilt via `xtool` and reinstalled. **Both fixes re-confirmed live on device:**
+the Not-Desk toggle now shows disabled/"Coming Soon" correctly, and Home-grid app
+launches (Notepad, Calculator) now report success instead of a false failure.
+
+Also hit and resolved an unrelated local environment issue mid-session: this dev box's
+root filesystem filled to 100% (`host/target`, mostly `root`-owned leftover files from
+some earlier, unrelated session, had grown to 15G). Freed what could be freed without
+`sudo` (bud-owned files), which was enough to get back to 14G free and unblock the one
+pytest test that was timing out because of it
+(`test_stage_only_deb_contains_gnomad_executable_without_installing`) -- that test now
+passes again. The remaining `root`-owned files under `host/target` need `sudo` to clean
+up properly; flagged for Bud, not attempted without authorization.
+
+### 2026-10-26 — CI repaired: stale structural-validator reference, broken WiX Environment authoring, and a second cold-build timeout
+
+Bud found three defects that needed fixing before trusting the 2026-10-25 installer changes or calling the branch done:
+
+1. **Structural validator was stale.** `scripts/validate_structure.py` still required the retired `TerminalCoordinatorTests` test name `receivedBytesAppendToOutputAsUTF8`, which the 2026-10-25 emulator rewrite replaced with `receivedBytesRenderOntoTheScreenBuffer` -- the Python suite itself passed (44/44) but the structural check failed on the stale string. Fixed the reference.
+2. **The Windows MSI didn't build.** The 2026-10-25 PATH fix authored `<util:Environment>`, but WiX v4/v5 promoted `Environment` into the **core** `http://wixtoolset.org/schemas/v4/wxs` schema -- the `util` extension no longer provides it at all. Verified this by installing the real `wix` CLI (5.0.2) plus the Firewall/Util extensions locally via `dotnet tool install`/`wix extension add`, reproducing the exact `WIX0005: The Component element contains an unexpected child element 'Environment'` error, confirming the Util extension's compiled assembly has no `Environment` symbol at all (only an unrelated `BroadcastEnvironmentChange`), and confirming the error clears once `Environment` drops the `util:` prefix and uses the core namespace. Removed the now-unnecessary `WixToolset.Util.wixext` install/reference from `host-windows.yml`. (Two other local errors, `WIX0389`/`WIX0027` on backslash Windows-style paths, are artifacts of running `wix.exe` on Linux -- the tool itself warns this is unsupported ("all behavior after this point is undefined") -- confirmed by reproducing them even against a fake Windows-style path and confirming they predate this fix, so they were left alone; they do not occur on the real `windows-latest` CI runner.)
+3. **A second, previously-undiscovered cold-build timeout.** Fixing (1) exposed that `.github/workflows/contracts.yml`'s pytest step calls `setup-test-host.sh --stage-only`, which runs a cold `cargo build --release` inside a 300-second subprocess timeout -- the identical root cause the 2026-10-24 entry below describes fixing in `host-linux.yml`, but that fix was never mirrored into `contracts.yml`. Added the same Rust-toolchain-setup + release-prebuild step here too.
+
+**Evidence:** all three CI workflows are green on HEAD (`70448ec`): Contract and iOS Core (run `40275114332`), Host Linux (`40274422987`), and Host Windows (`40274423056` -- the first fully green Windows MSI build since the `util:Environment` regression landed). Locally: `python3 scripts/validate_structure.py` -> `VALIDATION_OK warnings=0`; `swift test --package-path apps/ios/GnomadCore` -> 161 tests pass; `python3 -m pytest scripts/tests -q` -> 44 passed.
+
+### 2026-10-25 — Not-Desk re-gated to Coming Soon after a poor-rendering retest; loopback-bind, CLI PATH, cert-pin enforcement, and a minimal VT terminal emulator landed
+
+Bud's live retest of the rwmedia Not-Desk primary mirror (against `9366737`'s remediation, hot-swapped onto rwmedia earlier this session) connected but rendered poorly -- glitchy, wrong-sized -- an improvement over not rendering at all, but still not usable. `apps/ios/Gnomad/App/GnomadApp.swift`'s `windowsPrimaryMirror` capability flag is back to `false` (it was flipped to `true` by `9366737`), and `SetupScreen` now shows "Not-Desk · Primary Mirror (Coming Soon)" with matching subtitle copy for Windows hosts instead of the generic unsupported message (`GnomadAppState.phoneDisplayComingSoon` distinguishes this case from a genuinely unsupported host). Linux's Not-Desk path and all of `9366737`'s backend session/touch-mapping code are untouched -- this is a client-only gate, reversible by flipping one boolean back once rendering is fixed.
+
+Four other finish-plan punch-list items were addressed in the same pass:
+
+- **Loopback-bind default (Windows):** `host/packaging/windows/register-task.ps1` now sets `GNOMAD_BIND=0.0.0.0:8765` via `[Environment]::SetEnvironmentVariable(..., 'Machine')` before registering the task, mirroring the `.deb`'s existing `/etc/gnomad/gnomad.env` behavior (`docs/security.md`). This replaces the ad hoc per-session override used earlier in this project's history. **Source fix only** -- not yet verified against a freshly built/installed MSI.
+- **CLI not on PATH (Windows):** `host/packaging/windows/Gnomad.wxs` gained a `util:Environment` element adding `INSTALLFOLDER` to `PATH`; `.github/workflows/host-windows.yml` now installs `WixToolset.Util.wixext` and passes `-ext WixToolset.Util.wixext` to `wix build`. **Source fix only** -- not yet verified against a freshly built/installed MSI. **(2026-10-26: this authoring was wrong and did not build -- see the entry above for the fix.)**
+- **Certificate-pin enforcement:** a fingerprint captured during companion pairing (`CompanionCertificatePinStore`) now actually gates the FreeRDP TLS verify callback instead of only being persisted. `RDPConnectionProfile` gained an `id: UUID?` carried forward from `HostProfile.id`; `FreeRDPAdapter` gained a `pinnedFingerprintLookup` closure that resolves a per-connection `.pinnedSHA256` certificate policy; both `GnomadFreeRDPLauncher`/`RDPSessionViewController` bridge copies (the native Xcode path and the xtool/Linux path) gained a `gnomadPinnedCertificateFingerprint` property consulted in `-session:verifyCertificateWithParams:` before any prompt -- a match auto-accepts, a mismatch auto-refuses, neither shows UI; no stored pin falls through to the existing trust-on-first-use prompt unchanged. Two new `RDPClientContractTests` cover the Swift-side resolution; the ObjC++ compare-and-reject path has no unit-test harness in this repo and has not been exercised against a live mismatched/replaced certificate.
+- **Minimal VT/ANSI terminal emulator:** `TerminalCoordinator`'s old raw-text `output: String` property (and its single hardcoded `ESC[6n` substring hack) is replaced by a hand-rolled `TerminalScreenBuffer`/`TerminalEmulator` (new files under `GnomadCore/Terminal/`, zero external dependencies -- SwiftTerm was evaluated and rejected: its `Package.swift` declares a custom SwiftPM build-tool plugin plus its own remote dependencies, which would be the first remote SwiftPM dependency ever resolved through the untested xtool/Linux cross-build path, for a feature whose accepted bar is explicitly minimal, not full xterm fidelity). The emulator tracks a real 24x80 cell grid with SGR colors/bold/underline, cursor state, CSI cursor movement/erase, no-ops the DECSET private modes called out in this file's own prior entries (`?9001h`, `?1004h`, plus `?25h`/`?25l` for cursor visibility), and consumes-and-discards OSC sequences -- all parser state, including incomplete escape sequences and incomplete multi-byte UTF-8 characters, persists correctly across WebSocket chunk boundaries. DSR replies now report the real tracked cursor position instead of the old hardcoded `1;1`. A new `TerminalScreenView` (SwiftUI `Canvas`, one draw call per same-attribute run per row, not per cell) replaces the old append-only `Text` in `TerminalView`, hosted inside a `ScrollView([.horizontal, .vertical])` since 80 monospaced columns don't fit an iPhone's width (pan, not zoom, for this pass). Raw per-keystroke input (needed for `vim`/`htop`-style full-screen interactivity) is explicitly deferred; `TerminalCoordinator.sendRaw(_:)` is added now as inert plumbing for that follow-up.
+
+**Tests/evidence:** 17 new `TerminalEmulatorTests`, 2 rewritten `TerminalCoordinatorTests` (now asserting on `screen`, not the retired `output` string), and 2 new `RDPClientContractTests` (pin-lookup resolution) all pass; `swift test --package-path apps/ios/GnomadCore` now passes **161 tests** (144 after the 2 new cert-pin tests, then 161 after the 17 new `TerminalEmulatorTests`; up from the 142 recorded in the entry below). `xtool dev build` and the full `scripts/linux-cross/assemble-gnomad-app.sh` + `xtool install` pipeline succeeded; the rebuilt app is installed on Bud's iPhone ("CJ's iPhone (2)"). Earlier in this same session, `host/gnomadd`/`gnomad-cli` were rebuilt from this branch's tip and hot-swapped onto rwmedia (not a fresh MSI), so the running Windows binaries already include `9366737`'s primary-mirror remediation but **not** this entry's loopback-bind/PATH source fixes, which only take effect through `register-task.ps1`/the MSI, not a binary swap. None of this entry's three Windows-adjacent fixes (bind default, PATH, and a live Terminal retest against the new emulator) have been verified against a freshly built/installed MSI or a live PowerShell session yet.
+
+### 2026-10-25 — Live rwmedia Windows retest: host path healthy; iPhone Desktop and Terminal acceptance remain blocked
+
+Bud retested the installed GNOMAD Windows host (`rwmedia`) from the iPhone. Pairing succeeded without a Windows-account password; GNOMAD launched Notepad into the signed-in Windows desktop session; Files navigation remained read-only; and Windows Phone Display/Not-Desk controls were absent, as intended for a host reporting `displayMode: unsupported`. The host daemon is healthy: the interactive `GNOMAD` task runs `C:\\Program Files\\GNOMAD\\gnomadd.exe` as `RWMedia\\bud` in Session 3, owns `0.0.0.0:8765` and `0.0.0.0:3390`, and host-local TCP checks passed for both ports. The installed firewall rules permit the daemon; this is not a task, listener, app-launch, or basic firewall failure.
+
+**Desktop remains unaccepted:** Notepad launched on the PC but a fresh Desktop session did not become usable on the phone. The next discriminator is the iPhone profile saved by the most recent pairing: port **3390** and a GNOMAD-generated username mean desktop credentials were provisioned and the remaining fault is in the iOS RDP launch/transport/rendering path; port **3389** or the manual Windows username means `/v1/pair` silently succeeded without its optional `desktopServer` credential payload. The host currently permits that degraded success if the desktop listener is not ready, while iOS marks the companion paired but only installs the generated RDP port/username/password/fingerprint when that payload exists. Fix both sides: Windows pairing must return a retryable desktop-starting error instead of nominal success without Desktop credentials, and iOS must not accept a Windows pair lacking them. Do not represent a successful app launch or health payload as a successful Desktop session.
+
+**Terminal remains unaccepted:** the iPhone now receives a real Windows Terminal → OpenConsole → PowerShell PTY, but renders raw ANSI/VT bytes (`ESC[?9001h`, `ESC[?1004h`, cursor/erase/OSC sequences) as visible text. The earlier `ESC[6n` reply patch is necessary but insufficient. The Rust host is correctly relaying a raw PTY and must not strip controls. The iOS client currently appends WebSocket UTF-8 to a SwiftUI `Text`; implement a streaming VT terminal emulator (or explicitly reduce the feature to noninteractive command output) before accepting Terminal. The prompt's `C:\\Users\\13125` directory is expected: the Windows identity is `RWMedia\\bud`, but Windows retained its pre-rename profile directory. Do not migrate or override `USERPROFILE` merely to change the prompt.
+
+**Tests/read-only evidence:** `cargo test -p gnomadd --test pairing` 7/7, `cargo test -p gnomadd --test windows_primary_mirror` 18/18, `cargo test -p gnomadd --test terminal` 4/4, and `swift test --package-path apps/ios/GnomadCore` 142 tests passed. No files or configuration were changed on rwmedia during the diagnostic pass.
+
+### 2026-10-24 — Windows terminal smoke-test failure diagnosed; source fix ready for device retest
+
+The Windows iPhone smoke test passed input (including modifiers/click/right-click/scroll), rotation, background/foreground behavior, touch, and Files navigation/read-only behavior. Terminal failed before a usable PowerShell prompt: the UI rendered `[6n` (the visible portion of ANSI `ESC[6n`), a cursor-position query from the Windows terminal stack that the minimal plain-text client neither handled nor answered. Therefore `whoami` was not run and Terminal remains unaccepted on the tested app build.
+
+`TerminalCoordinator` now detects and removes that query, returns `ESC[1;1R`, and retains partial query bytes between WebSocket frames. A test was added first and failed against the prior behavior; it now passes, as does the full `GnomadCore` suite (134 tests). This is a source-level fix only until a newly built iPhone app is installed and Terminal is retested against the MSI host.
+
+### 2026-10-24 — Windows 11 Home MSI: first live iPhone pairing and desktop session
+
+The transferred `gnomad-host-windows-x64.msi` installed successfully on Bud's Windows 11 Home PC (`msiexec` exit `0`; SHA-256 `aef824e20618f8432bad6ece093f333f96912ee119d038b92a107a2cbf996fb6`). Live inspection confirmed `%ProgramFiles%\\GNOMAD` contains `gnomad.exe` and `gnomadd.exe` (plus the task scripts, with no legacy Modebi binaries); exactly one `GNOMAD` task is running as `bud`, using an Interactive logon trigger, Limited run level, and `C:\\Program Files\\GNOMAD\\gnomadd.exe`; and exactly one enabled inbound `GNOMAD` firewall rule permits TCP 8765/3390 on the Private profile with `LocalSubnet` remote scope.
+
+The first pairing attempt exposed an installer/runtime configuration defect: `gnomadd` was healthy but bound its companion API to `127.0.0.1:8765`, so the iPhone could not reach it over Tailscale. The user-level `GNOMAD_BIND` was set to `0.0.0.0:8765` and only the `GNOMAD` task was restarted. Health then succeeded locally and from potna to `http://100.117.28.55:8765/v1/health`, returning `service: "gnomadd"`, `platform: "windows"`, and `desktopServer: "supported"`. The installed CLI works when called by full path (`& "$env:ProgramFiles\\GNOMAD\\gnomad.exe" pair`); bare `gnomad pair` is not on the Windows PATH. Bud generated a fresh one-time pairing code and confirmed the iPhone reached the installed Windows host's Desktop session successfully, without using the Windows-account password.
+
+**Remaining before Windows acceptance:** record authenticated `/v1/capabilities`; test typing/modifiers/click/right-click/scroll/rotation/backgrounding; Home-grid app launch, Terminal, Files, touch, secure-desktop behavior; reboot/logon persistence; controlled uninstall/reinstall cleanup; and enforce or remove the certificate-pin claim. The loopback default and missing PATH are release UX/configuration defects to fix and regress before publication.
+
+### 2026-10-24 — Linux packaging-test timeout fixed; Windows MSI transferred; installation pending
+
+Windows Host CI run `40102865142` passed the targeted Windows desktop-server pairing regression, `cargo test --workspace`, release binary build, WiX v5 install, MSI build, and artifact upload. The MSI is `/tmp/modebi-gnomad-msi/gnomad-host-windows-x64.msi` (4,505,600 bytes; SHA-256 `aef824e20618f8432bad6ece093f333f96912ee119d038b92a107a2cbf996fb6`) and was transferred to `C:\\Users\\13125\\Downloads\\gnomad-host-windows-x64.msi`; the remote SHA-256 matches. The target was confirmed as Windows 11 Home build 26200, and the SSH token is elevated. The exact-name GNOMAD scheduled task and firewall rule were absent before installation. Bud approved the MSI's existing inbound firewall scope: TCP 8765 and 3390, Private profile, LocalSubnet only. The initial nested-PowerShell wrapper attempt produced no installed state and only a BOM-only log; it did not capture the MSI exit code. `C:\\Users\\13125\\Downloads\\gnomad-install.log` contains only a UTF-16 BOM (2 bytes); The initial nested-PowerShell attempt did not capture the MSI exit code. A corrected `cmd /v:on` invocation returned `MSIEXIT=0`; the verbose retry log confirms installation success (`MainEngineThread is returning 0`). The product is now installed; verification follows.
+
+Host Linux CI run `40102865098` failed at **Python tests** after Rust workspace tests passed: `scripts/tests/test_gnomad_host_cli.py::test_stage_only_deb_contains_gnomad_executable_without_installing` hit its 300-second subprocess timeout. The test invokes `setup-test-host.sh --stage-only`, which runs a clean `cargo build --release -p gnomadd -p gnomad-cli`; the workflow had built only the debug/test profile, leaving the cold optimized build inside the bounded Python test. The output stopped while compiling dependencies. Root cause: release compilation was coupled to the test's 300-second subprocess budget, not a packaging assertion or install attempt. Added an explicit release prebuild step before Python tests so the smoke test reuses the completed artifacts. Host Linux run `40104923028` then passed Rust workspace tests, release prebuild, Python tests, and structural validation (10m43s total).
+
+**Next:** install the transferred MSI on the approved Windows 11 Home PC; verify installed binaries, the `GNOMAD` scheduled task, and the exact firewall rule. If installation fails, record the exact error here before changing the installer.
+
+### 2026-10-23 — Phase D started: backward-compatible host and pairing wire models; remaining iPhone integration open
+
+Implemented the initial Phase D model boundary in `GnomadCore`: `HostPlatform` (`linux`/`windows`), optional `HostProfile.hostPlatform` (legacy profile decoding remains supported), optional `PairResponse.desktopServer`, and decoding of `platform`/`desktopServer` in capabilities with conservative defaults (`linux`/`unsupported`) for older hosts. Host profile edits preserve the platform value. Added tests for optional Windows pairing fields, old capability payloads, and Windows capability decoding.
+
+**Verified:** `swift test` in `apps/ios/GnomadCore` passed 132 tests after the three new cases were added. `scripts/validate_structure.py` returned `VALIDATION_OK warnings=0`; `git diff --check` passed. The run emitted one pre-existing Swift 6 warning in `ConnectionCoordinatorTests.swift` about a mutated captured variable. No iOS SDK build or device test was run.
+
+**Initial model-only status (superseded by the Phase D partial entry below):** at that point pair credential/fingerprint storage, platform-aware UI, and gating had not been implemented. Certificate enforcement by `FreeRDPAdapter` remains outstanding; do not claim that the persisted fingerprint is enforced or suppresses the unknown-certificate prompt.
+
+### 2026-10-23 — Phase D partial: paired Windows RDP credentials and host setup guidance added; acceptance still open
+
+Beyond the wire-model work, `/v1/pair` responses carrying `desktopServer` now store the generated RDP password and certificate fingerprint in separate host-scoped Keychain services, persist port/username/NLA/platform into the host profile, and refresh `GnomadAppState` from the updated profile store after pairing. The host setup UI offers a Linux/Windows picker and a Windows installer command; the pairing guide's host copy follows the selected platform. `GnomadAppState.phoneDisplayAvailable` already requires `displayMode == "supported"`, so unsupported hosts do not see Phone Display controls. Added a coordinator test proving profile/credential/pin persistence after Windows pairing.
+
+**Verification:** `swift test` in `apps/ios/GnomadCore` passes 133 tests, including the Windows-pair persistence case. It emitted the existing captured-variable Swift 6 warning in `ConnectionCoordinatorTests.swift`. The first build attempt exposed that the Apple-only `SecurityKeychainAccess` type is absent on Linux; a Linux-only throwing placeholder now allows the core package tests to compile (real Apple builds continue using Security.framework). `scripts/validate_structure.py` returned `VALIDATION_OK warnings=0`, and `git diff --check` passed. No iOS SDK build/device test was run.
+
+**Still not complete:** secure-desktop waiting status (the current host API exposes no secure-desktop field, so no truthful UI state can be driven); shared platform-aware copy helper and broad Ubuntu-string routing; certificate fingerprint enforcement by FreeRDP; and Windows/Ubuntu iPhone device acceptance. Fingerprint persistence is not pin enforcement and unknown-certificate prompt suppression is not claimed.
+
+### Current task tracker (reconciled 2026-10-24)
+
+This tracker is the current queue across `docs/2026-10-23-modebi-scrub-plan.md`, `docs/2026-10-23-gnomad-windows-host-plan.md`, and `docs/gnomad-finish-plan.md`. Historical sections below are evidence from their dates, not current acceptance.
+
+### Next / remaining
+
+1. **Phase D — iPhone Windows support (in progress, partial implementation):** wire models, paired credential/fingerprint persistence, profile port/username/platform fill, live profile refresh, host-type setup picker/Windows installer command, platform-specific pairing-guide copy, and existing unsupported-display gating are implemented. Remaining: shared platform-aware copy across other UI, secure-desktop state (host API currently has no field), enforce persisted certificate pins in FreeRDP, and build/device-test paired Windows + Ubuntu hosts. This phase is not accepted until real device acceptance completes.
+2. **Scrub plan:** Phase A/B/C implementation appears present in this checkout per finish plan, but reconcile against the plan and run gates; complete Phase F living docs/guard where outstanding. Do not alter dated history. Resolve open App Store Connect/bundle record and Windows firewall/signing assumptions if not already decided.
+3. **Windows host plan:** CI, MSI installation, installed-file/task/firewall inspection, companion health, and the first iPhone desktop session are now evidenced on Windows 11 Home. Remaining: authenticated capability record; input/rotation/background/touch; Home launch, Terminal and Files; secure desktop; reboot persistence; controlled uninstall/reinstall; and only then an observed compatibility row.
+4. **Phase D → E integration:** verify GNOMAD's persisted pin is actually enforced by the linked FreeRDP engine before claiming prompt suppression/pinning; coordinate cert-fingerprint normalization with the Windows host.
+5. **Existing acceptance debt:** Windows 11 Home now has a first interactive `desktopServer: supported` health result and live iPhone desktop session, but not the broader product journey, reboot/uninstall, certificate-pin, or Ubuntu comparison acceptance. Other historical device checks stay dated and are not substitutes.
+
+### Completed / evidenced
+
+- Windows host Step 2 Part F promotion and Linux/Windows workspace tests, as recorded in the 2026-10-23 log below.
+- GNOMAD name scrub Phases A–C are described as completed in `docs/gnomad-finish-plan.md`; verify those claims with current gates before final sign-off.
+
+
+## Windows host handoff (consolidated from HANDOFF-windows.md)
+
+# GNOMAD for Windows: handoff
+
+This file tracks Windows host implementation and acceptance. Historical log entries below intentionally preserve the names and status reported at the time.
+
+## Current status
+
+- The Windows host implementation and Phase E/F packaging/docs work are present in this checkout; do not infer release or live-host acceptance from source files alone.
+- Windows execution gates remain: run `cargo test --workspace` on `windows-latest`, build and inspect the MSI with WiX, then install on Windows 11 Home in an interactive user session and verify the logon task, pairing, firewall scope/removal, and real phone connection.
+- Windows 11 Home now has first-pass hands-on evidence: MSI install, task/firewall inspection, Tailscale-reachable companion health, generated-code pairing, and a successful iPhone desktop connection. Treat this as a smoke test, not full Windows acceptance: reboot/uninstall and broader device behavior remain open; secure-desktop behavior remains unverified and unsupported by product claim.
+- Installer model: x64 MSI in `%ProgramFiles%\\GNOMAD`, with Windows Installer custom actions registering/unregistering the per-user interactive `GNOMAD` logon Scheduled Task; `scripts/install.ps1` starts it and runs pairing. MSI adds one inbound TCP 8765/3390 rule restricted to Private/LocalSubnet and removes that firewall component on uninstall.
+- Installer release assets are expected from `bud-diaz/paper-packs` release `gnomad`: `gnomad-host-windows-x64.msi` and matching `.sha256`, plus `install.ps1`.
+- Public name GNOMAD. Windows supports mirror-mode desktop only; secure-desktop input/capture remains unsupported. Preserve the history below as historical evidence, not current proof.
+
+## Windows acceptance gates
+
+1. Windows 11 Home interactive test: install, `gnomad pair`, reboot/logon task restart, and persistent pairing.
+2. Confirm `/v1/capabilities` and phone pairing/desktop behavior against the installed release binaries.
+3. Confirm MSI uninstall removes the firewall rule and the per-user task is cleaned up; document any task cleanup required by the installer.
+4. Add a compatibility row only for observed platform/device behavior.
+
+## Log
+## Why this is feasible
+
+- **The iPhone app already speaks RDP**, Windows' native remote-desktop protocol. It uses FreeRDP with NLA, `HostProfile.rdpPort` defaults to 3389, and the user can change the port.
+- **The host companion `host/modebid` is Rust.** Its main dependencies (axum, tokio, portable-pty) run on Windows, and portable-pty uses ConPTY there. What ties it to Linux is a short, known list of seams (see Step 2).
+- **Windows Home has no RDP server.** Patching Microsoft's in (RDP Wrapper) breaks the license, so we won't do that. GNOMAD brings its own RDP server instead (Step 1).
+
+## Key decisions
+
+| Decision | Status |
+| --- | --- |
+| Windows Home is fully supported, through a GNOMAD-owned RDP server inside `modebid` built on **IronRDP** (Devolutions' Rust RDP stack, MIT/Apache) | **Decided by Bud** |
+| The phone keeps its existing FreeRDP client, with no new transport on iOS. Fallback only if the spike fails: an RFB/VNC server on the host plus RoyalVNCKit (MIT, Swift) as a second implementation of the iOS `RDPClient` boundary | Decided (fallback is conditional) |
+| GNOMAD's server **mirrors** the live console session, like GNOME Remote Desktop on Ubuntu. Pro users may still choose Microsoft's built-in RDP, which locks the PC screen instead | Decided |
+| The companion runs as a **per-user logon Scheduled Task**, not a Windows Service. Services live in Session 0 and can't capture or launch into the user's desktop | Decided |
+| The installer adds one firewall rule: TCP 8765 + 3390, Private profile, LocalSubnet only, removed on uninstall | **Open, Bud to confirm.** It breaks the Ubuntu package's "never opens a port" stance, but Windows blocks inbound by default |
+| Ship unsigned for the beta (SmartScreen "More info → Run anyway"), then buy Authenticode or Azure Trusted Signing before a public launch | **Open, Bud to confirm** |
+
+## Step 1: Windows Home desktop spike (do this first)
+
+**Goal:** answer "Can a small Rust program on Windows Home serve this desktop to the unmodified GNOMAD iPhone app well enough to use?"
+
+### Machine setup
+
+1. Install Git, then the Rust toolchain via `rustup`, using the default `x86_64-pc-windows-msvc` target.
+2. Install the Visual Studio Build Tools with the "Desktop development with C++" workload, which the MSVC linker needs.
+3. Clone the repo and check out `claude/gnomad-windows-support-7a0obw`.
+4. Note the Windows edition and build (`winver`) and the PC's LAN IP (`ipconfig`). Record them in the results.
+
+### Build it
+
+Create a throwaway crate, `host/gnomad-desktop-spike`. Leave it out of the `host/Cargo.toml` workspace members so it can't break the Linux build.
+
+1. **Server:** use the `ironrdp-server` crate (check crates.io for the current version and its examples).
+   - Listen with TLS on `0.0.0.0:3390`, using a self-signed cert generated at startup (for example with `rcgen`).
+   - Read a single test username and password from environment variables. Never hard-code a real Windows password.
+   - Confirm from the crate's source or docs which security modes it supports (TLS-only vs CredSSP/NLA). The iPhone app connects with NLA today; if the server can't do NLA, record that, because it affects Step 3.
+2. **Display:** use DXGI Desktop Duplication via the `windows` crate (`IDXGIOutputDuplication`).
+   - Turn its dirty rectangles into IronRDP's display updates (bitmap first; skip codecs and H.264 for the spike).
+   - Report the native desktop size.
+3. **Input:** map IronRDP's keyboard and mouse events to Win32 `SendInput`, covering:
+   - scancodes, including extended keys
+   - absolute mouse moves, normalised to the 0–65535 virtual-desk range
+   - buttons
+   - wheel
+4. **Firewall:** for the spike only, Bud allows the Windows Firewall prompt on Private networks, or adds a temporary inbound rule for TCP 3390. Remove it afterwards.
+
+### Test from the iPhone
+
+1. On the phone, edit or add a host profile using the Windows PC's LAN IP, port **3390** and the test credentials.
+   - The phone app is built and installed from the Ubuntu box (potna) with `scripts/linux-cross/assemble-modebi-app.sh` + `xtool`. Windows can't build it, and the spike shouldn't need a new phone build.
+   - If the app turns out to hard-code anything that blocks this, write it down rather than working around it on Windows.
+2. Measure and record:
+   - the certificate prompt (the unknown-certificate gate should appear; trust it)
+   - whether NLA works
+   - time to first frame
+   - how smooth it feels: fps/latency on LAN while dragging a window and scrolling a browser
+   - typing, including Shift, Ctrl and Backspace
+   - click, right-click and scroll accuracy
+   - rotation scale-to-fit
+   - background → foreground reconnect
+   - host CPU % in Task Manager while idle and while busy
+3. Also check what happens on a UAC prompt and on the lock screen (Win+L). The expected result is that the phone freezes or goes black, because a user process can't capture the secure desktop. Record what actually happens.
+
+### Gate
+
+- **Usable** (smooth enough for clicking and typing): go to Step 2 and Step 3.
+- **Not usable because of IronRDP's server side** (missing features, FreeRDP incompatibility, unfixable performance): write down exactly why, then stop and ask Bud before switching to the VNC fallback. The fallback costs more iOS work.
+
+### Record results
+
+- Add a dated row to `docs/host-compatibility-matrix.md`, in the same table format and wording discipline as the existing rows. Say "verified" only for what was actually observed.
+- Add a dated entry at the top of this file (newest first, like `HANDOFF.md`).
+
+## Step 2: Make `modebid` cross-platform
+
+Put each Linux-only piece behind `#[cfg(unix)]` / `#[cfg(windows)]` implementations of the trait or enum that already exists. The HTTP API and the router in `host/modebid/src/lib.rs` don't change.
+
+| Where | Linux today | Windows plan |
+| --- | --- | --- |
+| `pairing.rs` (`bind_control_socket`, `serve_control`) + `host/modebi-cli/src/main.rs` | Unix socket via `tokio::net::UnixListener` / `std::os::unix::net::UnixStream` | `tokio::net::windows::named_pipe`, `\\.\pipe\gnomad-<user>`, with a security descriptor that only the current user can access |
+| `main.rs` `state_dir()` / `control_socket_path()` | `XDG_STATE_HOME` / `~/.local/state/modebi`, `XDG_RUNTIME_DIR` | `%LOCALAPPDATA%\GNOMAD\` |
+| `os::unix::fs::{PermissionsExt, OpenOptionsExt}` in `pairing.rs`, `geometry.rs`, `display.rs`, `launch.rs`, `terminal.rs` | chmod 0600 / executable checks | A small `secure_write()` helper. On Windows, rely on the user-only ACL that `%LOCALAPPDATA%` already inherits. Executable lookup checks `PATHEXT` |
+| `apps.rs` (`default_application_dirs`, `discover_apps`) | `.desktop` files | New Windows discovery covering Start Menu `.lnk` files in `%ProgramData%` and `%APPDATA%\Microsoft\Windows\Start Menu\Programs`, plus Store apps via `shell:AppsFolder`. Keep the `DesktopApp` struct; `id` = AppUserModelID, checked by an allowlist like `is_safe_desktop_id` |
+| `launch.rs` `GtkLaunchBackend` | `gtk-launch <id>` | `ShellLaunchBackend` implementing the existing `LaunchBackend` trait: `explorer.exe shell:AppsFolder\<AUMID>`, only for IDs that came out of discovery |
+| `terminal.rs` | portable-pty + `$SHELL` | The same portable-pty code (ConPTY). Shell = `pwsh.exe` if present, else `powershell.exe`. Keep the host-control acknowledgement |
+| `files.rs` | home-rooted, skips dotfiles | Root `%USERPROFILE%`. Also skip entries with the hidden/system attribute. Re-check the traversal guards against `\`, drive letters, UNC and `\\?\` paths |
+| `display.rs`, `geometry.rs`, `dock_placement.rs`, and the dock-placement task in `main.rs` | gsettings / GNOME Shell | `#[cfg(unix)]` only. On Windows, `capabilities` reports `displayMode: unsupported` with an honest reason, like `session.rs` does |
+| `/v1/health`, `/v1/capabilities` + `shared/api/modebi-openapi.yaml` | n/a | Add `platform: "linux" \| "windows"` and `desktopServer: supported \| unsupported`. Both are additive and optional for older clients |
+
+Then promote the spike into a Windows-only `host/modebid/src/desktop_server/` module:
+- **Credentials:** `/v1/pair` returns a per-device RDP username and password, generated by the host and rotated on re-pair, plus the server's TLS certificate fingerprint. No Windows account password is needed, which also avoids the problem of Microsoft-account users who only have a Hello PIN.
+- **TLS:** the self-signed cert persists under `%LOCALAPPDATA%\GNOMAD\`.
+- **Sessions:** one phone at a time.
+- **Bind:** binding follows `MODEBID_BIND`-style configuration, with the same LAN/VPN-only stance as `docs/security.md`.
+
+Windows-only dependencies go under `[target.'cfg(windows)'.dependencies]` in `host/modebid/Cargo.toml`.
+
+### Tests
+
+- Existing tests under `host/modebid/tests/` that use Unix sockets or perms get `#[cfg(unix)]`. Add Windows equivalents for:
+  - discovery (inject the source or use fixtures)
+  - launch (a fake backend, as the tests already do)
+  - the named-pipe pairing round trip
+- **`cargo test --workspace` must still pass on Linux.** The Windows session can't run the Linux tests, so keep `cfg` gates tight and say in the handoff entry that Linux needs re-running on potna or in CI.
+
+## Step 3: iPhone app (must be built on the Ubuntu box, not Windows)
+
+- `ModebiCore`: decode the optional `platform` (default `linux`) and `desktopServer` fields, and add an optional `hostPlatform` to `apps/ios/ModebiCore/Sources/ModebiCore/Models/HostProfile.swift`.
+- When `desktopServer` is supported, pairing fills in the RDP profile: port 3390, the generated credentials stored in the Keychain, and the pinned certificate fingerprint. For a Home user, setup becomes "run the installer, type the code".
+- About 12 `ModebiUI` sources hard-code "Ubuntu" (for example `HostSetupView`, `PairHostView`, `SetupScreen`, `MachinesScreen`, `TerminalView`).
+  - Route that wording through one platform-aware helper.
+  - Add a host-type picker to setup that shows the right install command: bash for Ubuntu, PowerShell for Windows.
+- Windows apps have no freedesktop icon names, so use the generic fallback tile for now. Later, add `GET /v1/apps/:id/icon`.
+- The Windows session can write and unit-reason about this code but cannot compile it. Leave it clearly marked "not built" for potna.
+
+## Step 4: Packaging, CI, docs
+
+- **Installer:**
+  - A WiX MSI (`cargo wix`) into `%ProgramFiles%\GNOMAD\`, shipping `modebid.exe` plus the CLI as `gnomad.exe` only. Windows has no legacy installs, so there's no `modebi.exe` alias.
+  - It registers the per-user logon Scheduled Task and adds the firewall rule, subject to Bud's decision.
+  - Sources go under `host/packaging/windows/`.
+- **One-liner:** `install.ps1`, mirroring `install.sh`: download the MSI, verify `.sha256`, install, start, then `gnomad pair`. It is hosted next to the `.deb` in the `bud-diaz/paper-packs` `gnomad` release: `irm https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.ps1 | iex`.
+- **CI:** `.github/workflows/host-windows.yml` on `windows-latest`: `cargo test --workspace`, then build the MSI as an artifact.
+- **Docs:**
+  - new `docs/windows-host.md`: requirements (Windows 10 22H2 / 11, x64 first, any edition), the secure-desktop limit, and the optional Pro built-in RDP path with its gotchas (it locks the console; Microsoft accounts need the account password, not the PIN)
+  - `README.md` install section for both OSes
+  - `docs/security.md`: pipe ACL, firewall scope, task model
+  - `THIRD-PARTY-NOTICES.md`: IronRDP, `windows` crate
+  - `docs/app-store-listing.md`: "your own Ubuntu or Windows PC"
+
+## Known v1 limits (document; don't hide)
+
+- **Secure desktop:** UAC prompts, Ctrl+Alt+Del and the lock screen can't be captured or driven from a normal user process. The phone should show a "waiting on a Windows security prompt on the PC" state. Fixing this needs a SYSTEM helper service; that's a v2 item.
+- **Mirroring:** the PC's own monitor shows everything the phone does.
+- **Not in v1:** portrait "Phone Display" (it would need an Indirect Display virtual-monitor driver), H.264 encoding, and ARM64 builds.
+
+## Definition of done (Windows v1)
+
+1. The MSI installs on Windows 11 Home and `gnomad pair` prints a code.
+2. The phone pairs, and `/v1/capabilities` shows:
+   - `platform: windows`
+   - `desktopServer`, `appLaunch` and `terminal`: `supported`
+   - `files: read_only`
+3. The Desktop tab shows the live Windows desktop with no Windows password entered.
+4. Launching Notepad and Calculator from the Home grid makes them appear in the Desktop tab.
+5. In the Terminal tab, `whoami` works. Files browses `Documents`.
+6. After a reboot, the logon task restarts `modebid` and the existing pairing still works.
+7. On potna/CI, the Linux `cargo test --workspace` and `python3 scripts/validate_structure.py` still pass.
+
+## Conventions carried over from this repo
+
+- Never claim support without a tested row in `docs/host-compatibility-matrix.md`. Say exactly what was and wasn't observed.
+- Public name GNOMAD. **Everything user-facing says "gnomad"** (Bud, 2026-10-23): CLI name, help text, messages, installer, docs for users. On Windows the CLI is `gnomad.exe` (`host/modebi-cli/src/bin/gnomad.rs`). Internal names (`modebid`, the `modebi-cli` crate, env vars) remain until the repo-wide scrub in `docs/2026-10-23-modebi-scrub-plan.md` is decided.
+- Keep raw RDP and the companion on the LAN or a user-managed VPN (Tailscale). Never expose them to the internet.
+- Don't push to `main` or open a PR unless Bud asks.
+
+## Log
+
+### 2026-10-23: Step 2 Part F done -- desktop_server promoted into modebid; two real bugs found and fixed; Windows needs an interactive session for desktopServer:supported
+
+Continues the entry below (same session). Part F (promote `host/gnomad-desktop-spike` into `host/modebid/src/desktop_server/`) is done. `cargo test --workspace` is green on both potna (Linux) and the Windows laptop (via direct SSH, not Bud running commands by hand).
+
+**What landed** (`host/modebid/src/desktop_server/{mod,capture,input,rdpei,touch,credentials,tls}.rs`):
+- `capture.rs` (DXGI Desktop Duplication), `input.rs` (`SendInput`), `rdpei.rs`/`touch.rs` (MS-RDPEI touch decode + injection) are ported from the spike close to verbatim. `rdpei.rs`/`touch.rs`'s decode/state-machine logic has no Windows dependency and is declared unconditionally in `mod.rs`, so their 12 unit tests run on Linux too (confirmed: they show up in potna's `cargo test` output).
+- New `tls.rs`: generates a self-signed RSA cert via `rcgen` **once** and persists it under `%LOCALAPPDATA%\GNOMAD\desktop-server\` (load-if-exists, generate-if-missing) -- unlike the spike, which regenerated a throwaway cert every run. The fingerprint is now stable across restarts, which matters once the phone pins it.
+- New `credentials.rs`: per-device RDP username/password, generated and persisted the same way, with a `rotate()` that regenerates and re-persists.
+- `mod.rs`'s `DesktopServerService`: the real Windows implementation is behind `#[cfg(windows)]`; a tiny `#[cfg(not(windows))]` stub mirrors the same API (`new`, `enable`, `status`, `pairing_info`, `rotate`) always reporting `unsupported`, matching `display.rs`/`display_windows.rs`'s established file-alias-free precedent (one file, cfg-gated impls, not two files).
+- Single-session enforcement: a `ConnectionHandler` (`SingleSessionGuard`) rejects a second connection via `on_accept`/`on_disconnected` -- confirmed this hook exists by reading the vendored `ironrdp-server` source directly (`vendor/ironrdp-server/src/server.rs`), not assumed. The spike had no such guard at all.
+- `pairing.rs`'s `PairResponse` gained an optional `desktopServer: { port, username, password, certFingerprint }`, generated/rotated on every successful `/v1/pair` (first pair or re-pair alike) via `lib.rs`'s `pair()` handler calling `state.desktop_server.rotate()`. `shared/api/modebi-openapi.yaml` documents the new `PairDesktopServerResponse` schema, additive per the existing `platform`/`desktopServer` convention.
+- Workspace plumbing: `host/gnomad-desktop-spike/vendor/{ironrdp-server,GNOMAD-PATCH.md}` moved to `host/vendor/` (patches apply workspace-wide, so `host/Cargo.toml` now carries `[patch.crates-io] ironrdp-server = { path = "vendor/ironrdp-server" }`). `ironrdp-core`/`-dvc`/`-pdu`/`-server` and `rcgen` turned out to be plain portable crates with no Windows dependency of their own (matching how the spike's own `Cargo.toml` already had them) -- only the `windows` crate itself needed `[target.'cfg(windows)'.dependencies]`, added alongside the existing `windows-sys` used by the pairing named-pipe code. The spike crate itself (and its now-stale `vendor/` copy) was left in place as historical reference rather than deleted; its `Cargo.toml` was repointed at `../vendor/ironrdp-server` so it still builds standalone. A stray copy of the old `host\gnomad-desktop-spike\vendor\ironrdp-server` is also still sitting on the Windows laptop's checkout (the harness declined a recursive remote delete as too destructive to approve unprompted) -- harmless and unreferenced, worth a manual `rmdir` next time someone's at that machine.
+
+**Two real bugs found and fixed, not hypothetical:**
+1. **`RdpServer::run()`'s internal display-update trait object isn't `Send`.** Wrapping it in `tokio::spawn` (which requires `Send + 'static`) failed to compile with a multi-page trait-bound error. Fixed by running the listener on its own dedicated OS thread with its own single-threaded Tokio runtime via `block_on` (`DesktopServerService::enable()`), which doesn't require `Send` -- the same reason the original spike's `main()` ran its own whole-process runtime rather than spawning on a shared one. Confirmed by reading `vendor/ironrdp-server/src/server.rs` directly: `run(&mut self)` and `set_credentials(&mut self, ...)` both take `&mut self`, which also settles a design question from the plan: credential rotation on a live server isn't possible through this API at all, so rotation restarts the listener generation (`tokio::sync::Notify`-driven) instead of mutating one in place -- acceptable since only one phone pairs at a time and re-pairing is rare.
+2. **`DesktopServerService::start()` (now `new()`/`enable()`) would have made every existing test in this crate race to bind port 3390.** Unlike `DisplayService`/`GeometryService`'s cheap, synchronous `detect()`, the desktop server inherently needs real I/O (DXGI probe, port bind) to know its true status -- but `AppState::new()` is the exact same constructor every test in this crate uses, not a separate production-only path. Fixed by splitting construction into a cheap `DesktopServerService::new()` (no I/O, used by `AppState::new`/`with_launch_service`/`with_services`, so every existing test stays exactly as cheap as before) and an explicit `enable()` that actually starts the real listener -- only `main.rs` calls `enable()`, via a new `AppState::enable_desktop_server()`. This is why none of the pre-existing `desktopServer: "unsupported"` assertions in `tests/pairing.rs` needed to change at all.
+
+**A real environment finding, not a bug:** DXGI Desktop Duplication needs an interactive desktop session. A process started over SSH -- which is how this whole session's Windows verification ran -- doesn't have one: confirmed live, not assumed, via `SetProcessDpiAwarenessContext` returning `Access is denied (0x80070005)` and `capture::primary_output()` failing with "no attached monitor at desktop origin (0,0)". This likely also affects any future headless Windows CI runner for Step 4. The new test (`tests/pairing.rs::windows_desktop_server_pair_response_reflects_real_listener_status`) accepts either outcome by design: it polls `/v1/health` for up to a minute hoping for `supported`, and if that never arrives, it verifies the honest degraded path instead (status stays `unsupported`, `/v1/pair`'s response correctly omits `desktopServer` entirely, nothing crashes) -- it took the degraded path in this SSH session, both branches are real exercised code, not a workaround to make the test pass. **This means `desktopServer: supported` has not actually been observed yet** -- only its absence, handled honestly. Closing that gap needs Bud running `modebid.exe` at his own interactive desktop (see "Status at handoff" above).
+
+**Verified:**
+- Linux (potna): `cargo test --workspace` all green (includes the 12 portable `rdpei`/`touch` tests), `python3 scripts/validate_structure.py` → `VALIDATION_OK warnings=0`.
+- Windows (laptop, via SSH): `cargo build --workspace` clean, `cargo test --workspace` all green -- 20 lib unit tests (including the same 12 portable tests plus Windows-specific ones), 7 pairing integration tests (including the new desktop-server test, which took the degraded path and still passed), plus files/launch/session/terminal/control suites, all unchanged from before this session except the one new test.
+
+**Not done, explicitly out of scope for this pass (Bud's call):** Step 3 (iOS app awareness of `desktopServer`/credentials) and Step 4 (MSI installer, `install.ps1`, CI workflow, docs -- plus the firewall-rule and code-signing decisions still marked "Bud to confirm"). No commits were made this session (not asked to); all changes are uncommitted on potna, mirrored file-by-file to the Windows laptop via `scp` (GitHub's credential manager doesn't work non-interactively over this SSH session, so `git pull` wasn't an option -- see the entry below for how the initial sync used a `git bundle` instead).
+
+### 2026-10-23: Step 2 Part F started -- Linux re-run found and fixed a real Unix control-socket bug; Windows re-verified against main
+
+Starting Part F (promote the spike into `host/modebid/src/desktop_server/`). Direct SSH access to Bud's Windows laptop (`ssh -i ~/.ssh/id_ed25519_winlaptop 13125@100.117.28.55`) is now available, so Linux (potna) and Windows builds/tests both ran for real this session instead of waiting on Bud to run commands by hand. The laptop's clone already had `cargo`/`rustup`/git; GitHub HTTPS credential-manager auth doesn't work non-interactively over this SSH session, so syncing it to `main` used a `git bundle` transferred over `scp` rather than `git pull`.
+
+- **Closed the handoff's outstanding item #2.** `cargo test --workspace` on potna (Linux, `main`, clean) surfaced a real, deterministic failure never caught before: `tests/control.rs::control_channel_round_trip_issues_a_working_pairing_code` failed every run with `ConnectionReset` on the client's final read, even though the server's JSON response had already been fully delivered.
+  - **Root cause** (not the Windows-pipe code, which was already correct and unaffected): `handle_control_connection` in `pairing.rs` stops reading from the client as soon as it either sees a newline or exceeds `MAX_CONTROL_REQUEST`. The test's oversized-request case (`[b'A'; 400]`, no newline) sends more bytes than the server ever reads before it decides "too large," responds, and closes. Closing a Unix domain socket while the kernel still has unread bytes queued on it makes Linux send an abortive reset instead of a clean close -- the client had already read the full, correct "request_too_large" JSON body, but its final `read_to_end` call (waiting for the graceful EOF) got `ECONNRESET` instead. This is a long-standing latent bug (the probe-connection and phantom-connection theories considered first, both ruled out experimentally); it was only ever exercised by this test, which the Part B work that added it could only run on Windows at the time.
+  - **Fix** (`host/modebid/src/pairing.rs`, `handle_control_connection`): after the initial read loop, drain and discard any remaining unread bytes (bounded by a 1-second idle timeout per read) before building the response and closing. Found by bisecting with temporary debug instrumentation (removed again before moving on) down to the exact byte-accounting mismatch -- not the probe-connection/phantom-connection theories tried first, both ruled out experimentally. The fix is stable across 5 repeated runs.
+  - `cargo test --workspace` now passes cleanly on Linux (all suites), and `python3 scripts/validate_structure.py` reports `VALIDATION_OK warnings=0`.
+- **Re-verified Windows against `main` for real** (not just the branch tip): synced the laptop's clone to `main` via the bundle-transfer method above, copied the fixed `pairing.rs` over, and ran `cargo test --workspace` there. All green, including `control_channel_round_trip_issues_a_working_pairing_code` -- confirms the bug above was Unix-only; the named-pipe path never had the "unread data at close" exposure Unix domain sockets do.
+- **Phase 1 (workspace plumbing) done:** moved `host/gnomad-desktop-spike/vendor/{ironrdp-server,GNOMAD-PATCH.md}` to `host/vendor/`, added `[patch.crates-io] ironrdp-server = { path = "vendor/ironrdp-server" }` to `host/Cargo.toml` (patches apply workspace-wide). Added `ironrdp-core`/`ironrdp-dvc`/`ironrdp-pdu`/`ironrdp-server`/`rcgen`/`bytes` to `modebid`'s **plain** `[dependencies]` (these are all portable crates with no Windows dependency of their own, matching how the spike's own `Cargo.toml` already had them -- only the `windows` crate itself needed `[target.'cfg(windows)'.dependencies]`, alongside the existing `windows-sys` used by the pairing named-pipe code). `cargo check --workspace` on potna resolves and compiles clean with the new dependency graph. The spike's own `Cargo.toml`/`vendor` reference was updated to point at `../vendor/ironrdp-server` so it still builds standalone for reference; not deleted yet, pending Part F's own Windows verification.
+- **Not done yet:** the `desktop_server` module itself (Phase 2), wiring it into `lib.rs`/`main.rs`/`pairing.rs`/the openapi spec (Phase 3), and its tests (Phase 4) -- in progress, continuing below.
+- No commits were made this session (not asked to commit); all changes above are uncommitted working-tree edits on potna, mirrored file-by-file to the Windows laptop's clone over `scp` as needed rather than via git, to avoid the GitHub credential-manager issue noted above.
+
+### 2026-10-23: Windows-facing "modebi" references changed to "gnomad"
+
+At Bud's request, only the Windows side changed now; a repo-wide scrub is planned separately in `docs/2026-10-23-modebi-scrub-plan.md`.
+- **CLI binary:** the host CLI now also builds as `gnomad.exe` (`src/bin/gnomad.rs` reuses `src/main.rs` via `include!`). Linux packaging still installs `modebi` plus the `gnomad` wrapper, unchanged.
+- **Windows help text:** lists only `gnomad pair`.
+- **`gnomad dock-placement` on Windows:** refuses with a clear "Ubuntu hosts only" message.
+- **Expired-code message:** the API message the phone shows now says `gnomad pair`. That's correct on Linux too, where the `gnomad` wrapper exists.
+- **Verified on Windows:** clean build, `gnomad.exe --help`, `gnomad.exe pair` against a running `modebid.exe`, and `cargo test --workspace` (32 pass).
+- Earlier entries that mention `modebi.exe pair` are history from before this change.
+
+### 2026-10-23: Step 2 A–E committed and pushed together; Linux not re-run
+
+Codex finished parts C, D and E in this same checkout. At Bud's request, Step 2 went in as one commit on `claude/gnomad-windows-support-7a0obw` and was pushed to origin:
+- `3e94d0c`: the Step 1 spike with RDPEI touch, the vendored `ironrdp-server`, and the compatibility-matrix results.
+- `2f46832`: Step 2 A–E plus these docs.
+
+`codex/windows-step2-cde` exists only locally, still at `d1a758c`, and holds nothing extra; it can be deleted.
+
+What Codex's parts added (Windows behind `cfg(windows)`, Linux behind `cfg(unix)`):
+- **C, apps and launch** (`apps.rs`, `launch.rs`, `lib.rs`):
+  - Windows discovery combines Start Menu `.lnk` names with `shell:AppsFolder` items. The AppsFolder list is read by running `powershell.exe`, behind an injectable source trait for tests.
+  - IDs are AppUserModelIDs checked by a Windows `is_safe_desktop_id` allowlist.
+  - `ShellLaunchBackend` runs `explorer.exe shell:AppsFolder\<AUMID>` and is picked by `detected_launch_backend()`.
+- **D, terminal and files** (`terminal.rs`, `files.rs`):
+  - The ConPTY shell is `pwsh` if present, else `powershell`.
+  - Files skips entries with the hidden or system attribute.
+  - Path guards are tested against `\`, drive-letter, UNC and `\\?\` paths.
+- **E, gating and API:**
+  - `display.rs` and `geometry.rs` are Unix-only. New `display_windows.rs` and `geometry_windows.rs` stubs report `unsupported` with a reason.
+  - The dock-placement code and tests are gated off on Windows.
+  - `/v1/health` and `/v1/capabilities` gained `platform` and `desktopServer` (`unsupported` for now), also in `shared/api/modebi-openapi.yaml`.
+
+Verified on Windows 11 Home: `cargo test --workspace` passes all 32 tests. The modebid lib has 8: apps 2, files 2, pipe DACL 1, platform 3; display and geometry unit tests are compiled out on Windows. The integration tests are control 1, files 4, launch 3, pairing 6, session 3 and terminal 3, plus 4 `modebid` binary tests.
+
+Not verified:
+- Linux `cargo test --workspace` and `scripts/validate_structure.py`, which need potna or CI.
+- Real Windows app discovery and launch against this PC's Start Menu (only fakes were tested).
+- The `pwsh`/`powershell` terminal from the phone.
+- Files browsing from the phone.
+
+### 2026-10-23: Step 2 parts A and B (state paths, private files, named-pipe control), verified on Windows; Linux not re-run
+
+Codex has parts C, D and E on `codex/windows-step2-cde` (`docs/codex-brief-windows-step2-cde.md`). Part F (the desktop_server module) waits on the RDPEI phone test.
+
+**Part A**
+- New `host/modebid/src/platform.rs` with:
+  - `create_private_dir`, `private_open_options` and `set_private_file`: 0700/0600 on Unix, no-ops on Windows, where `%LOCALAPPDATA%`'s inherited ACL already restricts access
+  - `secure_write`: atomic temp file + fsync + rename
+  - `is_executable` and `find_executable`, which use `PATHEXT` on Windows
+- `pairing.rs` now saves the token through `secure_write`.
+- `display.rs`, `geometry.rs`, `launch.rs` and `terminal.rs` lost their `os::unix` imports. Only the permission and `is_executable` lines changed, to keep merges with Codex small.
+- `main.rs` on Windows:
+  - home is `USERPROFILE`
+  - state is `%LOCALAPPDATA%\GNOMAD`
+  - the control channel is `\\.\pipe\gnomad-<USERNAME>`
+  - `MODEBID_CONTROL_SOCKET` still overrides the control channel
+  - no socket-file cleanup on exit
+
+**Part B**
+- `pairing.rs`: Unix keeps its socket. Windows uses a `tokio` named pipe:
+  - `first_pipe_instance`, so a second daemon fails with AddrInUse
+  - `reject_remote_clients`
+  - a protected DACL with one allow ACE for the current user's SID, so the default pipe DACL's Everyone/Anonymous read is gone
+  - the next pipe instance is created before a connected one is handed off
+- The handler works with any stream type. It reads a request up to a newline, EOF or 256 bytes, and replies with one line of JSON ending in a newline. Named pipes can't half-close, so the newline frames both directions. The Unix client is unaffected.
+- `modebi-cli`: a Windows pipe client that retries on `ERROR_PIPE_BUSY` and uses the same pipe name. Its user-facing messages now say "GNOMAD" rather than "modebid".
+- At Bud's request the pipe stays per-user (`gnomad-<user>`, since pipe names are machine-wide) and the message text says GNOMAD.
+
+**Verified on Windows 11 Home:**
+- `cargo build --workspace` is clean (no warnings).
+- 17 tests pass, including:
+  - the new `tests/control.rs` round trip: code issued, the code really pairs, unknown command and oversized requests are rejected, a second bind gets AddrInUse
+  - `pairing::pipe::tests`, which reads the pipe's real DACL back from the kernel: protected, one ACE, current user only, no WD/AN
+  - the `platform` tests
+- Real binaries: `modebid.exe` plus `modebi.exe pair` printed a code over `\\.\pipe\gnomad-13125`, and a second `modebid` was refused.
+
+**Not done or not verified:**
+- `tests/files.rs` doesn't compile on Windows (`os::unix::fs::symlink`); that's part D.
+- The other modebid test targets (apps, launch, terminal and so on) weren't run on Windows this session.
+- **Linux `cargo test --workspace` must be re-run on potna or in CI.** The Unix paths were edited but not compiled here.
+
+### 2026-10-23: RDPEI touch prototype in the spike; verified on this PC, phone test pending
+
+Bud chose to prototype RDPEI before Step 2.
+- **Patched `ironrdp-server`:** `host/gnomad-desktop-spike/vendor/ironrdp-server` is 0.13.0 plus a `DvcChannelFactory` hook (`RdpServer::add_dvc_factory`), wired in through `[patch.crates-io]`. `vendor/GNOMAD-PATCH.md` describes the patch; offer it upstream before shipping.
+- **`src/rdpei.rs`:** the MS-RDPEI server side of `Microsoft::Windows::RDS::Input`.
+  - Sends SC_READY at V200 (no pen and no multipen are advertised).
+  - Decodes CS_READY, TOUCH (with the variable-length integer encodings and the optional rect/orientation/pressure fields) and DISMISS_HOVERING.
+  - A malformed PDU is logged and dropped; it doesn't end the session.
+- **`src/touch.rs`:** turns RDPEI frames into Windows `InjectTouchInput` on one dedicated thread.
+  - Each injection lists every contact that's still down, as Windows requires.
+  - A contact that goes up isn't freed until its frame is done, so pointer ids never repeat within one injection.
+  - A finger held still is re-injected every 100 ms.
+  - The channel closing cancels all contacts.
+  - If an injection fails, everything is reset.
+- `GNOMAD_SPIKE_TOUCH=off` or `run-spike.ps1 -Touch off` turns it off for A/B comparison.
+
+Verified on this PC:
+- 12 unit tests pass: decoding uses hand-assembled byte vectors from the spec, and the contact state machine covers multi-finger, simultaneous up+down, cancel, and the 10-contact limit.
+- End to end over loopback, with an IronRDP test client given a minimal RDPEI client channel:
+  - the channel negotiated through the patched hook
+  - SC_READY → CS_READY (V200, 10 contacts)
+  - three touch frames decoded
+  - Windows accepted all three `InjectTouchInput` calls (down, move, cancelled up) with no error.
+
+Not verified: that the phone's Direct Touch reports "native" against this server, and that a one-finger drag scrolls, a tap clicks, a long press right-clicks and a pinch zooms in real Windows apps. Also unverified: whether 100 ms refreshes are enough for a long hold. Those all need the iPhone test.
+
+### 2026-10-23: Step 1 iPhone test, usable for click and type; touch scroll needs RDPEI
+
+Bud ran the spike against the unmodified installed phone app. Full account: the 2026-10-23 Windows entry in `docs/host-compatibility-matrix.md`.
+
+- **Worked:** the certificate prompt, NLA, a fast first frame, typing, rotation scale-to-fit, and background → foreground reconnect.
+- **Didn't work:**
+  - one-finger touch scrolling (it selects text)
+  - clicks and keys on the lock screen, which is expected for a user process
+- **Not measured:** CPU, fps while dragging, UAC.
+
+**Gate: usable** for clicking and typing, so Steps 2 and 3 can go ahead.
+
+Touch-scroll root cause: Direct Touch on the phone needs the MS-RDPEI touch channel, which GNOME Remote Desktop serves on Ubuntu. Without it the app drops to its absolute-mouse fallback, where a one-finger pan is a left-button drag. To fix it on Windows:
+1. Get a hook for a custom dynamic channel into `ironrdp-server`, either a vendored patch or an upstream PR. 0.13 hard-codes its DVC list in `server.rs`.
+2. Write an RDPEI server PDU codec. IronRDP has none.
+3. Inject touch with the Win32 API (`InitializeTouchInjection`/`InjectTouchInput`, or a synthetic pointer device), which works on Home.
+
+Until then, the phone's Mouse Compatibility mode should give wheel scrolling through the spike's `VerticalScroll` → `SendInput` path; that's untested. Whether RDPEI is in Windows v1 is Bud's call.
+
+### 2026-10-23: Step 1 spike built; NLA and capture verified on loopback, iPhone test not yet run
+
+Machine: Windows 11 Home, build 26200 (x64), Rust 1.94.1 `stable-x86_64-pc-windows-msvc`, VS Build Tools 2022. LAN IP `10.0.0.55` (Wi-Fi), Tailscale `100.117.28.55`. Primary monitor 1920×1080.
+
+Built `host/gnomad-desktop-spike` (own `[workspace]`, not in `host/Cargo.toml`): `ironrdp-server` 0.13 + DXGI Desktop Duplication + `SendInput`. `run-spike.ps1` starts it with a throwaway generated login.
+
+Answers from the crate source (ironrdp-server 0.13.0):
+- **NLA is supported.** `with_hybrid(acceptor, pub_key)` advertises HYBRID + HYBRID_EX and runs CredSSP/NTLM against credentials set with `set_credentials`. TLS-only (`with_tls` + a `CredentialValidator`) also exists. The spike defaults to hybrid; `-Security tls` switches.
+- Bitmap updates are diffed by the server against its own framebuffer, which a full-desktop bitmap initialises, so the spike sends one full frame per connection and then DXGI dirty and move rects.
+- Default codecs: RemoteFX, QOI and QOIZ are advertised, and the client's capabilities pick one. `-Codecs "remotefx:off,qoi:off,qoiz:off"` forces plain bitmaps.
+
+Verified on this PC over loopback, using IronRDP's own `screenshot` example as the client (not FreeRDP, and not the phone):
+- An NLA (CredSSP) connection with the right password completes and produces a correct 1920×1080 frame with correct colours.
+- A wrong password is rejected during CredSSP (`NSTATUS 0xc007030c`).
+- The first full frame reached the encoder 216 ms after the session started.
+- With the debug build and an active desktop, capture ran at 10–20 fps.
+
+Not verified yet: anything from the iPhone/FreeRDP, input (`SendInput` mapping is written but untested), release-build CPU and fps, UAC and lock-screen behaviour, reconnect. Known spike gap: the cursor shape isn't sent (DXGI frames exclude it); the client is told to use its default pointer.
+
+Next: Bud runs the iPhone test in "Test from the iPhone". Inbound TCP 3390 needs a temporary Private-profile firewall rule from an admin shell, removed afterwards.
+
+### 2026-10-23: plan written, nothing run on Windows yet
+
+- Investigated `host/modebid` and `host/modebi-cli` and found the Linux-only seams listed in Step 2. The rest of the daemon (axum HTTP API, pairing logic, file-path guards, portable-pty) is portable Rust.
+- Bud's first review: Windows Home must be supported. The plan changed from "Home gets the companion only" to "GNOMAD ships its own IronRDP-based server".
+- Open for Bud: the firewall rule and code signing (see "Key decisions").
+
+
+## Previous handoff history
+
+## 2026-10-23 — Windows host, Step 2 Part F done: desktop_server module promoted from the spike into modebid
+
+The Windows-host thread lives entirely in **`HANDOFF-windows.md`**, not here; this is just a pointer so it isn't missed. Full account, including two real bugs found and fixed (a `tokio::spawn`/`Send` issue with IronRDP's display-update trait object, and a Unix control-socket close-with-unread-data bug that predates this session but was only now caught by actually running `cargo test --workspace` on Linux) and an environment finding (DXGI Desktop Duplication needs an interactive desktop session, which an SSH-driven process doesn't have), is in that file's Log section, newest entry first.
+
+Short version: `host/modebid/src/desktop_server/` now exists, `desktopServer` reports real status instead of a hardcoded `unsupported`, `/v1/pair` returns real per-device RDP credentials that rotate on re-pair, and `cargo test --workspace` is green on both potna (Linux) and Bud's Windows laptop (verified directly over SSH this session, not by asking Bud to run commands). **Not yet verified:** `desktopServer: supported` and a real iPhone connection against the new listener, both of which need Bud at his own interactive Windows desktop (SSH can't reach DXGI). Step 3 (iOS app awareness) and Step 4 (packaging/CI/docs) remain out of scope for this pass per Bud's decision.
+
 ## 2026-10-22 (continued) — Settings screen polish after live feedback: Appearance/Help & diagnostics made genuinely collapsible, section order changed
 
 Bud confirmed the theme system looks good live, then asked for two Settings

@@ -1,7 +1,8 @@
 Copyright (c) 2026 Paperweight Systems LLC. All rights reserved.
 
-GNOMAD (the iOS app), modebid, modebi, gnomad and the modebi-host package
-(together, the "Software") are proprietary software of Paperweight Systems LLC.
+GNOMAD for iOS, the GNOMAD host companion (`gnomadd` and `gnomad`), and the
+GNOMAD host package (together, the "Software") are proprietary software of
+Paperweight Systems LLC.
 
 1. Use. You may install and use the Software for your own personal or internal
    business purposes. The iOS app is also subject to Apple's standard

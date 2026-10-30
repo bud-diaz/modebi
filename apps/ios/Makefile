@@ -6,13 +6,13 @@ gen:
 	xcodegen generate
 
 open:
-	open Modebi.xcodeproj
+	open Gnomad.xcodeproj
 
 test:
-	xcodebuild test -scheme Modebi -destination 'platform=iOS Simulator,name=iPhone 16'
+	xcodebuild test -scheme Gnomad -destination 'platform=iOS Simulator,name=iPhone 16'
 
 validate:
 	cd ../.. && python3 scripts/validate_structure.py
 
 clean:
-	rm -rf Modebi.xcodeproj build DerivedData
+	rm -rf Gnomad.xcodeproj build DerivedData

@@ -1,5 +1,5 @@
 [workspace]
-members = ["modebid", "modebi-cli"]
+members = ["gnomadd", "gnomad-cli"]
 resolver = "2"
 
 [workspace.package]
@@ -25,3 +25,10 @@ tower-http = { version = "0.6", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+
+# ironrdp-server 0.13.0 plus a DvcChannelFactory hook for serving MS-RDPEI
+# (touch) as an embedder-supplied dynamic channel; see vendor/GNOMAD-PATCH.md.
+# Patches apply workspace-wide, so this lives here rather than in gnomadd's
+# own manifest.
+[patch.crates-io]
+ironrdp-server = { path = "vendor/ironrdp-server" }

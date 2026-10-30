@@ -2,13 +2,13 @@ Feature: Native Direct-Touch Input
 
 Objective
 
-Implement a touchscreen-native interaction mode for Modebi’s mobile-oriented Ubuntu desktop.
+Implement a touchscreen-native interaction mode for GNOMAD’s mobile-oriented Ubuntu desktop.
 
-Modebi should translate touchscreen interactions from the iOS client into direct input events on the remote Ubuntu desktop.
+GNOMAD should translate touchscreen interactions from the iOS client into direct input events on the remote Ubuntu desktop.
 
 The goal is to make the remote desktop behave as though Ubuntu is running on a touchscreen device, rather than being controlled through a traditional remote desktop mouse or trackpad.
 
-This feature should complement Modebi’s mobile-oriented desktop layout.
+This feature should complement GNOMAD’s mobile-oriented desktop layout.
 
 Core Behavior
 
@@ -100,7 +100,7 @@ Keyboard presentation must be coordinated with remote focus state rather than as
 
 6. Mobile Desktop Integration
 
-Direct-Touch Mode should work with Modebi’s mobile-oriented Ubuntu desktop.
+Direct-Touch Mode should work with GNOMAD’s mobile-oriented Ubuntu desktop.
 
 Requirements:
 
@@ -171,7 +171,7 @@ Implementation Instructions
 
 Before implementing:
 
-1. Inspect Modebi’s existing RDP client architecture.
+1. Inspect GNOMAD’s existing RDP client architecture.
 2. Identify the RDP library and determine whether it supports MS-RDPEI.
 3. Determine how the Ubuntu host handles remote touchscreen input.
 4. Identify whether additional host-side components are necessary.
@@ -180,4 +180,4 @@ Before implementing:
 
 Prioritize genuine touchscreen input over simulated mouse behavior.
 
-Design principle: Modebi should make Ubuntu feel like it’s running on the phone, not like the phone is controlling a distant computer.
+Design principle: GNOMAD should make Ubuntu feel like it’s running on the phone, not like the phone is controlling a distant computer.

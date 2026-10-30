@@ -1,0 +1,36 @@
+name: Host Windows
+on:
+  push:
+    paths: ['host/**', '.github/workflows/host-windows.yml']
+  pull_request:
+    paths: ['host/**', '.github/workflows/host-windows.yml']
+  workflow_dispatch:
+jobs:
+  test-and-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Targeted Windows desktop-server pairing regression
+        working-directory: host
+        run: cargo test -p gnomadd --test pairing windows_desktop_server_pair_response_reflects_real_listener_status -- --exact
+      - name: Test workspace
+        working-directory: host
+        run: cargo test --workspace
+      - name: Build release binaries
+        working-directory: host
+        run: cargo build --release --workspace
+      - name: Install WiX v5
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add WixToolset.Firewall.wixext/5.0.2
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          wix build -arch x64 -ext WixToolset.Firewall.wixext -d HostBinDir="$PWD/host/target/release" -o target/gnomad-host-windows-x64.msi host/packaging/windows/Gnomad.wxs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gnomad-host-windows-x64-msi
+          path: target/gnomad-host-windows-x64.msi
+          if-no-files-found: error
