@@ -1,3 +1,0 @@
-#!/bin/sh
-# Resolve the legacy CLI beside this wrapper, independent of PATH and cwd.
-exec "$(dirname "$(readlink -f "$0")")/modebi" "$@"

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 UPSTREAM_SHA = "d66f15c331fa0e9c9a343bbb1930a71e6ff3d9b3"
-PATCH_SHA256 = "a3ac6ce878b114a2ce680590c9641448cd7cf066bbd90a97f1a756ebc4e783e3"
+PATCH_SHA256 = "329fecbb9d44443085dd80427af43e79e8b09fd796c32a06a1025531993fd1b4"
 PATCH = Path(__file__).parent / "freerdp-patches/0001-ios-integration.patch"
 PATHS = [
     "client/iOS/Additions/TSXAdditions.m",
@@ -45,7 +45,7 @@ def apply_patch(checkout: Path, patch: Path, expected_sha: str, expected_digest:
     if git(checkout, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("checkout is not clean; use a NEW separate clone, never reset/discard the existing checkout")
     if hashlib.sha256(patch.read_bytes()).hexdigest() != expected_digest:
-        raise ValueError("patch SHA-256 mismatch; restore the reviewed patch from Modebi git")
+        raise ValueError("patch SHA-256 mismatch; restore the reviewed patch from the GNOMAD repository")
     changed = [line.split("\t", 2)[-1] for line in git(checkout, "apply", "--numstat", str(patch)).splitlines()]
     if sorted(changed) != sorted(paths):
         raise ValueError(f"patch paths mismatch: expected {sorted(paths)}, got {sorted(changed)}")

@@ -4,7 +4,7 @@ from __future__ import annotations
 """Summarize the current FreeRDP iOS engine-spike status.
 
 This script is intentionally read-only. It lets Linux-side validation distinguish
-between Modebi's app scaffold and the external upstream FreeRDP build workspace
+between GNOMAD's app scaffold and the external upstream FreeRDP build workspace
 on the t640 Hackintosh.
 """
 

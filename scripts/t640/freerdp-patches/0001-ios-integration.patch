@@ -30,7 +30,7 @@ index 05178e3..1dcded2 100644
  			RDPSession *session = [[[RDPSession alloc] initWithBookmark:bookmark] autorelease];
 +			if (session == nil)
 +			{
-+				NSLog(@"[ModebiRDPSpike] Failed to create RDP session for selected bookmark; refusing to add nil session");
++				NSLog(@"[GNOMADRDPSpike] Failed to create RDP session for selected bookmark; refusing to add nil session");
 +				[[self view] makeToast:NSLocalizedString(@"Could not start RDP session. Check connection settings.",
 +				                                             @"RDP session creation failure")];
 +				return;
@@ -178,7 +178,7 @@ index 4e1d977..d148ce5 100644
  
  	if (0 != status)
 +	{
-+		NSLog(@"[ModebiRDPSpike] freerdp_client_settings_parse_command_line failed with status %d for host %@",
++		NSLog(@"[GNOMADRDPSpike] freerdp_client_settings_parse_command_line failed with status %d for host %@",
 +		      status, [_params StringForKey:@"hostname"]);
  		goto out_free;
 +	}

@@ -52,7 +52,7 @@ Brand behavior: playful before connection; calm and nearly invisible during remo
 
 1.1 Copy rules
 
-• Do not call the product “Modebi” anywhere in user-facing strings, icons, app metadata, or onboarding after migration.
+• Do not use retired product branding in user-facing strings, icons, app metadata, or onboarding after migration.
 • Avoid unsupported promises such as “instant,” “secure,” or “optimized” unless implementation actually provides those guarantees.
 • No jokey copy in security alerts, destructive confirmation, permission requests, or diagnostic errors. Make those clear and actionable.
 • Use sentence case for normal interface copy; use uppercase monospace for brief technical headings/status labels.

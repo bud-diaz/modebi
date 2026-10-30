@@ -6,7 +6,7 @@ before adding, removing, or modifying a theme.
 
 ## Architecture
 
-All theme code lives in `apps/ios/ModebiUI/Sources/ModebiUI/DesignSystem/`:
+All theme code lives in `apps/ios/GnomadUI/Sources/GnomadUI/DesignSystem/`:
 
 - **`GnomadTheme.swift`** -- `GnomadThemeID` (the stable, persisted string
   ID per theme) and `GnomadTheme` (the full semantic token struct: every
@@ -17,8 +17,8 @@ All theme code lives in `apps/ios/ModebiUI/Sources/ModebiUI/DesignSystem/`:
 - **`GnomadThemeStore.swift`** -- `@Observable @MainActor` class owning the
   active theme. `GnomadThemeStore.shared` is the single live instance the
   whole app uses; it's injected into the environment at the app root
-  (`apps/ios/Modebi/App/ModebiApp.swift`,
-  `apps/ios/ModebiLinuxApp/Sources/ModebiLinuxApp/ModebiApp.swift`) so new UI
+  (`apps/ios/Gnomad/App/GnomadApp.swift`,
+  `apps/ios/GnomadLinuxApp/Sources/GnomadLinuxApp/GnomadApp.swift`) so new UI
   can read/mutate it the idiomatic SwiftUI way (`@Environment(GnomadThemeStore.self)`).
 - **`GnomadPalette.swift`** -- the pre-existing color namespace (`GnomadPalette.primary`,
   `.textSecondary`, `.bg`, etc.) that ~20 feature files already reference
@@ -163,7 +163,7 @@ background" rule only holds because every current `primary` is light.
 
 `GnomadThemeStore` persists the selected theme's **ID** (the stable raw
 value, e.g. `"field-notes"`, not the display name) to
-`UserDefaults.standard` under `modebi.selectedThemeID`, read back on
+`UserDefaults.standard` under `gnomad.selectedThemeID`, read back on
 `GnomadThemeStore.init()`. `GnomadThemeStore.shared` is read eagerly inside
 each `@main` App struct's `@State` (not lazily, only on first `RootView`
 render) so the saved theme is already resolved before `WindowGroup`
@@ -181,11 +181,11 @@ branch on directly (the spec explicitly forbids inventing one), so
 pre-theme-system build could only have written by actually being used is
 already present in `UserDefaults`:
 
-- `systems.paperweight.modebi.hostProfiles.v2` (`HostProfileStore`, written
+- `systems.paperweight.gnomad.hostProfiles.v2` (`HostProfileStore`, written
   the moment a user adds their first machine)
 - `gnomad.sessionHistory.v1` (`SessionHistoryStore`, written after the
   first completed/attempted RDP session)
-- `modebi.inputMode` (`ModebiAppState`, written if the user ever changed
+- `gnomad.inputMode` (`GnomadAppState`, written if the user ever changed
   the Viewer input mode)
 - `gnomad.requireDeviceAuthentication` (`GnomadPrivacyController`, written
   if the user ever toggled App Lock)
@@ -194,7 +194,7 @@ If any one of these exists, the install predates this theme system and the
 default is Ubuntu Classic. If none exist, it's a genuinely fresh install
 (nothing has ever written to GNOMAD's preferences) and the default is Field
 Notes. Selecting a theme in Settings always overwrites only the
-`modebi.selectedThemeID` key -- no other preference is touched.
+`gnomad.selectedThemeID` key -- no other preference is touched.
 
 ## Brand asset protection
 
@@ -218,9 +218,9 @@ Two things are deliberately outside this theme system:
    of the remote Ubuntu desktop a session is displaying. Nothing in the
    FreeRDP rendering path reads from `GnomadThemeStore`.
 2. **The native in-session Node/viewer overlay**
-   (`ModebiFreeRDPDiagnosticSessionViewController.m`, mirrored byte-for-byte
+   (`GnomadFreeRDPDiagnosticSessionViewController.m`, mirrored byte-for-byte
    between the Xcode and Linux-cross targets). It mirrors the Ubuntu
-   Classic palette as its own `ModebiGnomad*Color()` UIKit helpers and
+   Classic palette as its own `Gnomad*Color()` UIKit helpers and
    renders with those fixed values **regardless of the app's active
    SwiftUI theme**. This native view controller is handed control for the
    duration of an RDP session and sits entirely outside the SwiftUI view

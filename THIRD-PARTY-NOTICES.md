@@ -1,6 +1,6 @@
 # Third-party notices
 
-GNOMAD / modebi-host include third-party software. Each component is licensed under its own terms, listed below. Nothing in `LICENSE` restricts your rights under them.
+GNOMAD / gnomad-host include third-party software. Each component is licensed under its own terms, listed below. Nothing in `LICENSE` restricts your rights under them.
 
 ## FreeRDP (iOS app)
 
@@ -8,7 +8,7 @@ The iOS app embeds the FreeRDP / iFreeRDP library (https://github.com/FreeRDP/Fr
 
 FreeRDP's iOS build also links OpenSSL (https://www.openssl.org, Apache License 2.0 for OpenSSL 3.x). **TODO before release:** confirm the exact OpenSSL version and any other libraries linked into the released binary (e.g. zlib, cJSON) from the pinned FreeRDP build, and add each one's license and copyright text here.
 
-## Rust crates (modebi-host: `modebid`, `modebi`)
+## Rust crates (gnomad-host: `gnomadd`, `gnomad`)
 
 Generated from `host/Cargo.lock` with `cargo metadata`. Where a crate offers a choice (`OR`), you may use it under any listed option. Full license texts are in each crate's source distribution; **TODO before release:** replace this list with `cargo about` output that embeds the full license and copyright texts, since MIT/Apache-2.0/BSD require them to be reproduced.
 

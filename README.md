@@ -4,7 +4,7 @@
 
 GNOMAD is **not** an Ubuntu emulator, an Ubuntu Touch replacement, or a promise that arbitrary Linux desktop apps magically become responsive mobile apps. The MVP proves a narrower promise: one Ubuntu computer should be easier to use from an iPhone than it is through a generic RDP client.
 
-The GNOMAD name is public-facing. Internal and compatibility names remain intentionally unchanged: the Ubuntu daemon is `modebid`, the Debian package is `modebi-host`, and the existing host CLI is `modebi`. The documented `gnomad` command is an additional spelling for the same host CLI, not a separate service. See the [App Store listing draft](docs/app-store-listing.md); it is not a published listing.
+The GNOMAD host companion is `gnomadd`; the Debian package is `gnomad-host`, and the host CLI command is `gnomad`. See the [App Store listing draft](docs/app-store-listing.md); it is not a published listing.
 
 ## Get started
 
@@ -20,9 +20,19 @@ On the Ubuntu computer you want to reach, run:
 curl -fsSL https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.sh | bash
 ```
 
-This downloads and installs the `modebi-host` package, starts the `modebid` companion service, and prints a one-time pairing code — three steps in one. It targets amd64 Ubuntu/Debian with GNOME and systemd; see [Host package requirements and limits](#host-package-requirements-and-limits-modebi-host-deb) below for the full constraints, or [Manual installation](#manual-installation) if you'd rather not run a remote script.
+This downloads and installs the `gnomad-host` package, starts the `gnomadd` companion service, and prints a one-time pairing code — three steps in one. It targets amd64 Ubuntu/Debian with GNOME and systemd; see [Host package requirements and limits](#host-package-requirements-and-limits-gnomad-host-deb) below for the full constraints, or [Manual installation](#manual-installation) if you'd rather not run a remote script.
 
 Basic RDP access works without the companion too — install it only if you also want native host apps, Files, and Terminal from the phone.
+
+### Install the host companion on Windows
+
+On a Windows 10 22H2 or Windows 11 x64 PC (including Home), open PowerShell and review the installer before running it:
+
+```powershell
+irm https://github.com/bud-diaz/paper-packs/releases/download/gnomad/install.ps1 | iex
+```
+
+The installer verifies the MSI's SHA-256 sidecar, installs GNOMAD Host, starts the per-user logon task, and prints a one-time pairing code. Keep the iPhone and PC on the same trusted LAN or a VPN you manage; do not expose the companion or RDP directly to the public internet. Windows GNOMAD mirrors the signed-in desktop and cannot interact with UAC, the lock screen, or Ctrl+Alt+Del. See [Windows host details and limitations](docs/windows-host.md) before installing.
 
 ### 3. Pair your phone with the host
 
@@ -30,28 +40,28 @@ Basic RDP access works without the companion too — install it only if you also
 2. In GNOMAD, save the host profile and connect to its RDP desktop using the host's RDP credentials.
 3. If you installed the companion, enter the code the one-liner above printed (plus the host URL, if prompted) in GNOMAD's host-pairing screen. The code expires after five minutes or first use.
 
-If you need a new code later — a different device, or the first one expired — run `gnomad pair` on the host again. This only issues a new *pending* code; it doesn't invalidate an already-paired device's token until that new code is actually used to complete a fresh pairing, so existing pairings keep working across a `gnomad pair` run or even a host reboot. `modebi pair` remains a working compatibility alias using the same daemon and control socket, for installs that predate the GNOMAD CLI addition. See [pairing and security notes](docs/security.md) for the full authentication and network model.
+If you need a new code later — a different device, or the first one expired — run `gnomad pair` on the host again. This only issues a new *pending* code; it doesn't invalidate an already-paired device's token until that new code is actually used to complete a fresh pairing, so existing pairings keep working across a `gnomad pair` run or even a host reboot.  See [pairing and security notes](docs/security.md) for the full authentication and network model.
 
 ### Manual installation
 
 If you'd rather not run a remote script, or the host has no internet access to GitHub:
 
-1. Download `modebi-host_amd64.deb` from the [GNOMAD release on paper-packs](https://github.com/bud-diaz/paper-packs/releases/tag/gnomad).
-2. `sudo apt-get install ./modebi-host_amd64.deb` (resolves its one real dependency, `libc6`).
-3. Log out and back in, or run `systemctl --user start modebid` in your current session.
+1. Download `gnomad-host_amd64.deb` from the [GNOMAD release on paper-packs](https://github.com/bud-diaz/paper-packs/releases/tag/gnomad).
+2. `sudo apt-get install ./gnomad-host_amd64.deb` (resolves its one real dependency, `libc6`).
+3. Log out and back in, or run `systemctl --user start gnomadd` in your current session.
 4. Continue from step 3 above (`gnomad pair`, then enter the code in the app).
 
 ### Optional Phone Display dock placement
 
-The `modebi-host` package also ships a GNOMAD-owned GNOME Shell extension that can correct **new** windows opened from Ubuntu Dock icons to the monitor whose dock was tapped while an extended `Meta-0` phone display is connected. After installing/upgrading, log out and back in to make the extension discoverable; `modebid` then enables it automatically the first time it sees it, so no manual step is needed. `gnomad dock-placement status` checks it; `gnomad dock-placement disable` turns it off (and `modebid` will never re-enable it once you've disabled it yourself). It does not alter GNOME global placement, and it is best-effort rather than guaranteed launch-origin tracking. See [scope, safety limits and validation](docs/dock-relative-placement.md).
+The `gnomad-host` package also ships a GNOMAD-owned GNOME Shell extension that can correct **new** windows opened from Ubuntu Dock icons to the monitor whose dock was tapped while an extended `Meta-0` phone display is connected. After installing/upgrading, log out and back in to make the extension discoverable; `gnomadd` then enables it automatically the first time it sees it, so no manual step is needed. `gnomad dock-placement status` checks it; `gnomad dock-placement disable` turns it off (and `gnomadd` will never re-enable it once you've disabled it yourself). It does not alter GNOME global placement, and it is best-effort rather than guaranteed launch-origin tracking. See [scope, safety limits and validation](docs/dock-relative-placement.md).
 
-## Host package requirements and limits (`modebi-host` .deb)
+## Host package requirements and limits (`gnomad-host` .deb)
 
 - amd64 only. Targets Ubuntu with GNOME on Wayland and GNOME Remote Desktop; needs a systemd user session. Other desktops and ARM hosts are not supported.
-- `modebid` listens on `0.0.0.0:8765` so the iPhone can pair over your LAN/VPN (change `MODEBID_BIND` in `/etc/modebi/modebid.env`). It is bearer-token gated and the package never opens a firewall port.
+- `gnomadd` listens on `0.0.0.0:8765` so the iPhone can pair over your LAN/VPN (change `GNOMAD_BIND` in `/etc/gnomad/gnomad.env`). It is bearer-token gated and the package never opens a firewall port.
 - One active desktop user at a time; a second simultaneous graphical session cannot bind the same port.
 - Keep raw RDP (3389) on your LAN or a VPN such as Tailscale. The app refuses other hosts unless you turn on "Allow connecting outside LAN/VPN" for that machine.
-- License: see `LICENSE` and `THIRD-PARTY-NOTICES.md` (installed under `/usr/share/doc/modebi-host/`).
+- License: see `LICENSE` and `THIRD-PARTY-NOTICES.md` (installed under `/usr/share/doc/gnomad-host/`).
 
 ## MVP scope
 
@@ -91,9 +101,9 @@ GNOMAD has three independent seams:
 
 1. **Native iOS shell** — SwiftUI navigation, host setup, Home, Desktop container, Files, Terminal, Settings.
 2. **RDP transport** — protocol-backed adapter so the library choice does not leak into UI code.
-3. **Host companion (`modebid`)** — authenticated local service for enhanced capabilities.
+3. **Host companion (`gnomadd`)** — authenticated local service for enhanced capabilities.
 
-Basic RDP must remain useful without `modebid`. Companion features must degrade honestly when unavailable.
+Basic RDP must remain useful without `gnomadd`. Companion features must degrade honestly when unavailable.
 
 ## Decision log
 

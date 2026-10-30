@@ -11,8 +11,8 @@
 # listening for *this user's own* GRD process, not the configured value.
 set -uo pipefail
 
-MODEBID_URL="${MODEBID_URL:-http://127.0.0.1:8765}"
-MODEBID_TOKEN="${MODEBID_TOKEN:-}"
+GNOMAD_URL="${GNOMAD_URL:-http://127.0.0.1:8765}"
+GNOMAD_TOKEN="${GNOMAD_TOKEN:-}"
 
 pass() { printf 'PASS  %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; }
@@ -57,30 +57,30 @@ fi
 command -v grdctl >/dev/null 2>&1 && grdctl status 2>/dev/null | sed 's/^/  /'
 echo
 
-echo "== Companion (modebid) =="
-HEALTH="$(curl -fsS -m 3 "$MODEBID_URL/v1/health" 2>/dev/null)"
+echo "== Companion (gnomadd) =="
+HEALTH="$(curl -fsS -m 3 "$GNOMAD_URL/v1/health" 2>/dev/null)"
 if [ -n "$HEALTH" ]; then
   pass "GET /v1/health -> $HEALTH"
 else
-  fail "GET /v1/health did not respond at $MODEBID_URL"
+  fail "GET /v1/health did not respond at $GNOMAD_URL"
 fi
 
-UNAUTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' -m 3 "$MODEBID_URL/v1/capabilities" 2>/dev/null)"
+UNAUTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' -m 3 "$GNOMAD_URL/v1/capabilities" 2>/dev/null)"
 if [ "$UNAUTH_CODE" = "401" ]; then
   pass "GET /v1/capabilities without a token correctly returns 401"
 else
   fail "GET /v1/capabilities without a token returned $UNAUTH_CODE, expected 401"
 fi
 
-if [ -n "$MODEBID_TOKEN" ]; then
-  CAPS="$(curl -fsS -m 3 -H "Authorization: Bearer $MODEBID_TOKEN" "$MODEBID_URL/v1/capabilities" 2>/dev/null)"
+if [ -n "$GNOMAD_TOKEN" ]; then
+  CAPS="$(curl -fsS -m 3 -H "Authorization: Bearer $GNOMAD_TOKEN" "$GNOMAD_URL/v1/capabilities" 2>/dev/null)"
   if [ -n "$CAPS" ]; then
     pass "GET /v1/capabilities (authenticated) -> $CAPS"
   else
-    fail "GET /v1/capabilities with MODEBID_TOKEN set did not respond"
+    fail "GET /v1/capabilities with GNOMAD_TOKEN set did not respond"
   fi
 else
-  unknown "MODEBID_TOKEN not set -- skipped authenticated /v1/capabilities check (run 'modebi pair' then re-run with MODEBID_TOKEN=<token>)"
+  unknown "GNOMAD_TOKEN not set -- skipped authenticated /v1/capabilities check (run 'gnomad pair' then re-run with GNOMAD_TOKEN=<token>)"
 fi
 echo
 

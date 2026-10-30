@@ -6,14 +6,14 @@
 - MVP connectivity is LAN or user-configured VPN only.
 - Basic RDP credentials belong in iOS Keychain, not plain files.
 - Companion features require pairing and bearer-token authentication.
-- `modebid` should not open a firewall automatically. Binding to the LAN is the packaged default (see below), but every endpoint past pairing stays bearer-token gated.
+- `gnomadd` should not open a firewall automatically. Binding to the LAN is the packaged default (see below), but every endpoint past pairing stays bearer-token gated.
 - File and terminal APIs are privileged host-control surfaces; they must be unavailable before pairing.
 
 ## Pairing model
 
 MVP pairing flow:
 
-1. User runs `gnomad pair` on Ubuntu (`modebi pair` remains a compatibility alias).
+1. User runs `gnomad pair` on Ubuntu.
 2. CLI prints a one-time pairing code and local host URL.
 3. iOS app submits the code.
 4. Host returns a long random token.
@@ -28,13 +28,10 @@ MVP pairing flow:
 - Every other endpoint requires an authorization token.
 - Missing, expired, or invalid tokens must return a structured auth error.
 - Tokens should be revocable in a later version.
-- `gnomad pair` and the retained `modebi pair` command use the same `modebid`
-  user-only Unix control socket. Neither mints a bearer token itself nor exposes
-  an unauthenticated LAN control endpoint. On older packages without `gnomad`,
-  use `modebi pair` until the host package is updated.
+- `gnomad pair` uses the `gnomadd` user-only Unix control socket. It neither mints a bearer token itself nor exposes an unauthenticated LAN control endpoint. Older package versions need to be updated before using the GNOMAD CLI.
 - The MVP keeps one active paired-device token. Pairing again replaces it.
-- `modebid` persists only the token hash in a mode-`0600` state file.
-- The packaged `.deb` ships `/etc/modebi/modebid.env` with `MODEBID_BIND=0.0.0.0:8765`, since pairing requires the iPhone to reach `modebid` over LAN. `main.rs` detects the host's own LAN IPv4 address at startup for the pairing URL rather than requiring a static `MODEBID_PUBLIC_URL`. A user who wants loopback-only can edit or remove that env file. This is a deliberate change from the dev-era default of `127.0.0.1`; it does not open a firewall rule, and `POST /v1/pair` remains the only unauthenticated endpoint, gated by a five-minute single-use code.
+- `gnomadd` persists only the token hash in a mode-`0600` state file.
+- The packaged `.deb` ships `/etc/gnomad/gnomad.env` with `GNOMAD_BIND=0.0.0.0:8765`, since pairing requires the iPhone to reach `gnomadd` over LAN. `main.rs` detects the host's own LAN IPv4 address at startup for the pairing URL rather than requiring a static `GNOMAD_PUBLIC_URL`. A user who wants loopback-only can edit or remove that env file. This is a deliberate change from the dev-era default of `127.0.0.1`; it does not open a firewall rule, and `POST /v1/pair` remains the only unauthenticated endpoint, gated by a five-minute single-use code.
 
 ## Files API safety
 
@@ -80,10 +77,10 @@ unknown-trust, changed-refuse, changed-trust, and backgrounding a pending
 prompt were exercised on the physical iPhone 14 against potna's own GRD, with
 a fresh app install (no carried-over trust) and a real certificate rotation —
 see `docs/certificate-bridge-limitations.md`'s 2026-10-15 entry for the full
-evidence. This closes the gate for `apps/ios/ModebiLinuxApp`, the build that
+evidence. This closes the gate for `apps/ios/GnomadLinuxApp`, the build that
 was actually installed and exercised.
 
-**Still open:** `apps/ios/Modebi/App/ModebiApp.swift` still constructs its
+**Still open:** `apps/ios/Gnomad/App/GnomadApp.swift` still constructs its
 `FreeRDPAdapter` with `certificatePolicy: .allowUnverifiedForLocalSpikeOnly`.
 That Swift-level enum is never read by the Objective-C launcher (confirmed by
 inspection — it's stored on `FreeRDPBookmarkDraft` and nothing else touches
@@ -95,9 +92,29 @@ the same checked-in certificate-callback source, enforced by
 `scripts/test_certificate_bridge.py`, but has not been separately proven) —
 that remains blocked on the same t640 reproduction issue tracked elsewhere.
 
+## Windows desktop-session (Not-Desk primary mirror) safety
+
+- `POST /v1/desktop/session` requires the same companion bearer token as
+  every other post-pairing endpoint; it opens no second port and changes no
+  firewall rule, bind address, or TLS pinning.
+- Exactly one reservation may exist at a time, memory-only (never persisted
+  to disk), and it expires after 30 seconds from an injected/monotonic clock
+  independent of wall-clock changes.
+- It is consumed at most once, by the next successfully authenticated RDP
+  connection only -- a raw TCP connection that never completes authentication
+  cannot consume it, and a credential rotation mid-handshake cannot retract a
+  size already reported to the RDP acceptor before authentication completed.
+- Listener restart, RDP disconnect, process restart, or pairing-credential
+  rotation all clear any pending or in-flight reservation; none can survive
+  to a later connection.
+- The endpoint never changes a Windows display mode, resolution, scaling, or
+  orientation. It only selects the logical size of the next RDP connection's
+  encoded stream; DXGI continues to capture the real primary monitor at its
+  native resolution.
+
 ## Open security questions
 
-- Whether `modebid` should run as a user service or system service for the MVP.
+- Whether `gnomadd` should run as a user service or system service for the MVP.
 - How to bind to LAN safely when host has multiple interfaces.
 - How to rotate/revoke paired device tokens.
 - Whether RDP credentials and companion token should be unlocked by Face ID before connect.

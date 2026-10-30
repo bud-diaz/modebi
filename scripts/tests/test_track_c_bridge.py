@@ -2,8 +2,8 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LINUX = ROOT / 'apps/ios/ModebiLinuxApp/Sources/ModebiRDPBridge'
-NATIVE = ROOT / 'apps/ios/Modebi/RDP/Bridge'
+LINUX = ROOT / 'apps/ios/GnomadLinuxApp/Sources/GnomadRDPBridge'
+NATIVE = ROOT / 'apps/ios/Gnomad/RDP/Bridge'
 
 
 def test_display_channel_and_live_device_geometry():
@@ -14,7 +14,7 @@ def test_display_channel_and_live_device_geometry():
     assert 'FreeRDP_SupportDisplayControl' in freerdp
     assert 'viewWillTransitionToSize:' in controller
     assert 'nativeScale' in controller
-    assert 'modebiPhoneDisplayEnabled' in controller
+    assert 'gnomadPhoneDisplayEnabled' in controller
     assert 'monitor-layout' in controller
     assert 'ios_send_monitor_layout' in (LINUX / 'ios_freerdp_events.mm').read_text()
     assert '1170' not in controller and '2532' not in controller
@@ -22,13 +22,13 @@ def test_display_channel_and_live_device_geometry():
 
 def test_native_bridge_mirrors_modified_sources():
     for name in ('RDPSessionViewController.mm', 'ios_freerdp_ui.mm',
-                 'ModebiFreeRDPDiagnosticSessionViewController.m', 'ModebiFreeRDPLauncher.m',
-                 'ModebiGnomadGlass.m'):
+                 'GnomadFreeRDPDiagnosticSessionViewController.m', 'GnomadFreeRDPLauncher.m',
+                 'GnomadGlass.m'):
         assert (LINUX / name).read_bytes() == (NATIVE / name).read_bytes(), name
 
 
 def test_transport_failure_does_not_claim_the_host_is_unreachable():
-    controller = (LINUX / 'ModebiFreeRDPDiagnosticSessionViewController.m').read_text()
+    controller = (LINUX / 'GnomadFreeRDPDiagnosticSessionViewController.m').read_text()
     start = controller.index('if (code == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED)')
     end = controller.index('\n\t\t\treturn [NSString stringWithFormat:', start)
     transport_case = controller[start:end]
@@ -42,40 +42,40 @@ def test_transport_failure_does_not_claim_the_host_is_unreachable():
 
 def test_named_touch_phase_values_shared_across_files():
     header = (LINUX / 'include/ios_freerdp.h').read_text()
-    assert 'ModebiTouchPhaseBegin' in header
-    assert 'ModebiTouchPhaseUpdate' in header
-    assert 'ModebiTouchPhaseEnd' in header
-    assert 'ModebiTouchPhaseCancel' in header
+    assert 'GnomadTouchPhaseBegin' in header
+    assert 'GnomadTouchPhaseUpdate' in header
+    assert 'GnomadTouchPhaseEnd' in header
+    assert 'GnomadTouchPhaseCancel' in header
 
     view = (LINUX / 'RDPSessionView.mm').read_text()
-    assert 'ModebiTouchPhaseBegin' in view
-    assert 'ModebiTouchPhaseCancel' in view
+    assert 'GnomadTouchPhaseBegin' in view
+    assert 'GnomadTouchPhaseCancel' in view
 
     events = (LINUX / 'ios_freerdp_events.mm').read_text()
-    assert 'ModebiTouchPhase' in events
+    assert 'GnomadTouchPhase' in events
 
     freerdp = (LINUX / 'ios_freerdp.mm').read_text()
-    assert 'ModebiTouchPhaseBegin' in freerdp
-    assert 'ModebiTouchPhaseCancel' in freerdp
+    assert 'GnomadTouchPhaseBegin' in freerdp
+    assert 'GnomadTouchPhaseCancel' in freerdp
 
 
 def test_touch_cancel_is_distinct_from_end():
     freerdp = (LINUX / 'ios_freerdp.mm').read_text()
     # Cancel must route to TouchCancel, not reuse TouchEnd as a stand-in --
     # each named phase picks a distinct RdpeiClientContext callback.
-    cancel_case = freerdp.index('case ModebiTouchPhaseCancel:')
+    cancel_case = freerdp.index('case GnomadTouchPhaseCancel:')
     next_case_or_close = freerdp.index('\n\t}', cancel_case)
     cancel_body = freerdp[cancel_case:next_case_or_close]
     assert 'send = mfi->rdpei->TouchCancel;' in cancel_body
 
-    end_case = freerdp.index('case ModebiTouchPhaseEnd:')
+    end_case = freerdp.index('case GnomadTouchPhaseEnd:')
     end_body = freerdp[end_case:cancel_case]
     assert 'send = mfi->rdpei->TouchEnd;' in end_body
 
     view = (LINUX / 'RDPSessionView.mm').read_text()
     assert 'touchesCancelled' in view
     cancelled_body_start = view.index('touchesCancelled:')
-    assert 'ModebiTouchPhaseCancel' in view[cancelled_body_start:cancelled_body_start + 200]
+    assert 'GnomadTouchPhaseCancel' in view[cancelled_body_start:cancelled_body_start + 200]
 
 
 def test_rdpei_capability_reported_on_connect_and_disconnect():
@@ -92,15 +92,15 @@ def test_rdpei_capability_reported_on_connect_and_disconnect():
 
     controller = (LINUX / 'RDPSessionViewController.mm').read_text()
     assert 'didUpdateTouchTransport' in controller
-    assert 'ModebiTouchTransportStateNative' in controller
-    assert 'ModebiTouchTransportStateFallback' in controller
-    assert 'ModebiTouchTransportStateUnavailable' in controller
+    assert 'GnomadTouchTransportStateNative' in controller
+    assert 'GnomadTouchTransportStateFallback' in controller
+    assert 'GnomadTouchTransportStateUnavailable' in controller
 
 
-def _modebi_apply_input_mode_gesture_configuration_body(controller: str) -> str:
+def _gnomad_apply_input_mode_gesture_configuration_body(controller: str) -> str:
     # The symbol appears twice: once as the forward declaration in the
     # private category, once as the real implementation -- find the latter.
-    marker = '- (void)modebiApplyInputModeGestureConfiguration\n{'
+    marker = '- (void)gnomadApplyInputModeGestureConfiguration\n{'
     config_start = controller.index(marker)
     config_end = controller.index('\n}', config_start)
     return controller[config_start:config_end]
@@ -108,22 +108,22 @@ def _modebi_apply_input_mode_gesture_configuration_body(controller: str) -> str:
 
 def test_direct_touch_disables_every_competing_relative_pointer_recognizer():
     controller = (LINUX / 'RDPSessionViewController.mm').read_text()
-    body = _modebi_apply_input_mode_gesture_configuration_body(controller)
+    body = _gnomad_apply_input_mode_gesture_configuration_body(controller)
     for recognizer in (
-        '_modebiSingleTapRecognizer',
-        '_modebiLongPressRecognizer',
-        '_modebiMousePanRecognizer',
-        '_modebiDoubleLongPressRecognizer',
-        '_modebiSingle3FingersTapRecognizer',
+        '_gnomadSingleTapRecognizer',
+        '_gnomadLongPressRecognizer',
+        '_gnomadMousePanRecognizer',
+        '_gnomadDoubleLongPressRecognizer',
+        '_gnomadSingle3FingersTapRecognizer',
     ):
         assert recognizer in body, f'{recognizer} must be gated by input mode'
 
 
 def test_rdpei_forwarding_only_enabled_once_transport_is_confirmed_native():
     controller = (LINUX / 'RDPSessionViewController.mm').read_text()
-    body = _modebi_apply_input_mode_gesture_configuration_body(controller)
-    assert 'setModebiDirectTouchEnabled:' in body
-    assert 'ModebiTouchTransportStateNative' in body
+    body = _gnomad_apply_input_mode_gesture_configuration_body(controller)
+    assert 'setGnomadDirectTouchEnabled:' in body
+    assert 'GnomadTouchTransportStateNative' in body
 
 
 def test_phone_display_size_is_not_a_hardcoded_landscape_resolution():
@@ -142,17 +142,17 @@ def test_phone_pixels_method_reuses_one_retained_request_not_the_live_view_size(
     # after connect, so a rotation can't accidentally re-send a different
     # size than what the user chose in Setup.
     controller = (LINUX / 'RDPSessionViewController.mm').read_text()
-    assert 'modebiRequestedPhoneDisplaySize' in controller
-    marker = '- (CGSize)modebiPhonePixelsForViewSize:(CGSize)viewSize\n{'
+    assert 'gnomadRequestedPhoneDisplaySize' in controller
+    marker = '- (CGSize)gnomadPhonePixelsForViewSize:(CGSize)viewSize\n{'
     method_start = controller.index(marker)
     method_end = controller.index('\n}', method_start)
     body = controller[method_start:method_end]
-    assert '_modebiRequestedPhoneDisplaySize' in body
+    assert '_gnomadRequestedPhoneDisplaySize' in body
 
 
 def test_phone_display_request_setter_validates_portrait_even_and_bounded():
     controller = (LINUX / 'RDPSessionViewController.mm').read_text()
-    setter_start = controller.index('- (void)setModebiRequestedPhoneDisplaySize:')
+    setter_start = controller.index('- (void)setGnomadRequestedPhoneDisplaySize:')
     setter_end = controller.index('\n}', setter_start)
     body = controller[setter_start:setter_end]
     assert '200' in body and '4096' in body
@@ -169,7 +169,7 @@ def test_not_desk_sessions_lock_orientation_to_portrait():
     start = controller.index(marker)
     end = controller.index('\n}', start)
     body = controller[start:end]
-    assert '_modebiPhoneDisplayEnabled' in body
+    assert '_gnomadPhoneDisplayEnabled' in body
     assert 'UIInterfaceOrientationMaskPortrait' in body
     assert 'UIInterfaceOrientationMaskAllButUpsideDown' in body
 
@@ -178,19 +178,19 @@ def test_launcher_no_longer_zeroes_requested_phone_display_dimensions():
     # The launcher used to zero FreeRDP_DesktopWidth/Height for phone mode
     # to force an adaptive fit-screen size; it must now pass the chosen
     # portrait preset's actual pixels through unmodified.
-    launcher = (LINUX / 'ModebiFreeRDPLauncher.m').read_text()
+    launcher = (LINUX / 'GnomadFreeRDPLauncher.m').read_text()
     assert 'FreeRDP_DesktopWidth, 0' not in launcher
     assert 'FreeRDP_DesktopHeight, 0' not in launcher
     phone_block_start = launcher.index('if (phoneDisplay)')
     phone_block_end = launcher.index('\n\t}', phone_block_start)
     phone_block = launcher[phone_block_start:phone_block_end]
-    assert 'setModebiRequestedPhoneDisplaySize' in phone_block
+    assert 'setGnomadRequestedPhoneDisplaySize' in phone_block
 
 
 def test_not_desk_requests_300_percent_rdp_client_scale():
     # A client-side DISP/capability DPI hint, not the separate host-side
-    # Mutter logical-monitor scale (host/modebid/src/geometry.rs, gated
-    # behind MODEBID_PHONE_GEOMETRY=apply and untouched by this). Must only
+    # Mutter logical-monitor scale (host/gnomadd/src/geometry.rs, gated
+    # behind its explicit opt-in and untouched by this). Must only
     # apply for phone_display_enabled sessions -- ordinary Desktop RDP keeps
     # scale 100.
     freerdp = (LINUX / 'ios_freerdp.mm').read_text()

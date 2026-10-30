@@ -265,15 +265,15 @@ Pairing input requirements:
 
 ## Files likely to change
 
-- `apps/ios/ModebiUI/Sources/ModebiUI/Components/GnomadWindowChrome.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Components/GnomadFormControls.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Components/GnomadTabBar.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/MachinesScreen.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Features/Machines/AppGridView.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Features/Activity/ActivityScreen.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Features/Setup/SetupScreen.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Features/Hosts/PairHostView.swift`
-- `apps/ios/ModebiUI/Sources/ModebiUI/Branding/GnomadLinks.swift` only if link handling needs correction
+- `apps/ios/GnomadUI/Sources/GnomadUI/Components/GnomadWindowChrome.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Components/GnomadFormControls.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Components/GnomadTabBar.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/MachinesScreen.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Features/Machines/AppGridView.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Features/Activity/ActivityScreen.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Features/Setup/SetupScreen.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Features/Hosts/PairHostView.swift`
+- `apps/ios/GnomadUI/Sources/GnomadUI/Branding/GnomadLinks.swift` only if link handling needs correction
 - Design-system token files only for reusable semantic tokens; do not duplicate unexplained color literals across screens
 
 Do not rewrite unrelated RDP, pairing, storage, or viewer code.
