@@ -41,6 +41,9 @@ public final class GnomadAppState {
   public private(set) var connectionFlow: ConnectionFlow?
   /// Newest-first local session history for the Activity tab.
   public private(set) var sessionHistory: [SessionHistoryEntry] = []
+  /// User-defined "launch GNOMAD Terminal, then run this command" shortcuts
+  /// -- global across every saved machine, not host-specific.
+  public private(set) var customShortcuts: [CustomTerminalShortcut] = []
   public let connectionCoordinator: ConnectionCoordinator
   public let companionCoordinator: CompanionCoordinator
   public let filesCoordinator: FilesCoordinator
@@ -52,6 +55,7 @@ public final class GnomadAppState {
   @ObservationIgnored private let notDeskBridgeCapabilities: NativeNotDeskBridgeCapabilities
   @ObservationIgnored private let reachabilityProbe = HostReachabilityProbe()
   @ObservationIgnored private let sessionHistoryStore: SessionHistoryStore
+  @ObservationIgnored private let customTerminalShortcutStore: CustomTerminalShortcutStore
   @ObservationIgnored private var connectionGeneration = 0
   /// History entry for the attempt in flight, or the live session it became.
   @ObservationIgnored private var currentHistoryEntry: SessionHistoryEntry?
@@ -457,6 +461,16 @@ public final class GnomadAppState {
     sessionHistory = []
   }
 
+  // MARK: Custom terminal shortcuts
+
+  public func addOrUpdateShortcut(_ shortcut: CustomTerminalShortcut) {
+    customShortcuts = customTerminalShortcutStore.save(shortcut)
+  }
+
+  public func deleteShortcut(_ shortcut: CustomTerminalShortcut) {
+    customShortcuts = customTerminalShortcutStore.delete(shortcut.id)
+  }
+
   private func startHistorySession() {
     guard var entry = currentHistoryEntry else { return }
     entry.outcome = .connected
@@ -548,6 +562,7 @@ public final class GnomadAppState {
     hostProfileStore: HostProfileStore = HostProfileStore(),
     credentialStore: KeychainCredentialStore = KeychainCredentialStore(access: SecurityKeychainAccess()),
     sessionHistoryStore: SessionHistoryStore = SessionHistoryStore(),
+    customTerminalShortcutStore: CustomTerminalShortcutStore = CustomTerminalShortcutStore(),
     companionCoordinator: CompanionCoordinator = CompanionCoordinator(
       client: URLSessionGnomadBridgeClient(),
       tokenStore: CompanionTokenStore(access: SecurityKeychainAccess())
@@ -572,6 +587,8 @@ public final class GnomadAppState {
     self.credentialStore = credentialStore
     self.sessionHistoryStore = sessionHistoryStore
     self.sessionHistory = sessionHistoryStore.load()
+    self.customTerminalShortcutStore = customTerminalShortcutStore
+    self.customShortcuts = customTerminalShortcutStore.load()
     let snapshot = (try? hostProfileStore.load()) ?? HostProfileStore.Snapshot()
     self.savedProfiles = snapshot.profiles
     self.hostProfile = snapshot.activeProfileID.flatMap { id in snapshot.profiles.first { $0.id == id } }

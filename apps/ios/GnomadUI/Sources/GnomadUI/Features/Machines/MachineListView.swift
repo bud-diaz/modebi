@@ -1,13 +1,13 @@
 import GnomadCore
 import SwiftUI
 
-/// The Machines card stack (docs/gnomad-redesign-spec.md sections 7.2-7.4):
-/// one card per saved profile so switching hosts never means retyping
-/// credentials, then the dashed "Add another machine" row. Swipe still
-/// deletes.
+/// The Machines carousel (docs/gnomad-redesign-spec.md sections 7.2-7.4):
+/// one full-width card per saved profile, swiping horizontally and snapping
+/// to whichever is selected, then the dashed "Add another machine" row
+/// below. Long-press a card to delete it (a confirmation dialog, matching
+/// Activity's own destructive-action pattern) -- horizontal swipes are now
+/// claimed by carousel paging, so deletion can no longer be a swipe too.
 struct MachineListView: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
   var profiles: [HostProfile]
   var activeProfileID: UUID?
   var activeConnectionState: RDPConnectionState
@@ -20,28 +20,55 @@ struct MachineListView: View {
   var onRecheck: () -> Void
   var onAddMachine: () -> Void
 
+  @State private var scrollPosition: UUID?
+  @State private var confirmingDeleteProfile: HostProfile?
+
   var body: some View {
     VStack(spacing: GnomadSpacing.s3) {
-      ForEach(Array(profiles.enumerated()), id: \.element.id) { index, profile in
-        SwipeToDeleteRow(onDelete: { onDelete(profile) }) {
-          MachineCard(
-            profile: profile,
-            osDescriptor: osDescriptor(for: profile),
-            availability: availability(for: profile),
-            isChecking: isCheckingReachability,
-            isSelected: profile.id == activeProfileID && profiles.count > 1,
-            onConnect: { onConnect(profile) },
-            onEdit: { onEdit(profile) },
-            onRecheck: onRecheck
-          )
+      ScrollView(.horizontal) {
+        LazyHStack(spacing: GnomadSpacing.s3) {
+          ForEach(profiles) { profile in
+            MachineCard(
+              profile: profile,
+              osDescriptor: osDescriptor(for: profile),
+              availability: availability(for: profile),
+              isChecking: isCheckingReachability,
+              isSelected: profile.id == activeProfileID && profiles.count > 1,
+              onConnect: { onConnect(profile) },
+              onEdit: { onEdit(profile) },
+              onRecheck: onRecheck
+            )
+            .containerRelativeFrame(.horizontal)
+            .id(profile.id)
+            .onLongPressGesture(minimumDuration: 0.5) {
+              confirmingDeleteProfile = profile
+            }
+          }
         }
-        .transition(.opacity)
-        .animation(
-          reduceMotion ? nil : GnomadMotion.standard.delay(Double(index) * 0.04),
-          value: profiles.count
-        )
+        .scrollTargetLayout()
       }
+      .scrollTargetBehavior(.viewAligned)
+      .scrollPosition(id: $scrollPosition)
+      .onAppear { scrollPosition = activeProfileID }
+      .onChange(of: activeProfileID) { _, newValue in
+        withAnimation(GnomadMotion.standard) { scrollPosition = newValue }
+      }
+
       AddMachineRow(action: onAddMachine)
+    }
+    .confirmationDialog(
+      "Remove \(confirmingDeleteProfile?.displayName ?? "this machine")?",
+      isPresented: Binding(
+        get: { confirmingDeleteProfile != nil },
+        set: { isPresented in if !isPresented { confirmingDeleteProfile = nil } }
+      ),
+      titleVisibility: .visible
+    ) {
+      Button("Remove", role: .destructive) {
+        if let confirmingDeleteProfile { onDelete(confirmingDeleteProfile) }
+        confirmingDeleteProfile = nil
+      }
+      Button("Cancel", role: .cancel) { confirmingDeleteProfile = nil }
     }
   }
 
@@ -301,59 +328,6 @@ struct AddMachineRow: View {
   }
 }
 
-/// Reveals a Delete button behind `content` on a leading drag, snapping
-/// open past the halfway point and closed otherwise. A real `List` with
-/// `.swipeActions` would be the stock approach, but the card stack lives
-/// inside a parent `ScrollView`, and an unbounded `List` embedded there has
-/// no natural height and fights that outer scroll -- so the gesture is
-/// rolled by hand here instead.
-private struct SwipeToDeleteRow<Content: View>: View {
-  var onDelete: () -> Void
-  @ViewBuilder var content: Content
-
-  private let deleteButtonWidth: CGFloat = 80
-  @State private var dragOffset: CGFloat = 0
-
-  var body: some View {
-    ZStack(alignment: .trailing) {
-      Button(role: .destructive, action: onDelete) {
-        Label("Delete", systemImage: "trash")
-          .labelStyle(.iconOnly)
-          .font(.system(size: 18, weight: .semibold))
-          .foregroundStyle(GnomadPalette.bg)
-          .frame(width: deleteButtonWidth - 12)
-          .frame(maxHeight: .infinity)
-          .background(GnomadPalette.danger, in: RoundedRectangle(cornerRadius: GnomadRadius.card, style: .continuous))
-      }
-      .buttonStyle(.plain)
-      .opacity(dragOffset < 0 ? 1 : 0)
-      .accessibilityHidden(dragOffset == 0)
-
-      content
-        .offset(x: dragOffset)
-        // The card has its own tap gesture and Buttons -- a plain
-        // `.gesture()` never gets a chance to recognize because the nested
-        // tap recognizers claim the touch first. `.highPriorityGesture`
-        // gives the drag first refusal: once it crosses `minimumDistance`
-        // it wins and the tap is cancelled; a touch that never moves that
-        // far still falls through as an ordinary tap.
-        .highPriorityGesture(
-          DragGesture(minimumDistance: 14)
-            .onChanged { value in
-              guard abs(value.translation.width) > abs(value.translation.height) else { return }
-              dragOffset = min(0, max(-deleteButtonWidth, value.translation.width))
-            }
-            .onEnded { value in
-              let shouldOpen = value.translation.width < -deleteButtonWidth / 2
-              withAnimation(GnomadMotion.standard) {
-                dragOffset = shouldOpen ? -deleteButtonWidth : 0
-              }
-            }
-        )
-    }
-    .accessibilityAction(named: "Delete", onDelete)
-  }
-}
 
 // MARK: - Preview fixtures
 

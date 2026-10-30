@@ -64,6 +64,27 @@ public enum GnomadTypography {
       ?? .systemFont(ofSize: size, weight: weight.uiFontWeight)
   }
 
+  /// Non-Dynamic-Type-scaling Plex Mono, for the Terminal grid: its `Canvas`
+  /// measures a fixed-size `UIFont` once to size the drawing surface, so the
+  /// drawn `Font` must not silently scale independently of that measurement
+  /// (see `uiFont(plexMono:weight:)`, used for the matching measurement).
+  public static func plexMonoFixed(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+    GnomadFonts.registerIfNeeded()
+    let name = plexMonoPostScriptName(for: weight)
+    guard GnomadFonts.isAvailable(name) else {
+      return .system(size: size, weight: weight, design: .monospaced)
+    }
+    return .custom(name, fixedSize: size)
+  }
+
+  /// UIKit counterpart to `plexMonoFixed`, for measuring fixed monospace
+  /// cell metrics.
+  public static func uiFont(plexMono size: CGFloat, weight: Font.Weight = .regular) -> UIFont {
+    GnomadFonts.registerIfNeeded()
+    return UIFont(name: plexMonoPostScriptName(for: weight), size: size)
+      ?? .monospacedSystemFont(ofSize: size, weight: weight.uiFontWeight)
+  }
+
   // The static Geist package has no ExtraBold (800) cut; `.heavy` (the
   // spec's 800 display/wordmark weight) uses Black, the nearest heavier cut.
   private static func geistPostScriptName(for weight: Font.Weight) -> String {

@@ -123,6 +123,10 @@ private struct GnomadWindowTitleBar: View {
   var maximize: GnomadWindowControlState
   var close: GnomadWindowControlState
   var closeIsDestructive: Bool
+  /// Lets tapping the label itself toggle the window, same action as
+  /// minimize/maximize -- `nil` means no-op, preserving every other window's
+  /// (Activity, Settings' `GnomadGroup`) existing non-interactive label.
+  var onTitleTap: (() -> Void)?
 
   var body: some View {
     HStack(spacing: GnomadSpacing.s3) {
@@ -133,7 +137,9 @@ private struct GnomadWindowTitleBar: View {
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityAddTraits(.isHeader)
+        .contentShape(Rectangle())
+        .onTapGesture { onTitleTap?() }
+        .accessibilityAddTraits(onTitleTap != nil ? [.isHeader, .isButton] : .isHeader)
 
       GnomadWindowControlCluster(
         minimize: minimize,
@@ -172,6 +178,9 @@ public struct GnomadWindow<Content: View>: View {
   /// content area. Settings sections use this for a true open/closed
   /// disclosure (`GnomadGroup`'s `showsContent`).
   var showsContent: Bool = true
+  /// Optional: tapping the title label does this, same as minimize/maximize.
+  /// Defaults to `nil` so every existing call site is unaffected.
+  var onTitleTap: (() -> Void)?
   @ViewBuilder var content: Content
 
   public init(
@@ -182,6 +191,7 @@ public struct GnomadWindow<Content: View>: View {
     close: GnomadWindowControlState = .inert,
     closeIsDestructive: Bool = false,
     showsContent: Bool = true,
+    onTitleTap: (() -> Void)? = nil,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
@@ -191,6 +201,7 @@ public struct GnomadWindow<Content: View>: View {
     self.close = close
     self.closeIsDestructive = closeIsDestructive
     self.showsContent = showsContent
+    self.onTitleTap = onTitleTap
     self.content = content()
   }
 
@@ -202,7 +213,8 @@ public struct GnomadWindow<Content: View>: View {
         minimize: minimize,
         maximize: maximize,
         close: close,
-        closeIsDestructive: closeIsDestructive
+        closeIsDestructive: closeIsDestructive,
+        onTitleTap: onTitleTap
       )
       if showsContent {
         Rectangle()

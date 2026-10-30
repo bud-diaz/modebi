@@ -25,11 +25,33 @@ struct MachinesScreen: View {
   @State private var launchErrorMessage: String?
   @State private var machinesReveal: SectionReveal = .compact
   @State private var appsReveal: SectionReveal = .compact
+  @State private var quickTileOrder = OnDesktopQuickTileOrderStore.load()
+  @State private var isPresentingShortcuts = false
+  @State private var pendingAutoRunCommand: String?
+  @State private var isConfirmingTerminalChoice = false
 
   private var filteredHostApps: [HostApp] {
     let apps = appState.companionCoordinator.hostApps
     guard !searchText.isEmpty else { return apps }
     return apps.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+  }
+
+  /// Any discovered host app declaring the standard XDG `TerminalEmulator`
+  /// category -- detected generically, never by hard-coding a specific
+  /// desktop-file ID, so this works on any desktop environment's terminal
+  /// app, not just the one on this dev box.
+  private var desktopTerminalApps: [HostApp] {
+    appState.companionCoordinator.hostApps.filter { $0.categories.contains("TerminalEmulator") }
+  }
+
+  /// Tap target for every "Terminal" tile: asks which terminal to open only
+  /// when there's a real choice; otherwise goes straight to GNOMAD Terminal.
+  private func requestTerminal() {
+    if desktopTerminalApps.isEmpty {
+      isPresentingTerminal = true
+    } else {
+      isConfirmingTerminalChoice = true
+    }
   }
 
   var body: some View {
@@ -47,7 +69,8 @@ struct MachinesScreen: View {
           minimize: machinesReveal == .expanded
             ? .active(accessibilityLabel: "Minimize Your Machines", action: { toggle($machinesReveal) }) : .inert,
           maximize: machinesReveal == .compact
-            ? .active(accessibilityLabel: "Expand Your Machines", action: { toggle($machinesReveal) }) : .inert
+            ? .active(accessibilityLabel: "Expand Your Machines", action: { toggle($machinesReveal) }) : .inert,
+          onTitleTap: { toggle($machinesReveal) }
         ) {
           machinesWindowContent
         }
@@ -69,7 +92,8 @@ struct MachinesScreen: View {
             minimize: appsReveal == .expanded
               ? .active(accessibilityLabel: "Minimize \(onDesktopWindowTitle(for: host))", action: { toggle($appsReveal) }) : .inert,
             maximize: appsReveal == .compact
-              ? .active(accessibilityLabel: "Expand \(onDesktopWindowTitle(for: host))", action: { toggle($appsReveal) }) : .inert
+              ? .active(accessibilityLabel: "Expand \(onDesktopWindowTitle(for: host))", action: { toggle($appsReveal) }) : .inert,
+            onTitleTap: { toggle($appsReveal) }
           ) {
             onDesktopWindowContent(host: host)
           }
@@ -84,8 +108,22 @@ struct MachinesScreen: View {
     .sheet(isPresented: $isPresentingPairHost) {
       PairHostView()
     }
-    .sheet(isPresented: $isPresentingTerminal) {
-      TerminalView()
+    .sheet(isPresented: $isPresentingTerminal, onDismiss: { pendingAutoRunCommand = nil }) {
+      TerminalView(autoRunCommand: pendingAutoRunCommand)
+    }
+    .confirmationDialog("Open which terminal?", isPresented: $isConfirmingTerminalChoice, titleVisibility: .visible) {
+      Button("GNOMAD Terminal") { isPresentingTerminal = true }
+      ForEach(desktopTerminalApps) { app in
+        Button(app.name) { launch(app) }
+      }
+      Button("Cancel", role: .cancel) {}
+    }
+    .sheet(isPresented: $isPresentingShortcuts) {
+      CustomShortcutsView(onSelectShortcut: { shortcut in
+        isPresentingShortcuts = false
+        pendingAutoRunCommand = shortcut.command
+        Task { @MainActor in isPresentingTerminal = true }
+      })
     }
     .sheet(isPresented: $isPresentingFiles) {
       NavigationStack {
@@ -164,10 +202,14 @@ struct MachinesScreen: View {
       case .compact:
         OnDesktopCompactPreview(
           isCompanionPaired: appState.companionCoordinator.isPaired,
-          hostApps: appState.companionCoordinator.hostApps,
-          onSelectTerminal: { isPresentingTerminal = true },
+          order: quickTileOrder,
+          onReorder: { newOrder in
+            quickTileOrder = newOrder
+            OnDesktopQuickTileOrderStore.save(newOrder)
+          },
+          onSelectTerminal: { requestTerminal() },
           onSelectFiles: { isPresentingFiles = true },
-          onSelectHostApp: { launch($0) }
+          onAddShortcut: { isPresentingShortcuts = true }
         )
       case .expanded:
         if appState.companionCoordinator.hostApps.count > 8 {
@@ -178,7 +220,8 @@ struct MachinesScreen: View {
           hostApps: filteredHostApps,
           onPairHost: { isPresentingPairHost = true },
           onSelectHostApp: { launch($0) },
-          onSelectTerminal: { isPresentingTerminal = true },
+          onSelectTerminal: { requestTerminal() },
+          onLongPressTerminal: { isPresentingTerminal = true },
           onSelectFiles: { isPresentingFiles = true }
         )
       }
@@ -336,10 +379,11 @@ private let previewUnpairedProfile = HostProfile(displayName: "Example desktop",
             .foregroundStyle(GnomadPalette.textMuted)
           OnDesktopCompactPreview(
             isCompanionPaired: false,
-            hostApps: [],
+            order: OnDesktopQuickTileOrderStore.defaultOrder,
+            onReorder: { _ in },
             onSelectTerminal: {},
             onSelectFiles: {},
-            onSelectHostApp: { _ in }
+            onAddShortcut: {}
           )
         }
       }
@@ -352,7 +396,6 @@ private let previewUnpairedProfile = HostProfile(displayName: "Example desktop",
 
 #Preview("Required state 2: paired host, both compact, no CTA") {
   let pairedProfile = HostProfile(displayName: "Example desktop", host: "192.0.2.10", username: "example")
-  let apps = [HostApp(id: "1", name: "GIMP"), HostApp(id: "2", name: "Firefox")]
   return ScrollView {
     VStack(alignment: .leading, spacing: 0) {
       GnomadWindow(
@@ -383,10 +426,11 @@ private let previewUnpairedProfile = HostProfile(displayName: "Example desktop",
             .foregroundStyle(GnomadPalette.textMuted)
           OnDesktopCompactPreview(
             isCompanionPaired: true,
-            hostApps: apps,
+            order: OnDesktopQuickTileOrderStore.defaultOrder,
+            onReorder: { _ in },
             onSelectTerminal: {},
             onSelectFiles: {},
-            onSelectHostApp: { _ in }
+            onAddShortcut: {}
           )
         }
       }

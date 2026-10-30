@@ -117,16 +117,24 @@ public struct RootView: View {
   }
 
   /// Machines / Activity / Setup with the custom GNOMAD tab bar pinned
-  /// inside the bottom safe area (spec 6.1, 7.5).
+  /// inside the bottom safe area (spec 6.1, 7.5). A real `TabView(.page)`
+  /// (dots hidden -- `GnomadTabBar` is the only visible selection UI) gives
+  /// native swipe-to-switch for free: `selectedTabBinding`'s setter fires
+  /// identically whether the value changes from a tap or an interactive
+  /// swipe, so `privacy.concealEndpoints()` still fires on a swipe-driven
+  /// tab change exactly as it does on a tap-driven one. No extra gating is
+  /// needed for the "no tabs while connecting" rule either -- `dashboard`
+  /// (this whole subtree, `TabView` included) is only ever mounted when
+  /// `connectionFlow == nil` (see `body` above), the same condition the tab
+  /// bar itself already depends on.
   private var dashboard: some View {
     VStack(spacing: 0) {
-      Group {
-        switch appState.selectedTab {
-        case .machines: MachinesScreen()
-        case .activity: ActivityScreen()
-        case .setup: SetupScreen()
-        }
+      TabView(selection: selectedTabBinding) {
+        MachinesScreen().tag(GnomadTab.machines)
+        ActivityScreen().tag(GnomadTab.activity)
+        SetupScreen().tag(GnomadTab.setup)
       }
+      .tabViewStyle(.page(indexDisplayMode: .never))
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       GnomadTabBar(selection: selectedTabBinding)
     }

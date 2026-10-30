@@ -11,6 +11,11 @@ struct AppGridView: View {
   var onPairHost: () -> Void
   var onSelectHostApp: (HostApp) -> Void
   var onSelectTerminal: () -> Void
+  /// Long-press skips straight to GNOMAD Terminal, bypassing the "which
+  /// terminal?" dialog `onSelectTerminal` may trigger on tap. Defaults to a
+  /// no-op so existing call sites/previews that don't need this keep
+  /// compiling unchanged.
+  var onLongPressTerminal: () -> Void = {}
   var onSelectFiles: () -> Void
 
   private let columns = [GridItem(.adaptive(minimum: 84), spacing: GnomadSpacing.s3)]
@@ -19,6 +24,8 @@ struct AppGridView: View {
     VStack(alignment: .leading, spacing: GnomadSpacing.s4) {
       LazyVGrid(columns: columns, spacing: GnomadSpacing.s3) {
         GnomadAppIcon(title: "Terminal", systemImage: "terminal", isEnabled: isCompanionPaired, action: onSelectTerminal)
+          .onLongPressGesture(minimumDuration: 0.4, perform: onLongPressTerminal)
+          .accessibilityAction(named: "Open GNOMAD Terminal directly", onLongPressTerminal)
         GnomadAppIcon(title: "Files", systemImage: "folder", isEnabled: isCompanionPaired, action: onSelectFiles)
         GnomadAppIcon(
           title: isCompanionPaired ? "Host paired" : "Pair host",
@@ -52,56 +59,28 @@ struct AppGridView: View {
 }
 
 /// "On Ubuntu Desktop"'s default compact preview (gnomad-ubuntu-window-
-/// delta-spec.md): paired shows the first row of real destinations --
-/// Terminal, Files, then discovered host apps -- with a quiet overflow
-/// count; unpaired shows a short locked explanation only, never a second
+/// delta-spec.md): paired shows exactly 3 fixed, user-reorderable tiles --
+/// Terminal, Files, "+" -- never host apps (those stay in the expanded
+/// grid); unpaired shows a short locked explanation only, never a second
 /// pairing button (the standalone CTA card already covers that pitch).
 struct OnDesktopCompactPreview: View {
   var isCompanionPaired: Bool
-  var hostApps: [HostApp]
+  var order: [OnDesktopQuickTileRole]
+  var onReorder: ([OnDesktopQuickTileRole]) -> Void
   var onSelectTerminal: () -> Void
   var onSelectFiles: () -> Void
-  var onSelectHostApp: (HostApp) -> Void
-
-  private struct Destination: Identifiable {
-    var id: String
-    var title: String
-    var systemImage: String
-    var isEnabled: Bool
-    var action: () -> Void
-  }
-
-  private var destinations: [Destination] {
-    var items = [
-      Destination(id: "terminal", title: "Terminal", systemImage: "terminal", isEnabled: true, action: onSelectTerminal),
-      Destination(id: "files", title: "Files", systemImage: "folder", isEnabled: true, action: onSelectFiles),
-    ]
-    items += hostApps.map { app in
-      Destination(id: app.id, title: app.name, systemImage: "app.badge", isEnabled: app.launchable) {
-        onSelectHostApp(app)
-      }
-    }
-    return items
-  }
-
-  private let columns = [GridItem(.adaptive(minimum: 84), spacing: GnomadSpacing.s3)]
+  var onAddShortcut: () -> Void
 
   var body: some View {
     if isCompanionPaired {
-      let shown = Array(destinations.prefix(4))
-      let remaining = destinations.count - shown.count
-      VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
-        LazyVGrid(columns: columns, spacing: GnomadSpacing.s3) {
-          ForEach(shown) { destination in
-            GnomadAppIcon(title: destination.title, systemImage: destination.systemImage, isEnabled: destination.isEnabled, action: destination.action)
-          }
-        }
-        if remaining > 0 {
-          Text("\(remaining) more \(remaining == 1 ? "item" : "items")")
-            .font(GnomadTypography.caption)
-            .foregroundStyle(GnomadPalette.textMuted)
-        }
-      }
+      OnDesktopQuickTileRow(
+        isCompanionPaired: isCompanionPaired,
+        order: order,
+        onReorder: onReorder,
+        onSelectTerminal: onSelectTerminal,
+        onSelectFiles: onSelectFiles,
+        onAddShortcut: onAddShortcut
+      )
     } else {
       VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
         Label("Locked until GNOMAD Host is paired", systemImage: "lock")
@@ -146,17 +125,18 @@ private let previewHostApps: [HostApp] = [
   .background(GnomadPalette.backgroundGradient)
 }
 
-#Preview("On Ubuntu Desktop compact: paired, overflow") {
+#Preview("On Ubuntu Desktop compact: paired, 3 tiles") {
   GnomadWindow(
     title: "On Ubuntu Desktop",
     minimize: .active(accessibilityLabel: "Expand On Ubuntu Desktop", action: {})
   ) {
     OnDesktopCompactPreview(
       isCompanionPaired: true,
-      hostApps: previewHostApps,
+      order: OnDesktopQuickTileOrderStore.defaultOrder,
+      onReorder: { _ in },
       onSelectTerminal: {},
       onSelectFiles: {},
-      onSelectHostApp: { _ in }
+      onAddShortcut: {}
     )
   }
   .padding()
@@ -170,10 +150,11 @@ private let previewHostApps: [HostApp] = [
   ) {
     OnDesktopCompactPreview(
       isCompanionPaired: false,
-      hostApps: [],
+      order: OnDesktopQuickTileOrderStore.defaultOrder,
+      onReorder: { _ in },
       onSelectTerminal: {},
       onSelectFiles: {},
-      onSelectHostApp: { _ in }
+      onAddShortcut: {}
     )
   }
   .padding()

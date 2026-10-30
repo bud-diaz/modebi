@@ -11,8 +11,13 @@ struct TerminalView: View {
   @Environment(GnomadAppState.self) private var appState
   @Environment(\.dismiss) private var dismiss
 
+  /// A custom shortcut's command, sent automatically the moment the
+  /// session connects. `nil` for an ordinary, manually-typed session.
+  var autoRunCommand: String? = nil
+
   @State private var hasAcknowledgedWarning = false
   @State private var command = ""
+  @State private var hasAutoRun = false
 
   var body: some View {
     NavigationStack {
@@ -29,6 +34,11 @@ struct TerminalView: View {
           Button("Close") { dismiss() }
         }
       }
+    }
+    .onChange(of: appState.terminalCoordinator.state) { _, newState in
+      guard newState == .connected, let autoRunCommand, !hasAutoRun else { return }
+      hasAutoRun = true
+      Task { await appState.terminalCoordinator.send(autoRunCommand) }
     }
     .onDisappear {
       Task { await appState.terminalCoordinator.stop() }
@@ -63,31 +73,59 @@ struct TerminalView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
+  private var username: String {
+    let name = appState.hostProfile?.username ?? ""
+    return name.isEmpty ? "gnomad" : name
+  }
+
+  private var sanitizedHost: String {
+    ConnectionFlow.sanitizedHostName(appState.hostProfile?.displayName ?? "")
+  }
+
   private var terminalBody: some View {
-    VStack(spacing: 0) {
-      ScrollView([.horizontal, .vertical]) {
-        TerminalScreenView(screen: appState.terminalCoordinator.screen)
-          .padding()
+    GnomadWindow(title: "\(username)@\(sanitizedHost): ~", style: .terminal) {
+      VStack(spacing: 0) {
+        ScrollView([.horizontal, .vertical]) {
+          VStack(alignment: .leading, spacing: GnomadSpacing.s3) {
+            if appState.terminalCoordinator.state != .connected {
+              TerminalBootBanner()
+            }
+            TerminalScreenView(screen: appState.terminalCoordinator.screen)
+          }
+        }
+
+        statusLine
+
+        promptInput
       }
-
-      statusLine
-
-      Divider()
-
-      HStack {
-        TextField("command", text: $command)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .font(.system(.body, design: .monospaced))
-          .onSubmit(sendCommand)
-        Button("Send", action: sendCommand)
-          .disabled(
-            command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-              || appState.terminalCoordinator.state != .connected
-          )
-      }
-      .padding()
     }
+    .padding(GnomadSpacing.screenGutter)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(GnomadPalette.bg)
+  }
+
+  private var promptInput: some View {
+    HStack(spacing: GnomadSpacing.s2) {
+      (Text("\(username)@\(sanitizedHost)").foregroundStyle(GnomadPalette.success)
+        + Text(":~$ ").foregroundStyle(GnomadPalette.primary))
+        .font(GnomadTypography.plexMonoFixed(13, weight: .medium))
+      TextField("", text: $command)
+        .font(GnomadTypography.plexMonoFixed(13, weight: .medium))
+        .foregroundStyle(GnomadPalette.text)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.send)
+        .onSubmit(sendCommand)
+      Button(action: sendCommand) {
+        Image(systemName: "arrow.up.circle.fill")
+          .foregroundStyle(GnomadPalette.primary)
+      }
+      .disabled(
+        command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          || appState.terminalCoordinator.state != .connected
+      )
+    }
+    .padding(GnomadSpacing.s3)
   }
 
   @ViewBuilder
@@ -97,14 +135,14 @@ struct TerminalView: View {
       EmptyView()
     case .connecting:
       Label("Connecting...", systemImage: "hourglass")
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal)
+        .font(GnomadTypography.plexMono(12, relativeTo: .caption))
+        .foregroundStyle(GnomadPalette.textMuted)
+        .padding(.horizontal, GnomadSpacing.s3)
     case .failed(let message):
       Label(message, systemImage: "exclamationmark.triangle.fill")
-        .font(.caption)
-        .foregroundStyle(.red)
-        .padding(.horizontal)
+        .font(GnomadTypography.plexMono(12, relativeTo: .caption))
+        .foregroundStyle(GnomadPalette.danger)
+        .padding(.horizontal, GnomadSpacing.s3)
     }
   }
 

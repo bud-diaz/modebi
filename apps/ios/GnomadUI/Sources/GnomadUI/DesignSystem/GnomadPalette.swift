@@ -64,6 +64,8 @@ public enum GnomadPalette {
   /// The Activity terminal window body. Deliberately not pure black
   /// (`gnomad-ubuntu-window-delta-spec.md`).
   public static var terminalSurface: Color { GnomadThemeStore.shared.current.terminalBackground }
+  /// Default terminal foreground when a cell has no explicit ANSI color.
+  public static var terminalForeground: Color { GnomadThemeStore.shared.current.terminalForeground }
   /// Dark label on the primary fill (spec 2.4: never white on the accent).
   public static var onPrimary: Color { GnomadThemeStore.shared.current.onPrimary }
 

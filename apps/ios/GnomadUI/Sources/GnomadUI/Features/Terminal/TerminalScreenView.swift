@@ -14,10 +14,10 @@ struct TerminalScreenView: View {
 
   private let fontSize: CGFloat = 14
 
-  private var font: Font { .system(size: fontSize, design: .monospaced) }
+  private var font: Font { GnomadTypography.plexMonoFixed(fontSize, weight: .regular) }
 
   private var cellSize: CGSize {
-    let uiFont = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    let uiFont = GnomadTypography.uiFont(plexMono: fontSize, weight: .regular)
     let width = ("0" as NSString).size(withAttributes: [.font: uiFont]).width
     return CGSize(width: width, height: uiFont.lineHeight)
   }
@@ -46,8 +46,8 @@ struct TerminalScreenView: View {
       let origin = CGPoint(x: CGFloat(column) * cellSize.width, y: CGFloat(row) * cellSize.height)
       let runWidth = cellSize.width * CGFloat(runEnd - column + 1)
 
-      let foreground = attributes.inverse ? (attributes.background?.color ?? .black) : (attributes.foreground?.color ?? .primary)
-      let background = attributes.inverse ? (attributes.foreground?.color ?? .white) : attributes.background?.color
+      let foreground = attributes.inverse ? (attributes.background?.color ?? GnomadPalette.black) : (attributes.foreground?.color ?? GnomadPalette.terminalForeground)
+      let background = attributes.inverse ? (attributes.foreground?.color ?? GnomadPalette.terminalForeground) : attributes.background?.color
       if let background {
         context.fill(Path(CGRect(origin: origin, size: CGSize(width: runWidth, height: cellSize.height))), with: .color(background))
       }
@@ -74,16 +74,21 @@ struct TerminalScreenView: View {
 }
 
 private extension TerminalScreenBuffer.TerminalColor {
+  /// Maps the 8 ANSI colors onto the app's themed palette rather than
+  /// literal SwiftUI colors, so the Terminal grid repaints with the active
+  /// theme like every other screen. The design system only has 6 distinct
+  /// hue-bearing tokens for 8 ANSI colors, so cyan/primary and
+  /// magenta/secondary are a deliberate, bounded reuse.
   var color: Color {
     switch self {
-    case .black: .black
-    case .red: .red
-    case .green: .green
-    case .yellow: .yellow
-    case .blue: .blue
-    case .magenta: .purple
-    case .cyan: .cyan
-    case .white: .white
+    case .black: GnomadPalette.black
+    case .red: GnomadPalette.danger
+    case .green: GnomadPalette.success
+    case .yellow: GnomadThemeStore.shared.current.warning
+    case .blue: GnomadThemeStore.shared.current.info
+    case .magenta: GnomadPalette.secondary
+    case .cyan: GnomadPalette.primary
+    case .white: GnomadPalette.text
     }
   }
 }
