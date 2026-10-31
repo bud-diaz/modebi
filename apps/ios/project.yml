@@ -11,7 +11,7 @@ settings:
     DEVELOPMENT_TEAM: "6PA43G2WVX"
     PRODUCT_BUNDLE_IDENTIFIER: systems.paperweight.gnomad
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "3"
 configs:
   Debug: debug
   Release: release
@@ -121,6 +121,15 @@ targets:
           - WebKit
           - -framework
           - GameController
+    postbuildScripts:
+      - name: "Embed crypto.framework privacy manifest"
+        script: |
+          set -euo pipefail
+          FRAMEWORK="${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/crypto.framework"
+          if [ -d "$FRAMEWORK" ]; then
+            cp "${SRCROOT}/Gnomad/ThirdPartyPrivacyManifests/crypto.xcprivacy" "$FRAMEWORK/PrivacyInfo.xcprivacy"
+          fi
+        basedOnDependencyAnalysis: false
     scheme:
       testTargets:
         - GnomadTests
