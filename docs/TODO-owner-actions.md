@@ -8,9 +8,10 @@ If you ever open-source the repo, also see `docs/2026-10-21-open-source-scrub-pl
 - [ ] **Build the iOS app on a Mac.** The "Allow connecting outside LAN/VPN" toggle (`HostSetupView.swift`), the Acknowledgements screen (`AcknowledgementsView.swift`, `SetupScreen.swift`) and the new `HostScopeTests` cases were written without a Swift toolchain and have not been compiled or run. Run `swift test` in `apps/ios/GnomadCore` and do a device build.
 - [ ] **Try the override on a device.** Add a machine with a public DNS name: it should be refused by default, and connect once the toggle is on. Confirm a machine saved before this change still loads with the toggle off.
 - [ ] **Finish `THIRD-PARTY-NOTICES.md`.**
-  - Replace the Rust crate table with `cargo about` output that embeds full license and copyright texts (MIT/Apache-2.0/BSD require them).
-  - From the pinned FreeRDP iOS build, confirm the exact OpenSSL version and every other linked library (zlib, cJSON, etc.) and add each one's license text.
-  - Update the text in `AcknowledgementsView.swift` to match.
+  - [x] Replace the Rust crate table with `cargo about` output that embeds full license and copyright texts (MIT/Apache-2.0/BSD require them) -- done 2026-11-02: `THIRD-PARTY-LICENSES-RUST.md` (374 crates, full texts), regenerate via `scripts/gen_rust_third_party_licenses.py`.
+  - [x] Confirm OpenSSL version (4.0.1) and that cJSON/Opus/libpng/libwebp/libjpeg/uriparser/FFmpeg/OpenH264 are NOT linked (all `WITH_*=OFF` in the pinned CMake configure) -- done 2026-11-02.
+  - [ ] zlib is still unconfirmed (vendored vs. system) -- needs the Mac FreeRDP checkout's CMake cache/log, not resolvable from this repo alone.
+  - [ ] Update the text in `AcknowledgementsView.swift` to match.
 - [ ] **Legal review of `LICENSE`** (Paperweight Systems LLC proprietary terms). Also decide whether the `.deb` on your site needs its own EULA/terms page.
 - [x] **App Store privacy policy link** -- resolved (2026-10-30): `https://paperweighthq.com/gnomad/privacy` is already live and accurate; used directly in `docs/app-store-listing.md`'s App Store Connect submission fields.
 - [ ] **Post the `.deb` limits on https://paperweighthq.com/gnomad.** Copy the "Host package requirements and limits" section from `README.md` (amd64 only, Ubuntu/GNOME on Wayland, port 8765, one active desktop user, keep RDP on LAN/VPN).
