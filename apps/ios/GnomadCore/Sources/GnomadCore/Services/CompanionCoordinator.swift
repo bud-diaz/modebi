@@ -31,10 +31,25 @@ public final class CompanionCoordinator {
     for profile: HostProfile, phone: Bool, attempts: Int = 10,
     delay: PollDelay = { _ in try? await Task.sleep(for: .milliseconds(400)) }
   ) async -> Bool {
-    guard capabilities?.displayMode == "supported",
+    await prepareDisplay(for: profile, mode: phone ? .phone : .mirror, attempts: attempts, delay: delay)
+  }
+
+  /// Requests `mode` and waits until the host reports it. `.rotate` needs
+  /// the host's `displayRotate` capability; `.phone`/`.mirror` need GNOME
+  /// Remote Desktop's `displayMode`. Returns true only for a confirmed
+  /// `.phone` or `.rotate`.
+  @discardableResult
+  public func prepareDisplay(
+    for profile: HostProfile, mode requested: DisplayMode, attempts: Int = 10,
+    delay: PollDelay = { _ in try? await Task.sleep(for: .milliseconds(400)) }
+  ) async -> Bool {
+    let supported = requested == .rotate
+      ? capabilities?.displayRotate == "supported"
+      : capabilities?.displayMode == "supported"
+    guard supported,
           let baseURL = profile.companionBaseURL,
           let token = try? tokenStore.readToken(for: profile.id) else { return false }
-    let requested: DisplayMode = phone ? .phone : .mirror
+    let changesHost = requested != .mirror
     do {
       _ = try await client.setDisplayMode(baseURL: baseURL, token: token, mode: requested)
       for index in 0..<max(1, attempts) {
@@ -46,8 +61,8 @@ public final class CompanionCoordinator {
         // "has `mode` caught up to what we asked for."
         if result.status == "unsupported" { break }
         if result.mode == requested {
-          activePhoneHost = phone ? profile.id : nil
-          return phone
+          activePhoneHost = changesHost ? profile.id : nil
+          return changesHost
         }
       }
     } catch {
@@ -56,7 +71,7 @@ public final class CompanionCoordinator {
     }
     // A POST may have switched GRD even though readiness failed. Best-effort
     // restore before falling back to the regular mirrored connection.
-    if phone { _ = try? await client.setDisplayMode(baseURL: baseURL, token: token, mode: .mirror) }
+    if changesHost { _ = try? await client.setDisplayMode(baseURL: baseURL, token: token, mode: .mirror) }
     activePhoneHost = nil
     return false
   }
@@ -85,10 +100,14 @@ public final class CompanionCoordinator {
     /// session continues as the ordinary primary-size desktop.
     case nativeFallback(message: String)
     case linuxPhoneDisplay
+    /// The Linux host rotated its single primary monitor to portrait; GNOME
+    /// Remote Desktop keeps mirroring it at the monitor's own size.
+    case linuxRotatedPrimary
     case windowsPrimaryMirror(sourceWidth: Int, sourceHeight: Int, streamWidth: Int, streamHeight: Int)
   }
 
   public static let nativeFallbackMessage = "Not-Desk mirror unavailable; connecting at primary size."
+  public static let rotateFallbackMessage = "Couldn't rotate the monitor; connecting at primary size."
 
   /// Platform-aware replacement for `prepareDisplay(for:phone:)` when the
   /// caller wants Not-Desk specifically: a Linux host keeps using GNOME
@@ -100,7 +119,8 @@ public final class CompanionCoordinator {
   /// connection, never a precondition for one.
   @discardableResult
   public func prepareNotDesk(
-    for profile: HostProfile, requestedSize: (width: Int, height: Int)
+    for profile: HostProfile, requestedSize: (width: Int, height: Int),
+    method: NotDeskMethod = .defaultMethod
   ) async -> NotDeskPreparation {
     // A freshly paired/refreshed host declares its own platform. The saved
     // profile is only a bootstrap hint for old hosts before capability data is
@@ -109,6 +129,13 @@ public final class CompanionCoordinator {
     case .windows:
       return await prepareWindowsPrimaryMirror(for: profile, requestedSize: requestedSize)
     case .linux:
+      if method == .rotatePrimary {
+        // Never silently swap to extend: the user chose to rotate.
+        let rotated = await prepareDisplay(for: profile, mode: .rotate)
+        if rotated { return .linuxRotatedPrimary }
+        _ = await prepareDisplay(for: profile, mode: .mirror)
+        return .nativeFallback(message: Self.rotateFallbackMessage)
+      }
       let ready = await prepareDisplay(for: profile, phone: true)
       return ready ? .linuxPhoneDisplay : .nativeFallback(message: Self.nativeFallbackMessage)
     }

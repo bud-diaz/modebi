@@ -65,7 +65,7 @@ mod tests {
     }
 }
 
-fn has_rdp_client(connections: &str) -> bool {
+pub(crate) fn has_rdp_client(connections: &str) -> bool {
     connections.lines().any(|line| {
         line.split_whitespace()
             .nth(2)
