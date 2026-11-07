@@ -246,6 +246,59 @@ struct CompanionCoordinatorTests {
     #expect(client.requestedDisplayModes == [.phone])
   }
 
+  @Test func olderProfileDecodesNotDeskMethodAsExtend() throws {
+    let data = Data(#"{"id":"00000000-0000-0000-0000-000000000001","displayName":"Ubuntu","host":"potna.local","rdpPort":3389,"username":"bud","security":0,"phoneDisplayEnabled":true}"#.utf8)
+    let profile = try JSONDecoder().decode(HostProfile.self, from: data)
+    #expect(profile.notDeskMethod == nil)
+    #expect((profile.notDeskMethod ?? .defaultMethod) == .extend)
+    var rotated = profile
+    rotated.notDeskMethod = .rotatePrimary
+    let roundTrip = try JSONDecoder().decode(HostProfile.self, from: JSONEncoder().encode(rotated))
+    #expect(roundTrip.notDeskMethod == .rotatePrimary)
+  }
+
+  @Test func capabilitiesDecodeDisplayRotateAndDefaultItForOlderHosts() throws {
+    let old = Data(#"{"appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported","displayMode":"supported"}"#.utf8)
+    #expect(try JSONDecoder().decode(CapabilitiesResponse.self, from: old).displayRotate == "unsupported")
+    let new = Data(#"{"appDiscovery":true,"appLaunch":"supported","files":"read_only","terminal":"supported","sessionControl":"unsupported","displayMode":"supported","displayRotate":"supported"}"#.utf8)
+    #expect(try JSONDecoder().decode(CapabilitiesResponse.self, from: new).displayRotate == "supported")
+    #expect(String(decoding: try JSONEncoder().encode(DisplayModeRequest(mode: .rotate)), as: UTF8.self) == #"{"mode":"rotate"}"#)
+  }
+
+  @Test func rotateMethodPostsRotateAndEndRestoresMirror() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(
+      appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported",
+      sessionControl: "unsupported", displayMode: "supported", displayRotate: "supported"
+    ))
+    await coordinator.refreshApps(for: profile)
+    client.displayModePollResults = [DisplayModeResponse(status: "supported", mode: .rotate)]
+
+    let result = await coordinator.prepareNotDesk(for: profile, requestedSize: (720, 1560), method: .rotatePrimary)
+
+    #expect(result == .linuxRotatedPrimary)
+    #expect(client.requestedDisplayModes == [.rotate])
+    await coordinator.endDisplay(for: profile)
+    #expect(client.requestedDisplayModes == [.rotate, .mirror])
+  }
+
+  @Test func rotateMethodOnHostWithoutRotateFallsBackToNativeNotExtend() async {
+    let client = FakeGnomadBridgeClient()
+    let coordinator = makeCoordinator(client: client)
+    await coordinator.pair(code: "ABCDE-12345", host: profile)
+    client.capabilitiesResult = .success(CapabilitiesResponse(appDiscovery: true, appLaunch: "supported", files: "read_only", terminal: "supported", sessionControl: "unsupported", displayMode: "supported"))
+    await coordinator.refreshApps(for: profile)
+    client.displayModeResult = .success(DisplayModeResponse(status: "supported", mode: .mirror))
+
+    let result = await coordinator.prepareNotDesk(for: profile, requestedSize: (720, 1560), method: .rotatePrimary)
+
+    #expect(result == .nativeFallback(message: CompanionCoordinator.rotateFallbackMessage))
+    #expect(!client.requestedDisplayModes.contains(.rotate))
+    #expect(!client.requestedDisplayModes.contains(.phone))
+  }
+
   @Test func windowsHostWithoutDesktopServerSupportFallsBackToNativeWithoutPosting() async {
     let client = FakeGnomadBridgeClient()
     let coordinator = makeCoordinator(client: client)

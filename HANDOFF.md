@@ -12,6 +12,46 @@ Apple rejected the actual App Store submission (Build 2) with ITMS-91061: the em
 
 **Not yet done, and this is the actual blocker on everything else in this file:** this fix has never been built. It landed from a session with no Mac/Xcode access (same constraint noted throughout this file for native-bridge changes) -- there's no way to compile the real Xcode target or confirm the postbuild script actually fires and produces a signable `.ipa` from this box. Needs: a Mac build via the official `apps/ios/project.yml`/`xcodegen`/`xcodebuild` path (not the Linux-cross `xtool` path, which doesn't carry `postbuildScripts` or produce an App-Store-signed archive), confirmation the manifest lands inside the shipped `crypto.framework`, then upload Build 3 to App Store Connect and resubmit.
 
+### 2026-11-07 — IMPLEMENTED, NOT YET VERIFIED LIVE: Not-Desk "Extend vs Rotate · this monitor" choice
+
+**Branch / commit:** `claude/gnomad-not-desk-orientation-fhgz2y`, `bd86b53` ("feat: let Not-Desk rotate the primary monitor instead of extending"). No PR opened yet.
+
+**How this came up:** Bud asked why Not-Desk extends (GNOME Remote Desktop `extend`, a separate virtual display) instead of rotating the primary display, noting that display settings *can* be changed and applied mid-RDP-session. Answer: it is not a technical limit. It was a deliberate safety choice after the 2026-10-19 hand-built Mutter `ApplyMonitorsConfig` call crashed GNOME Shell (signal 11) and dropped Bud's session to GDM (see the 2026-10-19 "Parked" entry below and `docs/phone-display-geometry-investigation.md`). A rotated physical monitor also doesn't undo itself if the phone drops or gnomadd crashes, whereas the extended display disappears by itself on disconnect. GNOME Settings works mid-session because it builds a complete, validated layout and has its own "Keep changes?" auto-revert. Bud then asked for the method to be a user choice when enabling Not-Desk.
+
+**What was built:**
+
+- **Host** -- `host/gnomadd/src/rotate.rs` (`RotateService`, `RotateBackend`, `GdctlRotateBackend`; Windows stub `rotate_windows.rs` always reports unsupported):
+  - `/v1/display/mode` accepts `{"mode":"rotate"}` (existing `phone`/`mirror` unchanged). `GET` reports `mode: "rotate"` while GNOMAD owns a rotation. `/v1/capabilities` adds `displayRotate: supported|unsupported`.
+  - Rotate keeps GRD in `mirror-primary` (it switches a GNOMAD-owned `extend` back first) and changes **only** the primary monitor's transform to 90°. Every other field is restated from a fresh probe read. It reuses `geometry.rs`'s `gdctl_args`/`transform_name` (now `pub(crate)`).
+  - Order of operations: probe, then `gdctl set --verify`, then durably write `$XDG_STATE_HOME/gnomad/rotate-restore.json` (full pre-rotation layout, private perms, fsync), then `gdctl set`. It never uses `--persistent` and never retries. If the apply is rejected, the record is deleted (nothing to undo).
+  - **Refuses with no `gdctl` call** for: multi-monitor layouts (rotating one changes its logical size and would overlap neighbours; recomputing positions is exactly the hand-built guessing that crashed Mutter), an already-rotated primary, no or multiple primaries, a connected RDP client, or a failed probe.
+  - **Restore paths:** a `mirror` or `phone` request; gnomadd start-up (`AppState::new_rotate`, alongside the existing display recovery); and a watchdog (5 s poll) that restores once no RDP client has been connected for 60 s, counted from the rotation or from the last time a client was seen. Restore is skipped, and the record dropped, if the primary's transform is no longer the one GNOMAD applied (the user changed it) or the connector vanished.
+  - Every step is appended to `geometry-apply.log` (readable after a GDM ejection, same as `geometry.rs`).
+  - `GNOMAD_PRIMARY_ROTATE`: unset/`apply` = on; `verify-only` = dry-run only (`503 rotate_verify_only`); anything else = off (capability unsupported). Documented in `host/packaging/debian/gnomad.env`.
+  - New HTTP errors: `409 rotate_refused`, `409 display_extend_active`, `409 display_client_connected`, `503 rotate_unsupported`/`rotate_verify_only`, `500 rotate_failed`. All are in `shared/api/gnomad-openapi.yaml`.
+- **iOS:**
+  - `GnomadCore/Models/NotDeskMethod.swift` (`.extend` default, `.rotatePrimary`), saved per host as optional `HostProfile.notDeskMethod`, so old profiles decode as extend.
+  - `DisplayMode.rotate`, and `CapabilitiesResponse.displayRotate` (defaults to `"unsupported"` for older hosts).
+  - `CompanionCoordinator.prepareDisplay(for:mode:)` generalizes the old `phone: Bool` version, which is kept as a wrapper. `prepareNotDesk(..., method:)` returns the new `.linuxRotatedPrimary`. A failed rotate falls back to a native connection with "Couldn't rotate the monitor; connecting at primary size." and **never silently switches to extend**.
+  - `GnomadAppState`: `notDeskRotateAvailable`, `notDeskMethod` (a saved rotate reads as extend whenever the host can't rotate), and `setNotDeskMethod`. Rotate requests no portrait frame size; GRD streams the rotated monitor at its own size.
+  - `SetupScreen`: an "Extend · own display / Rotate · this monitor" segmented picker plus an explanation, shown only when the host supports rotate. The portrait-shape preset picker is hidden while Rotate is selected, and the Linux toggle subtitle follows the chosen method.
+  - `ConnectingScreen` discloses "Your PC's monitor is rotated to portrait for this session."
+- **Docs:** `docs/phone-display-geometry-investigation.md` has a 2026-11-07 update section with the safety design and the live-test gates.
+
+**Verified offline (this session, Linux):** `cargo test --workspace` all green (13 new integration tests in `host/gnomadd/tests/rotate.rs` covering verify-then-apply, verify failure, apply rejection, verify-only, off, refusals, a user-changed rotation being kept, start-up recovery, the watchdog idle restore, a corrupt record, and the HTTP rotate/mirror/phone/409 flows; plus 3 unit tests in `rotate.rs`); `cargo fmt --check` clean; `cargo clippy -p gnomadd --all-targets` clean; `pytest scripts/tests` 44/44; `validate_structure.py` clean; OpenAPI parses.
+
+**NOT verified -- do these before installing anything:**
+1. **Swift was never compiled or tested.** There was no Swift toolchain in the session, and the download was blocked by the proxy. Run `swift test` in `apps/ios/GnomadCore` (4 new `CompanionCoordinatorTests`: old-profile decode, `displayRotate` decode and `rotate` encoding, rotate posts then `endDisplay` sends mirror, rotate on an unsupported host falls back natively without posting `phone`/`rotate`), then the iOS cross-build per `scripts/linux-cross/README.md`.
+2. **The Windows target was never compiled locally.** Rely on `host-windows.yml` CI. The stub `rotate_windows.rs` mirrors the Unix API (`support`, `is_active`, `rotate`, `restore`, `recover`, `RotateError::http_parts`).
+3. **No live test at all.** Gated order, with Bud at potna and a local recovery path agreed (physical keyboard/screen usable, no unsaved work):
+   - Rebuild/reinstall the `.deb`, set `GNOMAD_PRIMARY_ROTATE=verify-only`, pick Rotate in the app, connect. Expect a fallback message and a `rotate verify ok` line in `geometry-apply.log`, with **no** visible change.
+   - Then unset it (apply). Record `/usr/bin/python3 /usr/bin/gdctl show` and `scripts/ubuntu/probe-display-topology.py` before, during, and after. Confirm HDMI-2 mode, scale, transform, and primary are identical to the baseline after End.
+   - Force-quit the app mid-session: the monitor should restore about 60 s later.
+   - Restart gnomadd while rotated with no client connected: it should restore at start-up.
+   - **Open question:** what framebuffer GRD actually streams after the rotation (expected about 2160×3840 at the monitor's scale), and whether the iOS session view adopts the resize cleanly. Unverified.
+
+**Design choices worth revisiting if Bud wants:** rotation is fixed at 90° (Portrait Right was the 2026-10-19 ask; a 270° option would be a small enum addition), single-monitor only, and on by default once a host advertises it (the env var is the host-side kill switch).
+
 ### 2026-10-30 — iOS Terminal/Machines redesign + on-device bug fixes: BUILT, partially installed -- Bud is aiming for a screen-recording + App Store submission once this and the Not-Desk entry below are both verified clean
 
 **Two commits, both offline-verified, only the first is actually on Bud's phone right now:**
@@ -1207,7 +1247,7 @@ user, is executing the target inode) and restarting Bud's instance.
 Verified post-fix via direct `curl`: `displayMode: "supported"` now present.
 
 **Parked, not implemented: exact resolution/orientation for phone-display
-mode.** Bud wants phone-display mode to mirror the primary monitor (not use
+mode.** *(Rotation part superseded 2026-11-07: opt-in "Rotate · this monitor" via `gdctl`, see the top entry.)* Bud wants phone-display mode to mirror the primary monitor (not use
 GRD's separate `extend` virtual output -- the Ubuntu dock doesn't render on
 `extend`) at a fixed Portrait Right / 3840x2160 / 30Hz / 375% config,
 applied on connect and reverted on disconnect. Live-tested the mechanism

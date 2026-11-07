@@ -52,6 +52,9 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   public var terminal: String
   public var sessionControl: String
   public var displayMode: String
+  /// Whether Not-Desk may rotate the host's primary monitor instead of
+  /// extending. Absent on older hosts, so it defaults to "unsupported".
+  public var displayRotate: String
   public var desktopServer: String
   public var platform: HostPlatform
   /// Live, not a capability: whether the secure desktop (UAC consent
@@ -62,8 +65,8 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   public var secureDesktopActive: Bool
 
   private enum CodingKeys: String, CodingKey {
-    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode, desktopServer, platform,
-      secureDesktopActive
+    case appDiscovery, appLaunch, files, terminal, sessionControl, displayMode, displayRotate, desktopServer,
+      platform, secureDesktopActive
   }
 
   public init(from decoder: Decoder) throws {
@@ -74,6 +77,7 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
     terminal = try values.decode(String.self, forKey: .terminal)
     sessionControl = try values.decode(String.self, forKey: .sessionControl)
     displayMode = try values.decodeIfPresent(String.self, forKey: .displayMode) ?? "unsupported"
+    displayRotate = try values.decodeIfPresent(String.self, forKey: .displayRotate) ?? "unsupported"
     desktopServer = try values.decodeIfPresent(String.self, forKey: .desktopServer) ?? "unsupported"
     platform = try values.decodeIfPresent(HostPlatform.self, forKey: .platform) ?? .linux
     secureDesktopActive = try values.decodeIfPresent(Bool.self, forKey: .secureDesktopActive) ?? false
@@ -82,9 +86,10 @@ public struct CapabilitiesResponse: Codable, Equatable, Sendable {
   public init(
     appDiscovery: Bool, appLaunch: String, files: String, terminal: String, sessionControl: String,
     displayMode: String = "unsupported", desktopServer: String = "unsupported", platform: HostPlatform = .linux,
-    secureDesktopActive: Bool = false
+    secureDesktopActive: Bool = false, displayRotate: String = "unsupported"
   ) {
     self.displayMode = displayMode
+    self.displayRotate = displayRotate
     self.desktopServer = desktopServer
     self.platform = platform
     self.secureDesktopActive = secureDesktopActive
@@ -146,6 +151,8 @@ public struct DesktopSessionResponse: Codable, Equatable, Sendable {
 
 public enum DisplayMode: String, Codable, Sendable {
   case phone, mirror
+  /// The host's single primary monitor is temporarily rotated to portrait.
+  case rotate
 }
 
 public struct DisplayModeRequest: Codable, Equatable, Sendable {

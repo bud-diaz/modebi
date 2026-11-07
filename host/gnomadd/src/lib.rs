@@ -17,6 +17,11 @@ pub mod geometry;
 pub mod launch;
 pub mod pairing;
 pub mod platform;
+#[cfg(unix)]
+pub mod rotate;
+#[cfg(windows)]
+#[path = "rotate_windows.rs"]
+pub mod rotate;
 pub mod session;
 pub mod terminal;
 
@@ -40,6 +45,7 @@ use launch::GtkLaunchBackend;
 use launch::ShellLaunchBackend;
 use launch::{LaunchBackend, LaunchError, LaunchService};
 use pairing::{PairingExchangeError, PairingManager};
+use rotate::{RotateError, RotateService};
 use serde::{Deserialize, Serialize};
 use session::SessionControlSupport;
 use std::{path::PathBuf, sync::Arc};
@@ -56,6 +62,7 @@ pub struct AppState {
     session_control: SessionControlSupport,
     display: Arc<DisplayService>,
     geometry: Arc<GeometryService>,
+    rotate: Arc<RotateService>,
     desktop_server: Arc<DesktopServerService>,
 }
 
@@ -79,6 +86,7 @@ impl AppState {
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
             geometry: Self::new_geometry(),
+            rotate: Self::new_rotate(),
             desktop_server: Self::new_desktop_server(),
         })
     }
@@ -99,6 +107,7 @@ impl AppState {
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
             geometry: Self::new_geometry(),
+            rotate: Self::new_rotate(),
             desktop_server: Self::new_desktop_server(),
         })
     }
@@ -119,6 +128,7 @@ impl AppState {
             session_control: SessionControlSupport::detect(),
             display: Self::new_display(),
             geometry: Self::new_geometry(),
+            rotate: Self::new_rotate(),
             desktop_server: Self::new_desktop_server(),
         }
     }
@@ -160,6 +170,23 @@ impl AppState {
         Arc::new(GeometryService::detect())
     }
 
+    /// Like `new_display`: a rotation left behind by a crash is put back as
+    /// soon as no RDP client is connected.
+    fn new_rotate() -> Arc<RotateService> {
+        let service = Arc::new(RotateService::detect());
+        if service.is_active() {
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                let recovery = Arc::clone(&service);
+                runtime.spawn(async move {
+                    if let Err(error) = recovery.recover().await {
+                        tracing::warn!(%error, "primary rotation crash recovery deferred");
+                    }
+                });
+            }
+        }
+        service
+    }
+
     /// Override the host display service for an isolated test/backend.
     pub fn set_display_service(&mut self, display: Arc<DisplayService>) {
         self.display = display;
@@ -168,6 +195,11 @@ impl AppState {
     /// Override the host geometry service for an isolated test/backend.
     pub fn set_geometry_service(&mut self, geometry: Arc<GeometryService>) {
         self.geometry = geometry;
+    }
+
+    /// Override the primary-rotation service for an isolated test/backend.
+    pub fn set_rotate_service(&mut self, rotate: Arc<RotateService>) {
+        self.rotate = rotate;
     }
 }
 
@@ -215,6 +247,9 @@ struct CapabilitiesResponse {
     terminal: &'static str,
     session_control: &'static str,
     display_mode: &'static str,
+    /// Whether Not-Desk can rotate the physical primary monitor instead of
+    /// adding a virtual one (Linux, `gdctl` present, not disabled).
+    display_rotate: &'static str,
     /// Live, not a capability: whether the secure desktop (UAC consent
     /// prompt, Win+L lock screen) is currently blocking capture on the
     /// active desktop-server connection, if any. Always `false` on Linux
@@ -354,6 +389,7 @@ async fn capabilities(
         terminal: state.terminal.support().status(),
         session_control: state.session_control.status(),
         display_mode: state.display.status().await.status,
+        display_rotate: state.rotate.support().await.status(),
         secure_desktop_active: state.desktop_server.secure_desktop_active().await,
     }))
 }
@@ -403,6 +439,7 @@ struct DisplayModeRequest {
 enum RequestedDisplayMode {
     Phone,
     Mirror,
+    Rotate,
 }
 
 async fn prepare_desktop_session(
@@ -490,7 +527,19 @@ async fn get_display_mode(
     require_bearer(&headers, &state.pairing)
         .await
         .map_err(DisplayHttpError::Auth)?;
-    Ok(Json(state.display.status().await))
+    Ok(Json(display_status(&state).await))
+}
+
+/// GRD's status, except that a GNOMAD-owned primary rotation reports `rotate`.
+async fn display_status(state: &AppState) -> DisplayStatus {
+    if state.rotate.is_active() {
+        return DisplayStatus {
+            status: "supported",
+            mode: "rotate",
+            reason: None,
+        };
+    }
+    state.display.status().await
 }
 
 async fn set_display_mode(
@@ -504,8 +553,43 @@ async fn set_display_mode(
     let request: DisplayModeRequest =
         serde_json::from_slice(&body).map_err(|_| DisplayHttpError::InvalidRequest)?;
     let result = match request.mode {
-        RequestedDisplayMode::Phone => state.display.enable_phone_mode().await,
-        RequestedDisplayMode::Mirror => state.display.restore().await,
+        RequestedDisplayMode::Phone => {
+            // Extend and rotate are exclusive: put the monitor back first.
+            state
+                .rotate
+                .restore()
+                .await
+                .map_err(DisplayHttpError::Rotate)?;
+            state.display.enable_phone_mode().await
+        }
+        RequestedDisplayMode::Mirror => {
+            state
+                .rotate
+                .restore()
+                .await
+                .map_err(DisplayHttpError::Rotate)?;
+            state.display.restore().await
+        }
+        RequestedDisplayMode::Rotate => {
+            // Rotation only makes sense while GRD mirrors the primary.
+            let grd = state.display.status().await;
+            if grd.status == "supported" && grd.mode == "phone" {
+                state
+                    .display
+                    .restore()
+                    .await
+                    .map_err(DisplayHttpError::Display)?;
+                if state.display.status().await.mode == "phone" {
+                    return Err(DisplayHttpError::ExtendActive);
+                }
+            }
+            state
+                .rotate
+                .rotate()
+                .await
+                .map_err(DisplayHttpError::Rotate)?;
+            return Ok(Json(display_status(&state).await));
+        }
     };
     if matches!(request.mode, RequestedDisplayMode::Phone) && result.is_ok() {
         let geometry = Arc::clone(&state.geometry);
@@ -520,6 +604,8 @@ enum DisplayHttpError {
     Auth(auth::AuthError),
     InvalidRequest,
     Display(DisplayError),
+    Rotate(RotateError),
+    ExtendActive,
 }
 impl IntoResponse for DisplayHttpError {
     fn into_response(self) -> Response {
@@ -529,10 +615,30 @@ impl IntoResponse for DisplayHttpError {
                 StatusCode::BAD_REQUEST,
                 Json(ErrorResponse {
                     error: "invalid_display_mode",
-                    message: "Expected mode phone or mirror.",
+                    message: "Expected mode phone, mirror, or rotate.",
                 }),
             )
                 .into_response(),
+            Self::ExtendActive => (
+                StatusCode::CONFLICT,
+                Json(ErrorResponse {
+                    error: "display_extend_active",
+                    message: "GNOME Remote Desktop is set to extend; rotate needs mirror mode.",
+                }),
+            )
+                .into_response(),
+            Self::Rotate(error) => {
+                let (status, error_code, message) = error.http_parts();
+                tracing::warn!(%error, "primary rotation failed");
+                (
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    Json(ErrorResponse {
+                        error: error_code,
+                        message,
+                    }),
+                )
+                    .into_response()
+            }
             Self::Display(error) => {
                 let (status, code, message) = match &error {
                     DisplayError::Unsupported(_) => (

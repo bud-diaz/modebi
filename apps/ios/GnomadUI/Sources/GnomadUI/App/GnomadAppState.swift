@@ -132,6 +132,31 @@ public final class GnomadAppState {
     hostProfile = profile
   }
 
+  /// Whether the paired host can rotate its primary monitor for Not-Desk
+  /// (Linux only; the host decides from its own `gdctl`/display setup).
+  public var notDeskRotateAvailable: Bool {
+    guard phoneDisplayAvailable else { return false }
+    let platform = companionCoordinator.capabilities?.platform ?? hostProfile?.hostPlatform ?? .linux
+    return platform == .linux && companionCoordinator.capabilities?.displayRotate == "supported"
+  }
+
+  /// The active host's Not-Desk method. A saved `.rotatePrimary` reads as
+  /// `.extend` whenever the host can't rotate right now.
+  public var notDeskMethod: NotDeskMethod {
+    let saved = hostProfile?.notDeskMethod ?? .defaultMethod
+    return saved == .rotatePrimary && !notDeskRotateAvailable ? .extend : saved
+  }
+
+  /// Persists `method` for the active host. Takes effect on the next
+  /// Not-Desk session.
+  public func setNotDeskMethod(_ method: NotDeskMethod) throws {
+    guard phoneDisplayAvailable, var profile = hostProfile else { return }
+    guard method != .rotatePrimary || notDeskRotateAvailable else { return }
+    profile.notDeskMethod = method
+    try persist(updating: profile, asActive: true)
+    hostProfile = profile
+  }
+
   /// The actual Not-Desk request size for the active host right now --
   /// resolves `.fillScreen` against the live on-device viewport, same as a
   /// real connect would. Setup's preview label reads this, not
@@ -188,7 +213,9 @@ public final class GnomadAppState {
       for: hostProfile, connectingHost: profile.host,
       liveViewerPixelSize: GnomadViewportMetrics.currentViewerPixelSize()
     )
-    let result = await companionCoordinator.prepareNotDesk(for: hostProfile, requestedSize: size)
+    let result = await companionCoordinator.prepareNotDesk(
+      for: hostProfile, requestedSize: size, method: notDeskMethod
+    )
     notDeskPreparation = result
     return result
   }
@@ -199,6 +226,10 @@ public final class GnomadAppState {
     var target = profile
     switch phone {
     case .native, .nativeFallback:
+      break
+    case .linuxRotatedPrimary:
+      // GNOME Remote Desktop streams the rotated monitor at its own size;
+      // the existing resize handling adopts whatever the host sends.
       break
     case .linuxPhoneDisplay:
       let size = NotDeskPortraitPreset.notDeskRequestSize(
@@ -310,6 +341,7 @@ public final class GnomadAppState {
       // Cancelled mid-adapt: put the host display back the way it was.
       if case .linuxPhoneDisplay = phone { await companionCoordinator.endDisplay(for: profile) }
       if case .windowsPrimaryMirror = phone { await companionCoordinator.endDisplay(for: profile) }
+      if case .linuxRotatedPrimary = phone { await companionCoordinator.endDisplay(for: profile) }
       return
     }
 

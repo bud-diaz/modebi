@@ -57,6 +57,8 @@ struct ConnectingScreen: View {
       return "Primary \(sourceWidth) × \(sourceHeight) → phone stream \(streamWidth) × \(streamHeight)"
     case .nativeFallback(let message):
       return message
+    case .linuxRotatedPrimary:
+      return "Your PC's monitor is rotated to portrait for this session."
     case .native, .linuxPhoneDisplay:
       return nil
     }

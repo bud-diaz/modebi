@@ -27,6 +27,9 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   /// `notDeskPortraitPreset ?? .defaultPreset`. Independent of
   /// `preferredWidth`/`preferredHeight`, which stay ordinary Desktop RDP's.
   public var notDeskPortraitPreset: NotDeskPortraitPreset?
+  /// Extend (virtual display) or rotate the primary monitor. Optional so
+  /// profiles saved by older versions decode as `.extend`.
+  public var notDeskMethod: NotDeskMethod?
 
   public init(
     id: UUID = UUID(),
@@ -42,7 +45,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     preferredHeight: Int? = nil,
     phoneDisplayEnabled: Bool? = nil,
     allowNonLocalHost: Bool? = nil,
-    notDeskPortraitPreset: NotDeskPortraitPreset? = nil
+    notDeskPortraitPreset: NotDeskPortraitPreset? = nil,
+    notDeskMethod: NotDeskMethod? = nil
   ) {
     self.id = id
     self.displayName = displayName
@@ -58,6 +62,7 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.phoneDisplayEnabled = phoneDisplayEnabled
     self.allowNonLocalHost = allowNonLocalHost
     self.notDeskPortraitPreset = notDeskPortraitPreset
+    self.notDeskMethod = notDeskMethod
   }
 }
 
