@@ -22,9 +22,9 @@ pub const PHONE_WIDTH: u32 = 3840;
 pub const PHONE_HEIGHT: u32 = 2160;
 pub const PHONE_SCALE: f64 = 3.75;
 
-const DEFAULT_PROBE_SCRIPT: &str = "/usr/share/gnomad/probe-display-topology.py";
-const PYTHON: &str = "/usr/bin/python3";
-const GDCTL: &str = "/usr/bin/gdctl";
+pub(crate) const DEFAULT_PROBE_SCRIPT: &str = "/usr/share/gnomad/probe-display-topology.py";
+pub(crate) const PYTHON: &str = "/usr/bin/python3";
+pub(crate) const GDCTL: &str = "/usr/bin/gdctl";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GeometryMode {
@@ -117,7 +117,7 @@ pub enum GeometryOutcome {
 /// `Transform.enum_names()` table -- its string choices are NOT listed in
 /// numeric order (`flipped-270`=6, `flipped-180`=7, swapped from what a
 /// naive reading of `gdctl set --help`'s choices list would suggest).
-fn transform_name(transform: u32) -> Result<&'static str, String> {
+pub(crate) fn transform_name(transform: u32) -> Result<&'static str, String> {
     match transform {
         0 => Ok("normal"),
         1 => Ok("90"),
@@ -180,7 +180,7 @@ fn build_requests(
 /// name) from already-resolved requests -- shared by the real backend (so
 /// what's logged can never drift from what's actually run) and by its own
 /// unit test.
-fn gdctl_args(requests: &[LogicalMonitorRequest], verify_only: bool) -> Vec<String> {
+pub(crate) fn gdctl_args(requests: &[LogicalMonitorRequest], verify_only: bool) -> Vec<String> {
     let mut args: Vec<String> = vec!["set".into()];
     if verify_only {
         args.push("--verify".into());

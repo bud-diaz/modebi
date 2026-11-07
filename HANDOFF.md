@@ -1,5 +1,14 @@
 # Modebi Handoff
 
+### 2026-11-07 — IMPLEMENTED, NOT YET VERIFIED LIVE: Not-Desk "Extend vs Rotate · this monitor" choice
+
+Bud asked why Not-Desk extends instead of rotating the primary display (it is possible to change display settings mid-RDP-session). Answer: a deliberate safety choice after the 2026-10-19 hand-built `ApplyMonitorsConfig` call crashed GNOME Shell, not a technical limit. Bud then asked for the choice to be offered when enabling Not-Desk.
+
+- **Host:** new `host/gnomadd/src/rotate.rs` (`RotateService`, `RotateBackend`; Windows stub `rotate_windows.rs`). `/v1/display/mode` accepts `rotate`; status reports `mode: rotate` while GNOMAD owns a rotation; capabilities add `displayRotate`. Safety design and gates: `docs/phone-display-geometry-investigation.md` (2026-11-07 update). Kill switch `GNOMAD_PRIMARY_ROTATE` (`host/packaging/debian/gnomad.env`).
+- **iOS:** `NotDeskMethod` (`.extend` default / `.rotatePrimary`) saved per host on `HostProfile.notDeskMethod`; Setup shows an "Extend · own display / Rotate · this monitor" picker only when the host reports `displayRotate == "supported"`; `CompanionCoordinator.prepareNotDesk(method:)` posts `rotate` and returns `.linuxRotatedPrimary`, falling back to a native connection (never silently to extend).
+- **Verified offline:** `cargo test --workspace` (13 new tests in `tests/rotate.rs` + 3 unit tests), `cargo fmt --check`, `cargo clippy`, `pytest scripts/tests` 44/44, `validate_structure.py` clean. **Swift was NOT compiled or tested in this session** (no Swift toolchain available); 4 new `CompanionCoordinatorTests` were added and need `swift test` + the iOS cross-build before install. Windows target was not compiled locally either; rely on `host-windows.yml` CI.
+- **Not done:** any live test. Follow the gated order in the investigation note (verify-only first).
+
 ### 2026-10-30 — iOS Terminal/Machines redesign + on-device bug fixes: BUILT, partially installed -- Bud is aiming for a screen-recording + App Store submission once this and the Not-Desk entry below are both verified clean
 
 **Two commits, both offline-verified, only the first is actually on Bud's phone right now:**

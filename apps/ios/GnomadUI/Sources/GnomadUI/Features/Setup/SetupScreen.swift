@@ -167,7 +167,24 @@ struct SetupScreen: View {
       }
       .tint(GnomadPalette.primary)
       .disabled(!appState.phoneDisplayAvailable)
-      if appState.phoneDisplayAvailable {
+      if appState.notDeskRotateAvailable {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+          Picker("Not-Desk method", selection: notDeskMethodBinding) {
+            ForEach(NotDeskMethod.allCases) { method in
+              Text(method.title).tag(method)
+            }
+          }
+          .pickerStyle(.segmented)
+          .accessibilityLabel("Not-Desk method: extend to a separate display, or rotate this monitor")
+          Text(appState.notDeskMethod.explanation)
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      // The portrait shape only applies to the separate (extended) display;
+      // a rotated monitor keeps its own size.
+      if appState.phoneDisplayAvailable && appState.notDeskMethod == .extend {
         VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
           Picker("Not-Desk display shape", selection: notDeskPortraitPresetBinding) {
             ForEach(NotDeskPortraitPreset.allCases) { preset in
@@ -335,6 +352,9 @@ struct SetupScreen: View {
     if appState.hostProfile?.hostPlatform == .windows {
       return "Mirrors your PC's primary screen at a phone-sized stream. Your monitor stays unchanged; this is not a separate Windows desktop."
     }
+    if appState.notDeskMethod == .rotatePrimary {
+      return "Rotates your Ubuntu monitor to portrait for this iPhone. Ending the session restores your original display setup."
+    }
     return "Creates a dedicated Ubuntu display for this iPhone. Ending the session restores your original display setup."
   }
 
@@ -343,6 +363,20 @@ struct SetupScreen: View {
       return "Requests a \(requested.width)×\(requested.height) stream from the host. Takes effect next session. A landscape PC screen is letterboxed to fit, not rotated or resized."
     }
     return "Requests \(requested.width)×\(requested.height) from the host. Takes effect next session. Rotating your iPhone scales this fixed portrait desktop to fit -- it doesn't rotate the Ubuntu display."
+  }
+
+  private var notDeskMethodBinding: Binding<NotDeskMethod> {
+    Binding(
+      get: { appState.notDeskMethod },
+      set: { newMethod in
+        do {
+          try appState.setNotDeskMethod(newMethod)
+          displaySaveError = nil
+        } catch {
+          displaySaveError = error.localizedDescription
+        }
+      }
+    )
   }
 
   private var notDeskPortraitPresetBinding: Binding<NotDeskPortraitPreset> {
