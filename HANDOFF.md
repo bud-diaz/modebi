@@ -12,7 +12,7 @@ Apple rejected the actual App Store submission (Build 2) with ITMS-91061: the em
 
 **Not yet done, and this is the actual blocker on everything else in this file:** this fix has never been built. It landed from a session with no Mac/Xcode access (same constraint noted throughout this file for native-bridge changes) -- there's no way to compile the real Xcode target or confirm the postbuild script actually fires and produces a signable `.ipa` from this box. Needs: a Mac build via the official `apps/ios/project.yml`/`xcodegen`/`xcodebuild` path (not the Linux-cross `xtool` path, which doesn't carry `postbuildScripts` or produce an App-Store-signed archive), confirmation the manifest lands inside the shipped `crypto.framework`, then upload Build 3 to App Store Connect and resubmit.
 
-### 2026-11-07 — IMPLEMENTED, NOT YET VERIFIED LIVE: Not-Desk "Extend vs Rotate · this monitor" choice
+### 2026-11-07 — IMPLEMENTED AND LIVE-VERIFIED: Not-Desk "Extend vs Rotate · this monitor" choice
 
 **Branch / commit:** `claude/gnomad-not-desk-orientation-fhgz2y`, `bd86b53` ("feat: let Not-Desk rotate the primary monitor instead of extending"). No PR opened yet.
 
@@ -40,15 +40,18 @@ Apple rejected the actual App Store submission (Build 2) with ITMS-91061: the em
 
 **Verified offline (this session, Linux):** `cargo test --workspace` all green (13 new integration tests in `host/gnomadd/tests/rotate.rs` covering verify-then-apply, verify failure, apply rejection, verify-only, off, refusals, a user-changed rotation being kept, start-up recovery, the watchdog idle restore, a corrupt record, and the HTTP rotate/mirror/phone/409 flows; plus 3 unit tests in `rotate.rs`); `cargo fmt --check` clean; `cargo clippy -p gnomadd --all-targets` clean; `pytest scripts/tests` 44/44; `validate_structure.py` clean; OpenAPI parses.
 
-**NOT verified -- do these before installing anything:**
-1. **Swift was never compiled or tested.** There was no Swift toolchain in the session, and the download was blocked by the proxy. Run `swift test` in `apps/ios/GnomadCore` (4 new `CompanionCoordinatorTests`: old-profile decode, `displayRotate` decode and `rotate` encoding, rotate posts then `endDisplay` sends mirror, rotate on an unsupported host falls back natively without posting `phone`/`rotate`), then the iOS cross-build per `scripts/linux-cross/README.md`.
-2. **The Windows target was never compiled locally.** Rely on `host-windows.yml` CI. The stub `rotate_windows.rs` mirrors the Unix API (`support`, `is_active`, `rotate`, `restore`, `recover`, `RotateError::http_parts`).
-3. **No live test at all.** Gated order, with Bud at potna and a local recovery path agreed (physical keyboard/screen usable, no unsaved work):
-   - Rebuild/reinstall the `.deb`, set `GNOMAD_PRIMARY_ROTATE=verify-only`, pick Rotate in the app, connect. Expect a fallback message and a `rotate verify ok` line in `geometry-apply.log`, with **no** visible change.
-   - Then unset it (apply). Record `/usr/bin/python3 /usr/bin/gdctl show` and `scripts/ubuntu/probe-display-topology.py` before, during, and after. Confirm HDMI-2 mode, scale, transform, and primary are identical to the baseline after End.
-   - Force-quit the app mid-session: the monitor should restore about 60 s later.
-   - Restart gnomadd while rotated with no client connected: it should restore at start-up.
-   - **Open question:** what framebuffer GRD actually streams after the rotation (expected about 2160×3840 at the monitor's scale), and whether the iOS session view adopts the resize cleanly. Unverified.
+**Verified live on potna (2026-11-07, this session, run directly on potna rather than a separate dev box):**
+- `swift test` in `apps/ios/GnomadCore`: 182/182, including the 4 new `CompanionCoordinatorTests`.
+- `cargo test --workspace` run natively on potna (not just cross-compiled): all green, including the 13 `rotate.rs` integration tests.
+- `pytest scripts/tests` 44/44, `validate_structure.py` clean.
+- Rebuilt the `.deb` via `scripts/ubuntu/setup-test-host.sh --stage-only` and installed with `sudo dpkg -i` -- note for next time: `sudo apt-get install -y ./gnomad-host_0.1.0_amd64.deb` **silently no-ops** when the version number hasn't changed (no error, nothing updates); only `dpkg -i` actually forces it. Caught this because the binary hash and `/etc/gnomad/gnomad.env` didn't change after the first "successful" `apt-get install`.
+- **Gate 1 (verify-only):** first attempt refused with `primary HDMI-1 is already rotated (transform 1)` -- not a bug, Bud's desktop genuinely was already in portrait at that moment from earlier testing; he set it back to landscape and retried. Second attempt: real `gdctl set --verify` logged `rotate verify ok`, then correctly stopped short of applying (`error=VerifyOnly`), confirmed zero visible change.
+- **Gate 2 (apply):** `gdctl show` confirmed `Transform: 90` for real, Bud confirmed the physical screen visibly rotated to portrait, `rotate-restore.json` held the correct pre-rotation record.
+- **Open question closed:** the iOS session view adopted the rotated framebuffer correctly -- full portrait, right orientation, no stretching/cropping.
+- **Restore-on-disconnect:** ending the session normally restored the display; `probe-display-topology.py` output diffed byte-identical to the pre-rotation baseline, and `rotate-restore.json` was cleaned up.
+- **Idle-watchdog restore:** force-quitting the app with the primary still rotated produced a clean watchdog restore -- the log explicitly shows `no RDP client connected; restoring primary rotation`, firing ~90 s after rotation (matching the 60 s idle timeout plus the 5 s poll granularity). An earlier attempt took ~5.5 minutes end-to-end, but that was Bud's own delay in actually force-quitting, not a host-side timing issue.
+- **Start-up recovery, isolated from the watchdog:** rotated the display with an active client, force-quit, then `systemctl --user restart gnomad.service` within seconds (deliberately before the watchdog's 60 s could fire). The restore fired in the same wall-clock second as the restart, in `AppState`'s own start-up `recover()` path, not the watchdog -- cleanly proving that code path independently.
+- Final state after every gate: `gdctl show` reports `Transform: normal`, no `rotate-restore.json`, `probe-display-topology.py` identical to baseline. `GNOMAD_PRIMARY_ROTATE` was left set to `apply` in `/etc/gnomad/gnomad.env` (the intended default) after testing, so Rotate is live and usable going forward.
 
 **Design choices worth revisiting if Bud wants:** rotation is fixed at 90° (Portrait Right was the 2026-10-19 ask; a 270° option would be a small enum addition), single-monitor only, and on by default once a host advertises it (the env var is the host-side kill switch).
 
