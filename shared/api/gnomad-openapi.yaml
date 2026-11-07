@@ -75,8 +75,16 @@ paths:
                 $ref: '#/components/schemas/DisplayModeStatus'
         '401': { description: Missing or invalid bearer token }
     post:
-      summary: Switch GRD to a virtual phone monitor or restore mirror mode before connecting
-      description: Restarts GRD when the setting changes; an existing RDP connection is dropped. Never resizes the physical monitor.
+      summary: Choose how Not-Desk shows the desktop (virtual phone monitor, rotated primary, or plain mirror) before connecting
+      description: >-
+        `phone` switches GRD to extend (a virtual monitor for the phone) and restarts
+        GRD when the setting changes; an existing RDP connection is dropped. `rotate`
+        keeps GRD mirroring the primary and temporarily rotates the single physical
+        primary monitor 90 degrees with `gdctl set --verify` then `gdctl set` (never
+        persistent); the pre-rotation layout is recorded first and is restored by a
+        `mirror` or `phone` request, at daemon start-up, or once no RDP client has
+        been connected for 60 seconds. A rotation the user changed meanwhile is kept.
+        `mirror` restores both.
       requestBody:
         required: true
         content:
@@ -93,13 +101,21 @@ paths:
         '400': { description: Invalid display mode or malformed JSON }
         '401': { description: Missing or invalid bearer token }
         '409':
-          description: display_client_connected -- an RDP client is already connected
+          description: >-
+            display_client_connected -- an RDP client is already connected;
+            rotate_refused -- only a single, unrotated primary monitor can be rotated;
+            display_extend_active -- GRD's own saved setting is extend
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '503': { description: GNOME Remote Desktop display mode unsupported }
-        '500': { description: Failed to persist or apply the display mode }
+        '503':
+          description: display_unsupported (GNOME Remote Desktop display mode unsupported), rotate_unsupported, or rotate_verify_only (dry run passed; apply disabled on this host)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500': { description: 'Failed to persist or apply the display mode (display_operation_failed or rotate_failed)' }
   /v1/desktop/session:
     post:
       summary: Prepare the next Windows desktop-server connection for a primary-display mirror stream
@@ -346,14 +362,14 @@ components:
       additionalProperties: false
       required: [mode]
       properties:
-        mode: { type: string, enum: [phone, mirror] }
+        mode: { type: string, enum: [phone, mirror, rotate] }
     DisplayModeStatus:
       type: object
       additionalProperties: false
       required: [status, mode, reason]
       properties:
         status: { type: string, enum: [supported, unsupported] }
-        mode: { type: string, enum: [phone, mirror] }
+        mode: { type: string, enum: [phone, mirror, rotate] }
         reason: { type: [string, 'null'] }
     CapabilitiesResponse:
       type: object
@@ -367,6 +383,11 @@ components:
         terminal: { type: string }
         sessionControl: { type: string }
         displayMode: { type: string, enum: [supported, unsupported] }
+        displayRotate:
+          type: string
+          enum: [supported, unsupported]
+          description: Whether Not-Desk can rotate the physical primary monitor (Linux with gdctl; GNOMAD_PRIMARY_ROTATE not off). Absent from older hosts; treat as unsupported.
+        secureDesktopActive: { type: boolean }
     PairRequest:
       type: object
       additionalProperties: false

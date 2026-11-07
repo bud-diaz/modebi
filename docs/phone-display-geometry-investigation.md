@@ -33,3 +33,33 @@ Record the new connector, current mode and available scales, logical primary/tra
 First, agree on a local recovery path with Bud at the machine (physical screen and keyboard usable, no unsaved work, clear reconnect/login plan), a saved *complete* baseline topology, and a timed rollback independent of the controlling RDP session. Never do a live hand-crafted `gdbus ApplyMonitorsConfig`. Try only one variable at a time: dock preference (lowest risk) before primary promotion; display scale/mode/transform only on a sacrificial separate compositor or equivalent low-stakes test fixture. Restore a setting only if this experiment owned it; don't overwrite intervening changes. Require an explicit opt-in before any live display-config apply or automated on-connect/off-disconnect geometry. Verify HDMI-2 and the settled phone framebuffer after each test, not only return codes. If the compositor crashes or the physical screen disappears, stop all experiments and use the local recovery path.
 
 **Status:** read-only inventory and offline probe tests done; exact-resolution/orientation, virtual-primary, dock-on-phone, and rollback remain **unverified**. No host setting, app binary, or phone installation changed in this investigation.
+
+## 2026-11-07 update: opt-in "Rotate · this monitor" for Not-Desk
+
+Not-Desk now lets the user choose between **Extend** (the default; GRD
+`extend`, unchanged) and **Rotate · this monitor** when they turn it on. Rotate
+keeps GRD in `mirror-primary` and rotates the physical primary 90° for the
+session. It is the mutating path this note gated, so it is built to those
+gates (`host/gnomadd/src/rotate.rs`):
+
+- Uses `gdctl` only -- never a hand-built `ApplyMonitorsConfig`. Every
+  monitor field is restated from a fresh read; only the primary's transform
+  changes. `--verify` first; real apply only if it passes; never
+  `--persistent`; no retry.
+- Single-monitor layouts only (rotating one of several would change its
+  logical size and overlap neighbours). Refuses if already rotated.
+- The complete pre-rotation layout is written to
+  `$XDG_STATE_HOME/gnomad/rotate-restore.json` before applying. Restore runs
+  on `mirror`/`phone` requests, at gnomadd start-up, and from a watchdog once
+  no RDP client has been connected for 60 s. Restore is skipped (and the
+  record dropped) if the user changed the rotation meanwhile.
+- Every step is logged to `geometry-apply.log`.
+- Kill switch: `GNOMAD_PRIMARY_ROTATE=off`; `verify-only` for the first live
+  test.
+
+**Not yet tested on a real host.** Before claiming it works: with Bud at the
+machine and a local recovery path agreed, run `verify-only` first, then
+`apply`; record `gdctl show` + the probe before/during/after; confirm HDMI-2
+is byte-identical after disconnect; force-quit the app mid-session and
+confirm the 60 s restore; and check what framebuffer GRD streams after the
+rotation (expected 2160x3840-ish, unverified).
