@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "gnomad-cli"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "gnomadd"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:firewall="http://wixtoolset.org/schemas/v4/wxs/firewall">
-  <Package Name="GNOMAD Host" Manufacturer="Paperweight Systems" Version="0.1.0" UpgradeCode="8AAB49EC-849A-4FEA-8A0A-239D4A4D8001" Scope="perMachine">
+  <Package Name="GNOMAD Host" Manufacturer="Paperweight Systems" Version="1.1.0" UpgradeCode="8AAB49EC-849A-4FEA-8A0A-239D4A4D8001" Scope="perMachine">
     <SummaryInformation Description="GNOMAD Windows host companion" />
     <MediaTemplate EmbedCab="yes" />
     <MajorUpgrade DowngradeErrorMessage="A newer GNOMAD Host is already installed." />

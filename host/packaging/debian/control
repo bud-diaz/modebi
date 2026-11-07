@@ -2,7 +2,7 @@ Package: gnomad-host
 Replaces: modebi-host
 Conflicts: modebi-host
 Provides: modebi-host
-Version: 0.1.0
+Version: 1.1.0
 Section: net
 Priority: optional
 Architecture: amd64
