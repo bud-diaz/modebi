@@ -218,6 +218,39 @@ def check_host_companion_scaffold() -> None:
             require("TODO" not in text, f"{rel} must not contain TODO")
 
 
+def check_desktop_scaffold() -> None:
+    checks = {
+        "apps/desktop/src-tauri/Cargo.toml": ["[workspace]", "ironrdp-connector", "keyring", "tauri"],
+        "apps/desktop/src-tauri/src/api.rs": ["pub struct ApiClient", "pub async fn pair", "pub async fn health"],
+        "apps/desktop/src-tauri/src/store.rs": [
+            "struct HostProfileStore", "struct CompanionTokenStore",
+            "struct KeychainCredentialStore", "struct CompanionCertificatePinStore",
+        ],
+        "apps/desktop/src-tauri/src/coordinator.rs": ["fn pair", "prepare_not_desk", "NotDeskPreparation"],
+        "apps/desktop/src-tauri/src/terminal.rs": ["TerminalTransport", "TerminalSender", "TerminalReceiver"],
+        "apps/desktop/src-tauri/src/rdp/mod.rs": ["pub mod input", "pub mod session"],
+        "apps/desktop/src-tauri/src/rdp/session.rs": ["struct RdpSession", "ActiveStage", "DirtyRectUpdate"],
+        "apps/desktop/src-tauri/src/rdp/input.rs": ["fn mouse_event", "fn key_event"],
+        "apps/desktop/src-tauri/src/main.rs": ["cmd_pair", "cmd_rdp_connect", "cmd_create_terminal_session"],
+        "apps/desktop/src-tauri/tests/api_client.rs": ["health_reports_ok_without_auth"],
+        "apps/desktop/src-tauri/tests/terminal.rs": ["terminal_round_trips_commands_over_binary_frames"],
+        "apps/desktop/src-tauri/tests/not_desk.rs": ["not_desk_falls_back_to_native_when_unpaired"],
+        "apps/desktop/README.md": ["cargo tauri build", "personal build"],
+        "apps/desktop/ui/package.json": ["@tauri-apps/api", "vite"],
+        "apps/desktop/ui/src/api.ts": ["cmd_pair", "cmd_rdp_connect"],
+        "apps/desktop/ui/src/screens/desktop.ts": ["prepareNotDesk", "onRdpFrame"],
+        "apps/desktop/ui/src/screens/terminal.ts": ["createTerminalSession"],
+    }
+    for rel, needles in checks.items():
+        path = ROOT / rel
+        require(path.exists(), f"missing {rel}")
+        if path.exists():
+            text = read(path)
+            for needle in needles:
+                require(needle in text, f"{rel} missing {needle}")
+            require("TODO" not in text, f"{rel} must not contain TODO")
+
+
 def check_no_generated_xcodeproj() -> None:
     generated = list((ROOT / "apps/ios").glob("*.xcodeproj"))
     require(not generated, "generated .xcodeproj should not be checked in yet")
@@ -226,6 +259,7 @@ def check_no_generated_xcodeproj() -> None:
 def main() -> int:
     check_docs()
     check_host_companion_scaffold()
+    check_desktop_scaffold()
     parse_project_yml(ROOT / "apps/ios/project.yml")
     info = parse_plist(ROOT / "apps/ios/Gnomad/Info.plist", ["CFBundleDisplayName", "CFBundleIdentifier", "UILaunchScreen"])
     require(info.get("CFBundleDisplayName") == "GNOMAD", "Info.plist display name must be GNOMAD")

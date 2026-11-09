@@ -3784,3 +3784,100 @@ only confirmed with `swiftc -parse` (syntax only, no type-checking), and the
 time. Both features need an on-device check before trusting them; the
 swipe gesture's feel (snap threshold, drag resistance) especially needs a
 real finger on real glass.
+
+## 2026-11-08 — GNOMAD Desktop (Tauri client) Phases A-D, per docs/GNOMADesktop.md
+
+Bud asked for GNOMAD usable from a desktop (potna = Ubuntu, plus a Windows
+laptop, no Mac in the setup), so the iOS SwiftUI/UIKit app can't be reused.
+Wrote `docs/GNOMADesktop.md` as the design doc, then built all four of its
+phases in one session: `apps/desktop/` is a new, standalone Cargo workspace
+(own `[workspace]` in `src-tauri/Cargo.toml`, not a member of
+`host/Cargo.toml`, same exclusion pattern `host/gnomad-desktop-spike/`
+already uses) holding a Tauri 2 app plus a Vite+TypeScript UI.
+
+**Phase A** (scaffold + API + profiles/pairing + apps/files): `api.rs` ports
+`GnomadBridgeClient` (`apps/ios/GnomadCore/.../Bridge/`) method-for-method
+over `reqwest`; `store.rs` replicates the iOS 4-way split -- plain-JSON
+`HostProfileStore` plus three independent OS-keychain namespaces
+(`CompanionTokenStore`, `KeychainCredentialStore`, `CompanionCertificatePinStore`,
+all via the `keyring` crate) -- and `coordinator.rs` ports
+`CompanionCoordinator.pair()`'s behavior (flips a profile to Windows/NLA
+and stores the rotated RDP password + cert fingerprint when
+`PairResponse.desktopServer` is present). UI: Machines/Apps/Files screens
+with the Field Notes palette baked into CSS variables from
+`GnomadTheme.swift`'s hand-set core tokens and derivation formulas.
+
+**Phase B** (terminal): `terminal.rs` connects to the server-provided
+`streamPath` (never hardcoded) with a bearer-token header on the WS
+upgrade, always-binary frames both ways, split into independent
+sender/receiver halves so a background reader task streaming to the UI
+doesn't contend with foreground sends. UI shows a one-time-per-open
+"this controls your host's shell" warning before creating a session, then
+pipes bytes through `xterm.js`.
+
+**Phase C** (embedded RDP + host landscape tweak): the host-side
+`valid_desktop_session_dimensions` (`host/gnomadd/src/lib.rs`) dropped its
+`width < height` portrait-only constraint so a desktop/laptop client can
+request a landscape stream -- updated the error message,
+`shared/api/gnomad-openapi.yaml`'s width/height descriptions, and
+`host/gnomadd/tests/pairing.rs`'s rejection table (moved the landscape case
+from "should 400" to a new "should succeed" assertion); nothing below the
+HTTP layer needed a change, it was already orientation-agnostic. The RDP
+client (`rdp/session.rs`, `rdp/input.rs`) drives a real
+`ironrdp-connector` handshake -- TCP connect, TLS upgrade with SHA-256
+fingerprint pinning (`ironrdp-tls`'s `upgrade_with_certificate_validation_callback`,
+falling back to trust-on-first-use when no pin is stored yet, matching the
+iOS bridge), CredSSP/NLA, connection finalization -- then an
+`ActiveStage`-driven loop decoding into an RGBA `DecodedImage` and
+extracting exact dirty-rect pixel slices for the UI. Input and network
+share one task (`tokio::select!` over `framed.read_pdu()` and an input
+`mpsc` channel) since `active_stage`/`image` are mutated by both and
+aren't safe to touch from two tasks concurrently. Key-code-to-scancode
+mapping lives in `ui/src/scancodes.ts`, not Rust, so `rdp/input.rs` stays
+protocol-only. `coordinator.rs`'s `prepare_not_desk` ports
+`CompanionCoordinator.prepareNotDesk`: Windows hosts go through
+`prepare_desktop_session` with the same dimension validation as the iOS
+bridge; Linux/GNOME Remote Desktop hosts just nudge display mode (rotate
+preferred, then phone/mirror) and connect natively; any failure anywhere
+falls back to native RDP at the requested size, never blocking. Had to pin
+`ironrdp-connector` to the 0.10 line (not latest 0.12/0.13) -- the newer
+line pins an exact `picky` version incompatible with the one
+`host/gnomadd`'s own (unpatched, in this crate's separate workspace)
+`ironrdp-server 0.13` already resolves to; discovered this by actually
+trying to resolve both in one `Cargo.lock`, not by guessing from version
+numbers.
+
+**Phase D** (CI + docs): `.github/workflows/desktop.yml` adds Linux and
+Windows jobs (matching the existing `host-linux.yml`/`host-windows.yml`
+split rather than a matrix build), each installing the UI deps, building
+the UI, then `cargo build` (full Tauri app, default features) and
+`cargo test --no-default-features` (core-logic tests, no windowing deps).
+Added `check_desktop_scaffold()` to `scripts/validate_structure.py`
+mirroring `check_host_companion_scaffold()`'s pattern. Root `README.md`
+got a "Desktop client (personal build)" section under "Get started."
+
+A real build/link constraint shaped the whole session: `tauri` pulls in
+webkit2gtk/gtk3 on Linux via `wry`, which need `-dev` system packages this
+sandbox doesn't have and can't install (no passwordless sudo). Rather than
+leave the whole crate uncompilable here, `tauri` sits behind a default-on
+`app` Cargo feature; `cargo test --no-default-features` fully type-checks
+and runs every test (`api.rs`, `store.rs`, `coordinator.rs`, `terminal.rs`,
+`rdp/*.rs`, all with integration tests against a real in-process `gnomadd`
+minting genuine bearer tokens, not fakes) without ever touching Tauri. The
+`main.rs` command wiring itself (`AppHandle`/`State`/`Emitter` usage) stays
+compiler-unverified until `desktop.yml`'s CI run or a build on Bud's own
+machine.
+
+**Verified:** `cargo test --workspace` in `host/` stays green after the
+landscape tweak (including the new landscape-acceptance assertion);
+`cargo test --no-default-features` in `apps/desktop/src-tauri` passes all
+20 tests; `npm run build` type-checks and bundles the UI; `python3
+scripts/validate_structure.py` -> `VALIDATION_OK warnings=0`.
+
+**Not verified:** the Tauri command wiring in `main.rs` (blocked on
+`glib-sys`'s build script, no sudo here for `libwebkit2gtk-4.1-dev` etc.)
+-- first real compiler check is `desktop.yml`'s CI run. A live RDP
+connect-and-render loop against potna (GNOME Remote Desktop, port 3390) or
+the Windows laptop, cert-pinning UX, dirty-rect rendering performance,
+input latency, and the landscape `/v1/desktop/session` flow end-to-end on
+Windows all need Bud's actual machines, which this container can't reach.
