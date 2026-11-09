@@ -1,0 +1,50 @@
+# GNOMAD Desktop companion client (personal build, see docs/GNOMADesktop.md).
+# Deliberately NOT a member of host/Cargo.toml so it can never break the Linux
+# host build -- same pattern host/gnomad-desktop-spike/Cargo.toml uses.
+[package]
+name = "gnomad-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Own workspace root, so cargo doesn't try to attach this to host/Cargo.toml.
+[workspace]
+
+[lib]
+name = "gnomad_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gnomad-desktop"
+path = "src/main.rs"
+
+# `tauri`/`tauri-build` pull in webkit2gtk/gtk3 on Linux, which need system
+# -dev packages this sandbox doesn't have. Gating them behind a feature (on
+# by default, for real builds) lets `cargo test --no-default-features` fully
+# type-check and run api.rs/store.rs/coordinator.rs without ever touching
+# Tauri's windowing stack.
+[features]
+default = ["app"]
+app = ["dep:tauri"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = ["config-json"], optional = true }
+
+[dependencies]
+tauri = { version = "2", optional = true }
+reqwest = { version = "0.12", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4", "serde"] }
+keyring = "4"
+directories = "5"
+thiserror = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+axum = { version = "0.7", features = ["json", "ws"] }
+gnomadd = { path = "../../../host/gnomadd" }

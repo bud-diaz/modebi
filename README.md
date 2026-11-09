@@ -55,6 +55,15 @@ If you'd rather not run a remote script, or the host has no internet access to G
 
 The `gnomad-host` package also ships a GNOMAD-owned GNOME Shell extension that can correct **new** windows opened from Ubuntu Dock icons to the monitor whose dock was tapped while an extended `Meta-0` phone display is connected. After installing/upgrading, log out and back in to make the extension discoverable; `gnomadd` then enables it automatically the first time it sees it, so no manual step is needed. `gnomad dock-placement status` checks it; `gnomad dock-placement disable` turns it off (and `gnomadd` will never re-enable it once you've disabled it yourself). It does not alter GNOME global placement, and it is best-effort rather than guaranteed launch-origin tracking. See [scope, safety limits and validation](docs/dock-relative-placement.md).
 
+### Desktop client (personal build)
+
+GNOMAD also runs from a Windows or Linux desktop via a Tauri (Rust + web UI) client in
+`apps/desktop/`, talking to the same `gnomadd` companion API as the iPhone app: machine
+pairing, apps grid, files, terminal, and an embedded RDP Desktop view. This is a
+**personal build, not a distributed release** — no installer download, no auto-update;
+you build it yourself with `cargo tauri build`. See [apps/desktop/README.md](apps/desktop/README.md)
+for build steps and [docs/GNOMADesktop.md](docs/GNOMADesktop.md) for the design.
+
 ## Host package requirements and limits (`gnomad-host` .deb)
 
 - amd64 only. Targets Ubuntu with GNOME on Wayland and GNOME Remote Desktop; needs a systemd user session. Other desktops and ARM hosts are not supported.
