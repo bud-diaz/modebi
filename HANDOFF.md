@@ -1,6 +1,6 @@
 # Modebi Handoff
 
-### 2026-11-08 — GNOMAD Desktop built and deployed on rwmedia; Potna network path live; manual pairing remains
+### 2026-11-08 — GNOMAD Desktop built, deployed, and paired with Potna on rwmedia
 
 **Windows target:** `rwmedia` (SSH user `bud`, Tailscale `100.117.28.55`). Its working tree fast-forwarded through `8d5f1b5`. The first two copied executables were **not real Tauri production builds**: direct `cargo build --release` emits Tauri's dev-mode config, which loads the Vite `localhost:5173` URL and produces `ERR_CONNECTION_REFUSED`. The actual root cause blocking `tauri build` was also fixed in `8d5f1b5`: CLI hooks run with `apps/desktop` as their working directory, so `--prefix ../ui` resolved incorrectly to `apps/ui`; the hooks now use `--prefix ui`. Verified on rwmedia with the installed Node Tauri CLI: `tauri build --no-bundle` ran its UI production build (`tsc` + Vite) then built the native executable successfully. The real deployed production binary is `C:\Users\13125\GNOMAD\Desktop\GNOMAD-Desktop-production.exe` (21.7 MB; SHA-256 `afe71d72dfe8f35ff33f7195a6a97114d36471569758476394389f49f40bd3a7`) and `Launch-GNOMAD-Desktop.cmd` now starts that file.
 
@@ -8,7 +8,7 @@
 
 **Potna connectivity:** from rwmedia, `curl http://100.114.196.114:8765/v1/health` returns `status=ok`, `service=gnomadd`, `authRequired=true`, `platform=linux`. Potna's actual user service is `systemctl --user gnomad.service` (not a system-wide `gnomadd.service`) and exposes its control socket at `/run/user/1000/gnomad/gnomadd.sock`. `desktopServer=unsupported` is expected for this Linux host; Desktop's pairing, apps, files, and terminal flows remain available, but the embedded Desktop/RDP-server feature will not be offered by this host.
 
-**Remaining human gate (do not claim end-to-end pairing until this is done):** on rwmedia, double-click `Launch-GNOMAD-Desktop.cmd`; choose Machines, add name `potna` and host `100.114.196.114`, then pair using a fresh five-minute code generated on potna with `gnomad pair`. Confirm the UI reports “Paired”, then test an authenticated Apps/Files/Terminal action. Pairing tokens and RDP credentials are deliberately stored in the OS keychain rather than project files, so automated SSH setup must not invent or copy them.
+**Live result:** Bud confirmed the Windows UI saved and selected the Potna profile, then paired successfully using a fresh `gnomad pair` code. The UI reported **“Paired. Desktop server: no”** — expected because Potna is a Linux companion with `desktopServer=unsupported`. Pairing tokens and RDP credentials remain stored in the OS keychain rather than project files. The remaining useful smoke test is an authenticated Apps, Files, or Terminal action from rwmedia.
 
 ### 2026-11-02 — Open-source readiness audit delivered; Rust license table regenerated (124 → 374 crates, full texts)
 
