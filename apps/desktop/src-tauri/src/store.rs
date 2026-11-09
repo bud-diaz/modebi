@@ -51,6 +51,7 @@ pub enum RdpSecurity {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HostProfile {
     pub id: Uuid,
     pub display_name: String,
@@ -275,6 +276,19 @@ mod tests {
 
     fn sample_profile() -> HostProfile {
         HostProfile::new("Potna", "potna.local")
+    }
+
+    #[test]
+    fn accepts_camel_case_profile_payloads_from_the_tauri_ui() {
+        let id = Uuid::new_v4();
+        let payload = format!(
+            r#"{{"id":"{id}","displayName":"potna","host":"100.114.196.114","hostPlatform":null,"bridgePort":null,"rdpPort":3389,"username":"","security":"automatic"}}"#
+        );
+
+        let profile: HostProfile = serde_json::from_str(&payload).expect("UI profile payload should deserialize");
+        assert_eq!(profile.id, id);
+        assert_eq!(profile.display_name, "potna");
+        assert_eq!(profile.rdp_port, 3389);
     }
 
     #[test]
