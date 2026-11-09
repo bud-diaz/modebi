@@ -2,19 +2,24 @@
 
 #[cfg(feature = "app")]
 mod app {
+    use std::sync::Arc;
+
     use gnomad_desktop::{
         api::{
             ApiError, CapabilitiesResponse, DesktopApp, DirectoryListing, HealthResponse,
-            LaunchResponse, PairResponse, TextFile,
+            LaunchResponse, PairResponse, TerminalSession, TextFile,
         },
         coordinator::Coordinator,
         store::{HostProfile, HostProfileStore},
+        terminal::TerminalSender,
     };
-    use tauri::{Manager, State};
+    use tauri::{AppHandle, Emitter, Manager, State};
+    use tokio::sync::Mutex as AsyncMutex;
     use uuid::Uuid;
 
     pub struct AppState {
         coordinator: Coordinator,
+        terminal_sender: Arc<AsyncMutex<Option<TerminalSender>>>,
     }
 
     impl AppState {
@@ -159,6 +164,74 @@ mod app {
         state.coordinator.profiles.delete(id).map_err(|e| e.to_string())
     }
 
+    /// Mirrors `TerminalCoordinator.start`'s own refusal: the UI is expected
+    /// to show a one-time acknowledgement screen first, but the command
+    /// independently refuses if that flag is false, as defense in depth.
+    #[tauri::command]
+    async fn cmd_create_terminal_session(
+        app: AppHandle,
+        state: State<'_, AppState>,
+        profile_id: String,
+        acknowledge_host_control: bool,
+    ) -> Result<TerminalSession, String> {
+        if !acknowledge_host_control {
+            return Err("You must acknowledge the host-control warning first.".to_string());
+        }
+        let profile = state.profile(&profile_id)?;
+        let token = state.token(profile.id).await?;
+        let base_url = profile.companion_base_url();
+
+        let session = state
+            .coordinator
+            .api
+            .create_terminal_session(&base_url, &token, true)
+            .await
+            .map_err(describe)?;
+
+        let transport = gnomad_desktop::terminal::TerminalTransport::connect(&base_url, &token, &session)
+            .await
+            .map_err(|e| e.to_string())?;
+        let (sender, mut receiver) = transport.split();
+
+        {
+            let mut slot = state.terminal_sender.lock().await;
+            *slot = Some(sender);
+        }
+
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            while let Some(chunk) = receiver.recv().await {
+                match chunk {
+                    Ok(bytes) => {
+                        let _ = app_handle.emit("terminal:data", bytes);
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = app_handle.emit("terminal:closed", ());
+        });
+
+        Ok(session)
+    }
+
+    #[tauri::command]
+    async fn cmd_terminal_send(state: State<'_, AppState>, data: Vec<u8>) -> Result<(), String> {
+        let mut slot = state.terminal_sender.lock().await;
+        match slot.as_mut() {
+            Some(sender) => sender.send(data).await.map_err(|e| e.to_string()),
+            None => Err("no active terminal session".to_string()),
+        }
+    }
+
+    #[tauri::command]
+    async fn cmd_terminal_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+        let sender = state.terminal_sender.lock().await.take();
+        if let Some(sender) = sender {
+            sender.close().await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     pub fn run() {
         tauri::Builder::default()
             .setup(|app| {
@@ -169,6 +242,7 @@ mod app {
                 let profiles = HostProfileStore::new(config_dir.join("profiles.json"));
                 app.manage(AppState {
                     coordinator: Coordinator::new(profiles),
+                    terminal_sender: Arc::new(AsyncMutex::new(None)),
                 });
                 Ok(())
             })
@@ -183,6 +257,9 @@ mod app {
                 cmd_list_profiles,
                 cmd_save_profile,
                 cmd_delete_profile,
+                cmd_create_terminal_session,
+                cmd_terminal_send,
+                cmd_terminal_disconnect,
             ])
             .run(tauri::generate_context!())
             .expect("error while running GNOMAD desktop app");

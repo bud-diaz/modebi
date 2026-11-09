@@ -1,16 +1,16 @@
 import { renderMachines } from "./screens/machines";
 import { renderApps } from "./screens/apps";
 import { renderFiles } from "./screens/files";
+import { renderTerminal } from "./screens/terminal";
 
+type Cleanup = (() => void) | void;
 type Route = "machines" | "apps" | "files" | "terminal";
 
-const routes: Record<Route, (el: HTMLElement) => void> = {
+const routes: Record<Route, (el: HTMLElement) => Cleanup> = {
   machines: renderMachines,
   apps: renderApps,
   files: renderFiles,
-  terminal: (el) => {
-    el.textContent = "Terminal (Phase B)";
-  },
+  terminal: renderTerminal,
 };
 
 function currentRoute(): Route {
@@ -18,11 +18,14 @@ function currentRoute(): Route {
   return hash in routes ? hash : "machines";
 }
 
+let cleanupCurrentScreen: Cleanup;
+
 function render() {
   const screen = document.getElementById("screen");
   if (!screen) return;
+  cleanupCurrentScreen?.();
   screen.innerHTML = "";
-  routes[currentRoute()](screen);
+  cleanupCurrentScreen = routes[currentRoute()](screen);
 }
 
 document.querySelectorAll<HTMLButtonElement>("#nav button").forEach((button) => {

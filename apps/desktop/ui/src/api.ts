@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface HealthResponse {
   status: string;
@@ -81,6 +82,11 @@ export interface HostProfile {
   security: RdpSecurity;
 }
 
+export interface TerminalSession {
+  id: string;
+  streamPath: string;
+}
+
 export const api = {
   health: (baseUrl: string) => invoke<HealthResponse>("cmd_health", { baseUrl }),
   pair: (profileId: string, code: string) =>
@@ -97,4 +103,19 @@ export const api = {
   listProfiles: () => invoke<HostProfile[]>("cmd_list_profiles"),
   saveProfile: (profile: HostProfile) => invoke<void>("cmd_save_profile", { profile }),
   deleteProfile: (profileId: string) => invoke<void>("cmd_delete_profile", { profileId }),
+  createTerminalSession: (profileId: string, acknowledgeHostControl: boolean) =>
+    invoke<TerminalSession>("cmd_create_terminal_session", {
+      profileId,
+      acknowledgeHostControl,
+    }),
+  terminalSend: (data: Uint8Array) => invoke<void>("cmd_terminal_send", { data: Array.from(data) }),
+  terminalDisconnect: () => invoke<void>("cmd_terminal_disconnect"),
 };
+
+export function onTerminalData(callback: (bytes: Uint8Array) => void): Promise<UnlistenFn> {
+  return listen<number[]>("terminal:data", (event) => callback(new Uint8Array(event.payload)));
+}
+
+export function onTerminalClosed(callback: () => void): Promise<UnlistenFn> {
+  return listen("terminal:closed", () => callback());
+}
