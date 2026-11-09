@@ -25,7 +25,8 @@ path = "src/main.rs"
 # Tauri's windowing stack.
 [features]
 default = ["app"]
-app = ["dep:tauri"]
+# build.rs invokes tauri_build whenever the real application feature is on.
+app = ["dep:tauri", "dep:tauri-build"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = ["config-json"], optional = true }
