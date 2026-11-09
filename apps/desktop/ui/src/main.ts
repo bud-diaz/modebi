@@ -2,15 +2,17 @@ import { renderMachines } from "./screens/machines";
 import { renderApps } from "./screens/apps";
 import { renderFiles } from "./screens/files";
 import { renderTerminal } from "./screens/terminal";
+import { renderDesktop } from "./screens/desktop";
 
 type Cleanup = (() => void) | void;
-type Route = "machines" | "apps" | "files" | "terminal";
+type Route = "machines" | "apps" | "files" | "terminal" | "desktop";
 
 const routes: Record<Route, (el: HTMLElement) => Cleanup> = {
   machines: renderMachines,
   apps: renderApps,
   files: renderFiles,
   terminal: renderTerminal,
+  desktop: renderDesktop,
 };
 
 function currentRoute(): Route {

@@ -170,7 +170,6 @@ async fn desktop_session_requires_auth_and_rejects_invalid_primary_mirror_dimens
 
     for body in [
         r#"{"mode":"primary_mirror","width":721,"height":1560}"#,
-        r#"{"mode":"primary_mirror","width":1560,"height":720}"#,
         r#"{"mode":"primary_mirror","width":198,"height":1560}"#,
         r#"{"mode":"other","width":720,"height":1560}"#,
         r#"{"mode":"primary_mirror","width":720}"#,
@@ -184,6 +183,7 @@ async fn desktop_session_requires_auth_and_rejects_invalid_primary_mirror_dimens
     }
 
     let response = app
+        .clone()
         .oneshot(desktop_session_request(
             Some(&token),
             r#"{"mode":"primary_mirror","width":720,"height":1560}"#,
@@ -195,6 +195,25 @@ async fn desktop_session_requires_auth_and_rejects_invalid_primary_mirror_dimens
     #[cfg(windows)]
     assert!(matches!(
         response.status(),
+        StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
+    ));
+
+    // Landscape dimensions are accepted by the validation layer too (the
+    // portrait-only restriction was dropped so desktop/laptop clients can
+    // request a landscape stream) -- the desktop server itself still
+    // decides whether it can actually service the request.
+    let landscape_response = app
+        .oneshot(desktop_session_request(
+            Some(&token),
+            r#"{"mode":"primary_mirror","width":1560,"height":720}"#,
+        ))
+        .await
+        .expect("landscape desktop-session response");
+    #[cfg(not(windows))]
+    assert_eq!(landscape_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    #[cfg(windows)]
+    assert!(matches!(
+        landscape_response.status(),
         StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
     ));
 }

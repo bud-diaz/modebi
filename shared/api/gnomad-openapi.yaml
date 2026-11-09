@@ -142,7 +142,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/DesktopSessionResponse'
         '400':
-          description: Malformed JSON or invalid portrait/even stream dimensions
+          description: Malformed JSON or invalid/uneven stream dimensions
           content:
             application/json:
               schema:
@@ -337,13 +337,13 @@ components:
           minimum: 200
           maximum: 4096
           multipleOf: 2
-          description: Portrait stream width; it must be less than height.
+          description: Stream width.
         height:
           type: integer
           minimum: 200
           maximum: 4096
           multipleOf: 2
-          description: Portrait stream height; it must be greater than width.
+          description: Stream height.
     DesktopSessionResponse:
       type: object
       additionalProperties: false

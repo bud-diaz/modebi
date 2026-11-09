@@ -9,17 +9,21 @@ mod app {
             ApiError, CapabilitiesResponse, DesktopApp, DirectoryListing, HealthResponse,
             LaunchResponse, PairResponse, TerminalSession, TextFile,
         },
-        coordinator::Coordinator,
+        coordinator::{Coordinator, NotDeskPreparation},
+        rdp::{self, DirtyRectUpdate, RdpSession, RdpSessionConfig},
         store::{HostProfile, HostProfileStore},
         terminal::TerminalSender,
     };
+    use ironrdp_pdu::input::fast_path::FastPathInputEvent;
+    use std::sync::Mutex as SyncMutex;
     use tauri::{AppHandle, Emitter, Manager, State};
-    use tokio::sync::Mutex as AsyncMutex;
+    use tokio::sync::{mpsc, Mutex as AsyncMutex};
     use uuid::Uuid;
 
     pub struct AppState {
         coordinator: Coordinator,
         terminal_sender: Arc<AsyncMutex<Option<TerminalSender>>>,
+        rdp_input: Arc<SyncMutex<Option<mpsc::UnboundedSender<Vec<FastPathInputEvent>>>>>,
     }
 
     impl AppState {
@@ -232,6 +236,149 @@ mod app {
         Ok(())
     }
 
+    /// Best-effort reservation before embedding Desktop -- never blocks
+    /// plain RDP, mirrors `CompanionCoordinator.prepareNotDesk`.
+    #[tauri::command]
+    async fn cmd_prepare_not_desk(
+        state: State<'_, AppState>,
+        profile_id: String,
+        width: u16,
+        height: u16,
+    ) -> Result<NotDeskPreparation, String> {
+        let profile = state.profile(&profile_id)?;
+        Ok(state.coordinator.prepare_not_desk(&profile, width, height).await)
+    }
+
+    fn send_rdp_input(state: &State<'_, AppState>, events: Vec<FastPathInputEvent>) -> Result<(), String> {
+        let guard = state.rdp_input.lock().map_err(|_| "rdp input lock poisoned".to_string())?;
+        match guard.as_ref() {
+            Some(tx) => tx.send(events).map_err(|_| "no active rdp session".to_string()),
+            None => Err("no active rdp session".to_string()),
+        }
+    }
+
+    #[tauri::command]
+    async fn cmd_rdp_connect(
+        app: AppHandle,
+        state: State<'_, AppState>,
+        profile_id: String,
+        width: u16,
+        height: u16,
+    ) -> Result<(), String> {
+        let profile = state.profile(&profile_id)?;
+        let password = state
+            .coordinator
+            .rdp_credentials
+            .read_password(profile.id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "no stored RDP password for this profile".to_string())?;
+        let pinned_fingerprint = state
+            .coordinator
+            .cert_pins
+            .read_fingerprint(profile.id)
+            .map_err(|e| e.to_string())?;
+
+        let config = RdpSessionConfig {
+            host: profile.host.clone(),
+            port: profile.rdp_port,
+            username: profile.username.clone(),
+            password,
+            domain: None,
+            security: profile.security,
+            width,
+            height,
+            pinned_fingerprint,
+        };
+
+        let mut session = RdpSession::connect(config).await.map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        *state.rdp_input.lock().map_err(|_| "rdp input lock poisoned".to_string())? = Some(tx);
+
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = session
+                .run(rx, |rect: DirtyRectUpdate| {
+                    let _ = app_handle.emit("rdp:frame", rect);
+                })
+                .await;
+            let _ = app_handle.emit("rdp:closed", ());
+        });
+
+        Ok(())
+    }
+
+    #[tauri::command]
+    fn cmd_rdp_disconnect(state: State<'_, AppState>) -> Result<(), String> {
+        *state.rdp_input.lock().map_err(|_| "rdp input lock poisoned".to_string())? = None;
+        Ok(())
+    }
+
+    #[tauri::command]
+    fn cmd_rdp_mouse_input(
+        state: State<'_, AppState>,
+        x: u16,
+        y: u16,
+        left: Option<bool>,
+        right: Option<bool>,
+        middle: Option<bool>,
+    ) -> Result<(), String> {
+        let mut buttons = rdp::input::MouseButtons::default();
+        let mut down_mask = rdp::input::MouseButtons::default();
+        if let Some(pressed) = left {
+            buttons.left = pressed;
+            down_mask.left = true;
+        }
+        if let Some(pressed) = right {
+            buttons.right = pressed;
+            down_mask.right = true;
+        }
+        if let Some(pressed) = middle {
+            buttons.middle = pressed;
+            down_mask.middle = true;
+        }
+        send_rdp_input(&state, vec![rdp::input::mouse_event(x, y, buttons, down_mask)])
+    }
+
+    #[tauri::command]
+    fn cmd_rdp_mouse_wheel(state: State<'_, AppState>, x: u16, y: u16, rotation: i16) -> Result<(), String> {
+        send_rdp_input(&state, vec![rdp::input::mouse_wheel_event(x, y, rotation)])
+    }
+
+    #[tauri::command]
+    fn cmd_rdp_key_input(
+        state: State<'_, AppState>,
+        scancode: u8,
+        extended: bool,
+        pressed: bool,
+    ) -> Result<(), String> {
+        send_rdp_input(&state, vec![rdp::input::key_event(scancode, extended, pressed)])
+    }
+
+    /// Plain-RDP fallback (mstsc / Remmina / whatever's registered for the
+    /// `rdp:` scheme), always available alongside the embedded Desktop.
+    #[tauri::command]
+    fn cmd_open_system_rdp_client(state: State<'_, AppState>, profile_id: String) -> Result<(), String> {
+        let profile = state.profile(&profile_id)?;
+
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("mstsc.exe")
+                .arg(format!("/v:{}:{}", profile.host, profile.rdp_port))
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let uri = format!("rdp://full%20address=s:{}:{}", profile.host, profile.rdp_port);
+            std::process::Command::new("xdg-open")
+                .arg(uri)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+
+        Ok(())
+    }
+
     pub fn run() {
         tauri::Builder::default()
             .setup(|app| {
@@ -243,6 +390,7 @@ mod app {
                 app.manage(AppState {
                     coordinator: Coordinator::new(profiles),
                     terminal_sender: Arc::new(AsyncMutex::new(None)),
+                    rdp_input: Arc::new(SyncMutex::new(None)),
                 });
                 Ok(())
             })
@@ -260,6 +408,13 @@ mod app {
                 cmd_create_terminal_session,
                 cmd_terminal_send,
                 cmd_terminal_disconnect,
+                cmd_prepare_not_desk,
+                cmd_rdp_connect,
+                cmd_rdp_disconnect,
+                cmd_rdp_mouse_input,
+                cmd_rdp_mouse_wheel,
+                cmd_rdp_key_input,
+                cmd_open_system_rdp_client,
             ])
             .run(tauri::generate_context!())
             .expect("error while running GNOMAD desktop app");

@@ -423,7 +423,6 @@ struct DesktopSessionResponse {
 fn valid_desktop_session_dimensions(width: u16, height: u16) -> bool {
     (200..=4096).contains(&width)
         && (200..=4096).contains(&height)
-        && width < height
         && width.is_multiple_of(2)
         && height.is_multiple_of(2)
 }
@@ -495,7 +494,7 @@ impl IntoResponse for DesktopSessionHttpError {
                 StatusCode::BAD_REQUEST,
                 Json(ErrorResponse {
                     error: "invalid_desktop_session",
-                    message: "Expected primary_mirror with even portrait width and height from 200 through 4096.",
+                    message: "Expected primary_mirror with even width and height from 200 through 4096.",
                 }),
             )
                 .into_response(),

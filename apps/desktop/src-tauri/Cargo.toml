@@ -42,6 +42,18 @@ uuid = { version = "1", features = ["v4", "serde"] }
 keyring = "4"
 directories = "5"
 thiserror = "1"
+# Pinned to match the ironrdp-connector line host/gnomadd's (unpatched, from
+# this crate's own separate workspace) ironrdp-server 0.13 already resolves
+# to (picky =7.0.0-rc.25) -- newer ironrdp-connector/session releases pin an
+# incompatible picky, which conflicts with the gnomadd dev-dependency below.
+sha2 = "0.10"
+ironrdp-connector = "0.10"
+ironrdp-session = "0.11"
+ironrdp-pdu = "0.9"
+ironrdp-graphics = "0.9"
+ironrdp-tokio = "0.10"
+ironrdp-async = "0.10"
+ironrdp-tls = { version = "0.3", features = ["rustls"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -115,3 +115,19 @@ input:focus,
 select:focus {
   outline: 2px solid var(--focus-ring);
 }
+
+#desktop-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  background: var(--window-header);
+  border-bottom: 1px solid var(--window-border);
+}
+
+#desktop-canvas {
+  display: block;
+  max-width: 100%;
+  background: var(--black);
+  outline: none;
+}
