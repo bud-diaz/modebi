@@ -1,5 +1,16 @@
 # Modebi Handoff
 
+### 2026-11-20 — Not-Desk UI scale made user-configurable (preset + fine-tune slider), shipped to `main`
+
+Addresses Bud's ask to make Not-Desk "feel like a native app, nearly emulating Ubuntu touch" instead of a shrunk desktop. Not-Desk previously sent a hardcoded 300% RDP DPI hint (`FreeRDP_DesktopScaleFactor`/`DeviceScaleFactor` in `ios_freerdp.mm`'s `ios_pre_connect`) with no user control. Shipped in two passes, both on `main` (`648e753`, "feat(ios): add user-configurable Not-Desk UI scale with fine-tune slider"):
+
+1. A "Not-Desk scale" segmented picker in Settings -> Viewer (`SetupScreen.swift`) backed by a new `NotDeskScale` enum (Compact 150% / Balanced 225% / Touch 300%, default Touch so existing sessions look unchanged), threaded through `HostProfile` -> `GnomadAppState` -> `FreeRDPAdapter` -> the native bridge (`GnomadFreeRDPLauncher`/`RDPSessionViewController`) down to `ios_freerdp.mm`, replacing the old literal `300` in both `ios_pre_connect` and `ios_send_monitor_layout`.
+2. A fine-tune slider beneath the picker, ranging from each preset's own base value to +100 in 20-point steps (e.g. Compact 150-250%, Touch 300-400%) -- purely a Swift-layer addition (`NotDeskScale.fineTuneRange`, `HostProfile.notDeskScaleFineTunePercent`, `GnomadAppState.notDeskEffectiveScalePercent`/`setNotDeskScaleFineTune`), since the native bridge already took an arbitrary raw percent rather than the enum.
+
+Client-only by design decision -- does not touch the separate, already-parked host-side Mutter logical-monitor scale in `host/gnomadd/src/geometry.rs` (gated behind `GNOMAD_PHONE_GEOMETRY=apply`, off by default; a past attempt to mutate it live crashed GNOME Shell, see the 2026-10-19 entry below).
+
+**Verified:** full `swift test` in `GnomadCore` (189/189, including new `NotDeskScaleTests`), `scripts/validate_structure.py`, the `scripts/tests/test_track_c_bridge.py` structural suite (updated the test that had asserted the old literal 300%), `GnomadUI` cross-build typecheck against the real iOS SDK, and -- for the first pass only, since the second touched no native/bridge files -- a full `assemble-gnomad-app.sh` native build (Objective-C++ bridge compiled and linked clean). **Not yet verified on a physical device**: how Compact/Balanced/Touch and the fine-tune slider actually feel in a live Not-Desk session. That on-device comparison, and any decision to change the shipped default away from Touch/300%, is still open.
+
 ### 2026-11-13 — Apple Guideline 2.1 rejection on GNOMAD iOS submission (version 1.0, build 3) -- demo video required, resubmission prepped but not yet sent
 
 Apple's Resolution Center sent a Guideline 2.1 ("Information Needed") message on the live `systems.paperweight.gnomad` submission, version **1.0, build 3** (the build with the ITMS-91061 privacy-manifest fix -- see the 2026-10-31 entry below), reviewed 2026-11-13 on an iPad Air 11-inch. Apple wants a demo video recorded on a physical iOS device showing the current version in use, documenting all app features, services, and user permission requests, linked in App Review Information -> Notes, plus a direct reply to the message.
@@ -19,7 +30,17 @@ Apple's Resolution Center sent a Guideline 2.1 ("Information Needed") message on
 xtool install /home/bud/modebi-appstore-build3/apps/ios/GnomadLinuxApp/xtool/GnomadLinuxApp.app
 ```
 
-**Still blocking:** Bud needs to run the `xtool install` command above once the iPhone is reconnected, record the video against that build, upload it (unlisted, no-login-required host), fill in the two placeholders in the notes doc above, update App Review Information -> Notes, and reply to Apple's message. Once sent, update `docs/app-store-listing.md`'s "Release gates" section and this file to close the loop.
+**Decision (2026-11-14): dropping this instead of resubmitting.** Bud decided not to chase a second demo-video attempt for build 3 -- since the next version (with the accumulated feature work below) will need its own fresh demo video anyway once it ships, there's no point recording one twice. Build 3's submission will be abandoned/withdrawn in App Store Connect rather than resubmitted. The recording plan, Notes/reply drafts, and the staged `cb4fc61` on-device build above are kept for reference (the Face ID/permission findings and shot list still apply to whatever video eventually accompanies the next real submission), but are no longer being acted on.
+
+**Next step:** scope and build the features Bud wants to add before cutting the next version, then release via the documented process below once ready (also fix the `project.yml`/`Base.xcconfig` version-number mismatch as part of that release, since `project.yml`'s `settings.base` is what actually wins for the real App Store target).
+
+### 2026-11-14 — Release pipeline for the next App Store version, documented
+
+Traced the real release path end-to-end from `.github/workflows/release-app-store.yml` (manual `workflow_dispatch` only, `macos-26` runner): `xcodegen generate` from `apps/ios/project.yml` -> fetch a prebuilt vendored FreeRDP tree from the `freerdp-ios-frameworks-v1` GitHub Release asset -> `xcodebuild archive` + `-exportArchive` -> verify `Assets.car`/`CFBundleIconName` actually embedded -> `altool --upload-app` using the `ASC_API_KEY_ID`/`ASC_API_ISSUER_ID`/`ASC_API_KEY_P8_BASE64` repo secrets. Confirmed this is what actually produced build 3 (`cb4fc61`, via Actions run `41177192719`).
+
+**Found a live bug blocking a clean next release:** `apps/ios/project.yml`'s `settings.base` (`MARKETING_VERSION: "0.1.0"`, `CURRENT_PROJECT_VERSION: "3"`) writes directly into the Xcode target's build settings, which **wins over** `Config/Base.xcconfig`'s values (`1.1.0`/`4`) even though `Release.xcconfig` `#include`s it -- explicit `buildSettings` in the `.pbxproj` beat a base-configuration xcconfig for the same key. This is why `812bec6`'s intended bump to `1.1.0 (4)` never actually took effect for the real App Store target; build 3 shipped as `0.1.0 (3)` from `project.yml` regardless. **Needs `project.yml` itself bumped** (and `Base.xcconfig` reconciled to match) before the next release, not just `Base.xcconfig`.
+
+To cut the next version: bump `project.yml`'s version fields, land the desired feature work on `main`, run the `Release to App Store` workflow, then in App Store Connect attach the processed build to a new version, write release notes, and (per the 2.1 history above) record a fresh demo video for whatever's new before submitting. Afterward, fast-forward `production` again to the actually-archived commit, same as was just done for `cb4fc61`.
 
 ### 2026-11-08 — GNOMAD Desktop built, deployed, and paired with Potna on rwmedia
 
