@@ -79,6 +79,7 @@ typedef NS_ENUM(NSInteger, GnomadTouchTransportState) {
 	BOOL _mouse_drag_active;
 	BOOL _pointer_is_indirect;
 	BOOL _gnomadPhoneDisplayEnabled;
+	NSUInteger _gnomadNotDeskScalePercent;
 	CGSize _gnomadPendingViewSize;
 	CGSize _gnomadRequestedPhoneDisplaySize;
 	GnomadInputMode _gnomadInputMode;
@@ -95,6 +96,14 @@ typedef NS_ENUM(NSInteger, GnomadTouchTransportState) {
               session:(RDPSession *)session;
 
 @property (nonatomic, assign) BOOL gnomadPhoneDisplayEnabled;
+/// The Not-Desk RDP DPI hint (DesktopScaleFactor/DeviceScaleFactor
+/// percentage), set once by the launcher (`GnomadFreeRDPLauncher`) right
+/// before presentation from the user's chosen `NotDeskScale`. Defaults to
+/// 300 -- today's unconditional behavior -- if never explicitly set, so any
+/// caller that bypasses the launcher's setter keeps the pre-existing look.
+/// Reused for both the initial connect and any later DISP monitor-layout
+/// request, so a rotation never drifts to a different scale mid-session.
+@property (nonatomic, assign) NSUInteger gnomadNotDeskScalePercent;
 /// The validated phone-mode request, set once by the launcher
 /// (`GnomadFreeRDPLauncher`) right before presentation, from the user's
 /// chosen Not-Desk portrait preset -- the single source of truth

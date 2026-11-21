@@ -9,6 +9,9 @@ static NSString *const GnomadFreeRDPLauncherErrorDomain = @"systems.paperweight.
 // Weak references: the presented navigation controller owns the session controller.
 static NSHashTable<GnomadFreeRDPDiagnosticSessionViewController *> *GnomadActiveSessions;
 static BOOL GnomadNextPhoneDisplayMode;
+// 300 matches today's unconditional default, so any caller that never
+// invokes +setNotDeskScaleForNextSession: keeps the pre-existing behavior.
+static NSUInteger GnomadNextNotDeskScalePercent = 300;
 static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
 
 @implementation GnomadFreeRDPLauncher
@@ -17,6 +20,12 @@ static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
 {
 	NSAssert([NSThread isMainThread], @"Display mode must be set on main thread");
 	GnomadNextPhoneDisplayMode = enabled;
+}
+
++ (void)setNotDeskScaleForNextSession:(NSUInteger)percent
+{
+	NSAssert([NSThread isMainThread], @"Not-Desk scale must be set on main thread");
+	GnomadNextNotDeskScalePercent = percent;
 }
 
 + (void)setInputModeForNextSession:(GnomadInputMode)mode
@@ -84,6 +93,7 @@ static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
 	}
 	BOOL phoneDisplay = GnomadNextPhoneDisplayMode;
 	GnomadNextPhoneDisplayMode = NO;
+	NSUInteger notDeskScalePercent = GnomadNextNotDeskScalePercent;
 	GnomadInputMode inputMode = GnomadNextInputMode;
 
 	if (host.length == 0)
@@ -169,6 +179,7 @@ static GnomadInputMode GnomadNextInputMode = GnomadInputModeDirectTouch;
 	}
 
 	[sessionViewController setGnomadPhoneDisplayEnabled:phoneDisplay];
+	[sessionViewController setGnomadNotDeskScalePercent:notDeskScalePercent];
 	if (phoneDisplay)
 	{
 		// `width`/`height` already carry the caller's chosen Not-Desk

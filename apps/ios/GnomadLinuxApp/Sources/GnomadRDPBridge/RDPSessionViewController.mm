@@ -101,6 +101,7 @@ static void GnomadCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 
 @implementation RDPSessionViewController
 @synthesize gnomadPhoneDisplayEnabled = _gnomadPhoneDisplayEnabled;
+@synthesize gnomadNotDeskScalePercent = _gnomadNotDeskScalePercent;
 @synthesize gnomadShowCursorInDirectTouchOverride = _gnomadShowCursorInDirectTouchOverride;
 @synthesize gnomadTouchTransportState = _gnomadTouchTransportState;
 @synthesize gnomadTouchTransportVersion = _gnomadTouchTransportVersion;
@@ -145,6 +146,10 @@ static void GnomadCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 		_mouse_drag_active = NO;
 		_pointer_is_indirect = NO;
 		_gnomadInputMode = GnomadInputModeDirectTouch;
+		// Matches today's unconditional default so any codepath that never
+		// calls -setGnomadNotDeskScalePercent: (the launcher sets it before
+		// presentation) keeps the pre-existing look.
+		_gnomadNotDeskScalePercent = 300;
 		_gnomadTouchTransportState = GnomadTouchTransportStateNegotiating;
 		_gnomadShowCursorInDirectTouchOverride = NO;
 		// A sane portrait default so a phone-mode session started without
@@ -334,6 +339,7 @@ static void GnomadCompleteCertificatePrompt(RDPSession *session, NSMutableDictio
 	[super viewWillAppear:animated];
 #if GNOMAD_LINUX_BRIDGE
 	[_session mfi]->phone_display_enabled = _gnomadPhoneDisplayEnabled;
+	[_session mfi]->notdesk_scale_percent = (UINT32)_gnomadNotDeskScalePercent;
 #endif
 
 	// remote screen always fit in device screen

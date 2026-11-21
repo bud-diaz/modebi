@@ -36,6 +36,9 @@ typedef NS_ENUM(NSInteger, GnomadRDPKeyboardShortcut) {
 
 + (void)dismissActiveSession;
 + (void)setPhoneDisplayModeForNextSession:(BOOL)enabled;
+/// Sets the Not-Desk RDP DPI hint (DesktopScaleFactor/DeviceScaleFactor
+/// percentage) the next `presentFromViewController:...` call will request.
++ (void)setNotDeskScaleForNextSession:(NSUInteger)percent;
 + (void)resizeActiveSessionToWidth:(NSInteger)width height:(NSInteger)height;
 + (void)toggleKeyboardOnActiveSession;
 + (void)sendShortcutOnActiveSession:(GnomadRDPKeyboardShortcut)shortcut;

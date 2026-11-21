@@ -187,23 +187,49 @@ def test_launcher_no_longer_zeroes_requested_phone_display_dimensions():
     assert 'setGnomadRequestedPhoneDisplaySize' in phone_block
 
 
-def test_not_desk_requests_300_percent_rdp_client_scale():
+def test_not_desk_requests_user_configurable_rdp_client_scale():
     # A client-side DISP/capability DPI hint, not the separate host-side
     # Mutter logical-monitor scale (host/gnomadd/src/geometry.rs, gated
-    # behind its explicit opt-in and untouched by this). Must only
-    # apply for phone_display_enabled sessions -- ordinary Desktop RDP keeps
-    # scale 100.
+    # behind its explicit opt-in and untouched by this). Must only apply for
+    # phone_display_enabled sessions -- ordinary Desktop RDP keeps scale 100.
+    # The percentage itself must come from the session's own configured
+    # notdesk_scale_percent (NotDeskScale in GnomadCore), never a hardcoded
+    # literal, so Setup's "Not-Desk scale" picker actually has an effect and
+    # a later rotation can't re-send a different literal than the initial
+    # connect.
+    header = (LINUX / 'include/ios_freerdp.h').read_text()
+    assert 'notdesk_scale_percent' in header
+
     freerdp = (LINUX / 'ios_freerdp.mm').read_text()
 
     pre_connect_start = freerdp.index('static BOOL ios_pre_connect')
     phone_block_start = freerdp.index('phone_display_enabled)', pre_connect_start)
     phone_block_end = freerdp.index('\n\t}', phone_block_start)
     pre_connect_phone_block = freerdp[phone_block_start:phone_block_end]
-    assert 'FreeRDP_DesktopScaleFactor, 300' in pre_connect_phone_block
-    assert 'FreeRDP_DeviceScaleFactor, 300' in pre_connect_phone_block
+    assert 'FreeRDP_DesktopScaleFactor, 300' not in pre_connect_phone_block
+    assert 'FreeRDP_DeviceScaleFactor, 300' not in pre_connect_phone_block
+    assert 'FreeRDP_DesktopScaleFactor, scalePercent' in pre_connect_phone_block
+    assert 'FreeRDP_DeviceScaleFactor, scalePercent' in pre_connect_phone_block
+    assert 'notdesk_scale_percent' in pre_connect_phone_block
 
     layout_start = freerdp.index('BOOL ios_send_monitor_layout')
     layout_end = freerdp.index('\n}', layout_start)
     layout_body = freerdp[layout_start:layout_end]
-    assert 'layout.DesktopScaleFactor = 300' in layout_body
-    assert 'layout.DeviceScaleFactor = 300' in layout_body
+    assert 'layout.DesktopScaleFactor = 300' not in layout_body
+    assert 'layout.DeviceScaleFactor = 300' not in layout_body
+    assert 'layout.DesktopScaleFactor = mfi->notdesk_scale_percent' in layout_body
+    assert 'layout.DeviceScaleFactor = mfi->notdesk_scale_percent' in layout_body
+
+
+def test_not_desk_scale_property_defaults_preserve_prior_unconditional_behavior():
+    # Shipping this setting must not change any existing session's look
+    # until a user deliberately picks something other than the default --
+    # both the view controller ivar default and the launcher's static
+    # fallback must still be 300, matching the literal this replaces.
+    controller = (LINUX / 'RDPSessionViewController.mm').read_text()
+    assert 'gnomadNotDeskScalePercent' in controller
+    assert '_gnomadNotDeskScalePercent = 300' in controller
+
+    launcher = (LINUX / 'GnomadFreeRDPLauncher.m').read_text()
+    assert 'GnomadNextNotDeskScalePercent = 300' in launcher
+    assert 'setGnomadNotDeskScalePercent:' in launcher

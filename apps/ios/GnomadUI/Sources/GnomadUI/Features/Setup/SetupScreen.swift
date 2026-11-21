@@ -199,6 +199,39 @@ struct SetupScreen: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
+      // The DPI hint applies regardless of extend/rotate method, so (unlike
+      // the shape picker above) this isn't restricted to .extend.
+      if appState.phoneDisplayAvailable {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+          Picker("Not-Desk scale", selection: notDeskScaleBinding) {
+            ForEach(NotDeskScale.allCases) { scale in
+              Text(scale.title).tag(scale)
+            }
+          }
+          .pickerStyle(.segmented)
+          .accessibilityLabel("Not-Desk display scale")
+          Text("Adjusts how large Ubuntu's UI renders on this iPhone. Takes effect next session.")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      if appState.phoneDisplayAvailable {
+        VStack(alignment: .leading, spacing: GnomadSpacing.s2) {
+          let range = appState.notDeskScale.fineTuneRange
+          Slider(
+            value: notDeskScaleFineTuneBinding,
+            in: Double(range.lowerBound)...Double(range.upperBound),
+            step: 20
+          )
+          .accessibilityLabel("Fine-tune Not-Desk scale")
+          .accessibilityValue("\(appState.notDeskEffectiveScalePercent) percent")
+          Text("\(appState.notDeskEffectiveScalePercent)% -- fine-tune within \(appState.notDeskScale.title)'s range.")
+            .font(GnomadTypography.caption)
+            .foregroundStyle(GnomadPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
       if let displaySaveError {
         GnomadInlineMessage(text: displaySaveError, tone: .error)
       }
@@ -385,6 +418,34 @@ struct SetupScreen: View {
       set: { newPreset in
         do {
           try appState.setNotDeskPortraitPreset(newPreset)
+          displaySaveError = nil
+        } catch {
+          displaySaveError = error.localizedDescription
+        }
+      }
+    )
+  }
+
+  private var notDeskScaleBinding: Binding<NotDeskScale> {
+    Binding(
+      get: { appState.notDeskScale },
+      set: { newScale in
+        do {
+          try appState.setNotDeskScale(newScale)
+          displaySaveError = nil
+        } catch {
+          displaySaveError = error.localizedDescription
+        }
+      }
+    )
+  }
+
+  private var notDeskScaleFineTuneBinding: Binding<Double> {
+    Binding(
+      get: { Double(appState.notDeskEffectiveScalePercent) },
+      set: { newValue in
+        do {
+          try appState.setNotDeskScaleFineTune(UInt32(newValue))
           displaySaveError = nil
         } catch {
           displaySaveError = error.localizedDescription

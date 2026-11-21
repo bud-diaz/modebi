@@ -30,6 +30,15 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
   /// Extend (virtual display) or rotate the primary monitor. Optional so
   /// profiles saved by older versions decode as `.extend`.
   public var notDeskMethod: NotDeskMethod?
+  /// The RDP-negotiated UI scale ("DPI hint") Not-Desk requests from the
+  /// host. Optional so profiles saved by older versions continue decoding;
+  /// read it as `notDeskScale ?? .defaultScale`.
+  public var notDeskScale: NotDeskScale?
+  /// A fine-tuned percent within `notDeskScale`'s `fineTuneRange`, chosen via
+  /// Setup's slider. Optional: nil means "use the preset's own base value"
+  /// (the slider's minimum) -- true for profiles saved before this existed
+  /// and for any profile that hasn't been fine-tuned yet.
+  public var notDeskScaleFineTunePercent: UInt32?
 
   public init(
     id: UUID = UUID(),
@@ -46,7 +55,9 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     phoneDisplayEnabled: Bool? = nil,
     allowNonLocalHost: Bool? = nil,
     notDeskPortraitPreset: NotDeskPortraitPreset? = nil,
-    notDeskMethod: NotDeskMethod? = nil
+    notDeskMethod: NotDeskMethod? = nil,
+    notDeskScale: NotDeskScale? = nil,
+    notDeskScaleFineTunePercent: UInt32? = nil
   ) {
     self.id = id
     self.displayName = displayName
@@ -63,6 +74,8 @@ public struct HostProfile: Codable, Equatable, Identifiable, Sendable {
     self.allowNonLocalHost = allowNonLocalHost
     self.notDeskPortraitPreset = notDeskPortraitPreset
     self.notDeskMethod = notDeskMethod
+    self.notDeskScale = notDeskScale
+    self.notDeskScaleFineTunePercent = notDeskScaleFineTunePercent
   }
 }
 

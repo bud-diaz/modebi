@@ -132,6 +132,47 @@ public final class GnomadAppState {
     hostProfile = profile
   }
 
+  /// The active host's chosen Not-Desk UI scale ("DPI hint"), or the
+  /// documented default for a host with no saved choice yet.
+  public var notDeskScale: NotDeskScale {
+    hostProfile?.notDeskScale ?? .defaultScale
+  }
+
+  /// Persists `scale` for the active host only. Takes effect on the next
+  /// Not-Desk session, not one already connected. Resets any saved
+  /// fine-tune value -- it may no longer fall within the new preset's
+  /// `fineTuneRange`, so the slider always starts back at the new preset's
+  /// minimum rather than carrying over a stale value.
+  public func setNotDeskScale(_ scale: NotDeskScale) throws {
+    guard phoneDisplayAvailable, var profile = hostProfile else { return }
+    profile.notDeskScale = scale
+    profile.notDeskScaleFineTunePercent = nil
+    try persist(updating: profile, asActive: true)
+    hostProfile = profile
+  }
+
+  /// The actual percent to request: the saved fine-tune value if present and
+  /// still valid for the current preset's range, else the preset's own base
+  /// value. Falls back defensively -- e.g. if the preset changed after a
+  /// fine-tune was saved -- rather than requesting something out of range.
+  public var notDeskEffectiveScalePercent: UInt32 {
+    let scale = notDeskScale
+    if let fineTune = hostProfile?.notDeskScaleFineTunePercent, scale.fineTuneRange.contains(fineTune) {
+      return fineTune
+    }
+    return scale.percent
+  }
+
+  /// Persists a fine-tuned percent for the active host, clamped into the
+  /// current preset's range. Takes effect on the next Not-Desk session.
+  public func setNotDeskScaleFineTune(_ percent: UInt32) throws {
+    guard phoneDisplayAvailable, var profile = hostProfile else { return }
+    let range = notDeskScale.fineTuneRange
+    profile.notDeskScaleFineTunePercent = min(max(percent, range.lowerBound), range.upperBound)
+    try persist(updating: profile, asActive: true)
+    hostProfile = profile
+  }
+
   /// Whether the paired host can rotate its primary monitor for Not-Desk
   /// (Linux only; the host decides from its own `gdctl`/display setup).
   public var notDeskRotateAvailable: Bool {
@@ -250,6 +291,7 @@ public final class GnomadAppState {
     let isLinuxPhoneDisplay: Bool
     if case .linuxPhoneDisplay = phone { isLinuxPhoneDisplay = true } else { isLinuxPhoneDisplay = false }
     (rdpClient as? FreeRDPAdapter)?.setPhoneDisplayModeForNextSession(isLinuxPhoneDisplay)
+    (rdpClient as? FreeRDPAdapter)?.setNotDeskScaleForNextSession(notDeskEffectiveScalePercent)
     await connectionCoordinator.connect(target, password: password)
   }
 

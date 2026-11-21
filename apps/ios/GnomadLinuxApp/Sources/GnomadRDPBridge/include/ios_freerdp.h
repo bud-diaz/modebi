@@ -59,6 +59,12 @@ struct mf_info
 	RDPSession *session;
 	DispClientContext *disp;
 	BOOL phone_display_enabled;
+	// The Not-Desk RDP DPI hint (DesktopScaleFactor/DeviceScaleFactor
+	// percentage) to request -- user-configurable via NotDeskScale in
+	// GnomadCore, set from RDPSessionViewController's
+	// gnomadNotDeskScalePercent before -connect. Only consulted when
+	// phone_display_enabled is true.
+	UINT32 notdesk_scale_percent;
 	RdpeiClientContext *rdpei;
 
 	// Graphics

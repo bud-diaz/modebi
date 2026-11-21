@@ -157,12 +157,11 @@ BOOL ios_send_monitor_layout(mfInfo *mfi, UINT32 width, UINT32 height)
 	layout.Width = width & ~1U;
 	layout.Height = height & ~1U;
 	layout.Orientation = width > height ? 90 : 0;
-	// Matches ios_pre_connect's initial 300% DPI hint -- see the comment
-	// there. A later DISP monitor-layout request (rotation) must keep
-	// requesting the same scale as the initial connect, not drift back to
-	// 100.
-	layout.DesktopScaleFactor = 300;
-	layout.DeviceScaleFactor = 300;
+	// Matches ios_pre_connect's initial DPI hint -- see the comment there. A
+	// later DISP monitor-layout request (rotation) must keep requesting the
+	// same scale as the initial connect, not drift to a different value.
+	layout.DesktopScaleFactor = mfi->notdesk_scale_percent;
+	layout.DeviceScaleFactor = mfi->notdesk_scale_percent;
 	UINT result = mfi->disp->SendMonitorLayout(mfi->disp, 1, &layout);
 	if (result != CHANNEL_RC_OK)
 		WLog_WARN(TAG, "Display Control monitor layout failed: %u", result);
@@ -229,10 +228,11 @@ static BOOL ios_pre_connect(freerdp *instance)
 
 	if (MFI_FROM_INSTANCE(instance)->phone_display_enabled)
 	{
-		// 300% DPI hint: a client-side RDP capability (MS-RDPEDISP), telling
-		// GNOME to render UI elements at HiDPI scale on the requested
-		// portrait framebuffer -- distinct from, and independent of, the
-		// separate host-side Mutter logical-monitor scale in
+		// User-configurable DPI hint (NotDeskScale in GnomadCore, default
+		// 300%): a client-side RDP capability (MS-RDPEDISP), telling GNOME to
+		// render UI elements at HiDPI scale on the requested portrait
+		// framebuffer -- distinct from, and independent of, the separate
+		// host-side Mutter logical-monitor scale in
 		// host/gnomadd/src/geometry.rs (still parked, gated behind
 		// GNOMADD_PHONE_GEOMETRY=apply, untouched by this). No pixel-buffer
 		// halving happens anywhere in this codebase anymore (the old
@@ -240,10 +240,11 @@ static BOOL ios_pre_connect(freerdp *instance)
 		// retained, user-chosen dimensions -- see
 		// -gnomadPhonePixelsForViewSize: in RDPSessionViewController.mm), so
 		// there's nothing left for this hint to compound with.
+		UINT32 scalePercent = MFI_FROM_INSTANCE(instance)->notdesk_scale_percent;
 		if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE) ||
 		    !freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, TRUE) ||
-		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, 300) ||
-		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, 300))
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, scalePercent) ||
+		    !freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, scalePercent))
 			return FALSE;
 	}
 

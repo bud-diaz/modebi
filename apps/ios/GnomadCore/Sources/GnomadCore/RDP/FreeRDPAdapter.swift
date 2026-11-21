@@ -48,12 +48,21 @@ public final class FreeRDPAdapter: RDPClient {
   private let sendShortcut: ShortcutSink?
   private let resizeSession: ResizeSink?
   private let configurePhoneDisplay: (@MainActor (Bool) -> Void)?
+  private let configureNotDeskScale: (@MainActor (UInt32) -> Void)?
   private let setInputModeOnSession: InputModeSink?
   private let setSecureDesktopActiveOnSession: (@MainActor (Bool) -> Void)?
 
   /// Configures the next native session before `connect` invokes the bridge launcher.
   public func setPhoneDisplayModeForNextSession(_ enabled: Bool) {
     configurePhoneDisplay?(enabled)
+  }
+
+  /// Configures the Not-Desk RDP DPI hint (`DesktopScaleFactor`/
+  /// `DeviceScaleFactor`) the next native session will request. Harmless to
+  /// call unconditionally -- the native side only applies it when phone
+  /// display mode is actually enabled for that session.
+  public func setNotDeskScaleForNextSession(_ percent: UInt32) {
+    configureNotDeskScale?(percent)
   }
 
   public private(set) var state: RDPConnectionState = .disconnected {
@@ -86,6 +95,7 @@ public final class FreeRDPAdapter: RDPClient {
     sendShortcut: ShortcutSink? = nil,
     resizeSession: ResizeSink? = nil,
     configurePhoneDisplay: (@MainActor (Bool) -> Void)? = nil,
+    configureNotDeskScale: (@MainActor (UInt32) -> Void)? = nil,
     setInputModeOnSession: InputModeSink? = nil,
     setSecureDesktopActiveOnSession: (@MainActor (Bool) -> Void)? = nil,
     pinnedFingerprintLookup: (@MainActor (RDPConnectionProfile) -> String?)? = nil
@@ -98,6 +108,7 @@ public final class FreeRDPAdapter: RDPClient {
     self.sendShortcut = sendShortcut
     self.resizeSession = resizeSession
     self.configurePhoneDisplay = configurePhoneDisplay
+    self.configureNotDeskScale = configureNotDeskScale
     self.setInputModeOnSession = setInputModeOnSession
     self.setSecureDesktopActiveOnSession = setSecureDesktopActiveOnSession
     self.inputMode = initialInputMode

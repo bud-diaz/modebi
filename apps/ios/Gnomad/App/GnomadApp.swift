@@ -36,6 +36,9 @@ struct GnomadApp: App {
       configurePhoneDisplay: { enabled in
         GnomadFreeRDPLauncher.setPhoneDisplayModeForNextSession(enabled)
       },
+      configureNotDeskScale: { percent in
+        GnomadFreeRDPLauncher.setNotDeskScaleForNextSession(UInt(percent))
+      },
       setInputModeOnSession: { mode in
         GnomadFreeRDPSessionLauncher.setInputMode(mode)
       },
